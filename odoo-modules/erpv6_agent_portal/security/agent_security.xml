@@ -31,4 +31,26 @@
         <field name="perm_create" eval="False"/>
         <field name="perm_unlink" eval="False"/>
     </record>
+
+    <record id="rule_liquidazione_own" model="ir.rule">
+        <field name="name">V6 Agenti: solo le proprie liquidazioni</field>
+        <field name="model_id" ref="model_erpv6_agent_liquidazione"/>
+        <field name="groups" eval="[(4, ref('group_agente'))]"/>
+        <field name="domain_force">[('agent_id.partner_id', '=', user.partner_id.id)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="rule_liquidazione_riga_own" model="ir.rule">
+        <field name="name">V6 Agenti: solo le righe delle proprie liquidazioni</field>
+        <field name="model_id" ref="model_erpv6_agent_liquidazione_riga"/>
+        <field name="groups" eval="[(4, ref('group_agente'))]"/>
+        <field name="domain_force">[('liquidazione_id.agent_id.partner_id', '=', user.partner_id.id)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
 </odoo>
