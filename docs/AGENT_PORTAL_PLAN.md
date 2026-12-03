@@ -1,4 +1,4 @@
-# Piano — Verticale "Agenti": portale agente nazionale per promozione corsi
+# Piano — V6 Agenti: portale agente nazionale per promozione corsi (primo verticale V6 Performance)
 
 Creato: 2026-12-03. Stato: proposta. Branch di lavoro: `feature/verticale-agenti` (da creare da `main` quando si avvia la Fase 1).
 
@@ -12,13 +12,17 @@ Richiesta: rendere la piattaforma adatta a una rete di agenti sul territorio naz
 4. calcolo e liquidazione delle fee per agente
 5. generazione automatica di tutti i documenti necessari (accordo, NDA, contratto, liquidazioni)
 
+### Posizionamento
+
+V6 Agenti è il **primo verticale vendibile di V6 Performance**, il catalogo commerciale dei verticali V6 (vetrina, prezzi, provisioning tenant). Architettura e roadmap del catalogo: `docs/V6_PERFORMANCE_PLAN.md`.
+
 ### Decisione architetturale: NUOVO VERTICALE, non software separato né modifiche all'app Impresa
 
 Valutate tre opzioni:
 
 | Opzione | Esito valutazione |
 |---|---|
-| A. Modificare l'app `impresa` esistente | Scartata: mescola consulenza d'impresa e rete agenti in un unico prodotto |
+| A. Modificare l'app `impresa` esistente | Scartata: mescola consulenza d'impresa e rete agenti in un unico prodotto (Impresa resta un verticale a sé) |
 | B. Estrarre un gestionale standalone | Scartata (per ora): i modelli utili sono troppo accoppiati (vedi sotto) |
 | C. **Nuovo verticale sulla stessa piattaforma** | **Scelta**: è lo scenario per cui `erpv6_saas` è stato progettato |
 
@@ -28,7 +32,7 @@ Motivazione tecnica dell'accoppiamento (verificato sui manifest):
 - `erpv6_attribution` dipende da `aeosv6_relation`, `erpv6_crediti`, `erpv6_referral`, `erpv6_winwin_renderdata`
 - `erpv6_relation_documents` dipende da `aeosv6_relation`, `erpv6_typst`, `erpv6_contract`, `erpv6_sign`
 
-L'infrastruttura verticale esiste già in `erpv6_saas`:
+L'infrastruttura verticale e il catalogo commerciale esistono già in `erpv6_saas` (dettagli in `V6_PERFORMANCE_PLAN.md`):
 
 - `erpv6.vertical.catalog` (`verticale`, `module_names`, `parent_id`/`child_ids` per varianti, `get_modules_for_verticale()`)
 - `erpv6.saas.tenant` (`verticale` + stato sottoscrizione)

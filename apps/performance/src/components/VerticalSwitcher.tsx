@@ -12,6 +12,12 @@ interface Vertical {
 
 const verticals: Vertical[] = [
   {
+    id: 'agenti',
+    label: 'V6 Agenti',
+    tagline: 'Rete agenti sul territorio: segnalazioni, fee e documenti in un unico portale.',
+    fields: ['Portale agente', 'Fee e liquidazioni', 'Tracciamento email', 'Documenti e firme'],
+  },
+  {
     id: 'carrozzeria',
     label: 'Carrozzeria',
     tagline: 'Preventivi, ricambi e tempi di officina in un unico posto.',
