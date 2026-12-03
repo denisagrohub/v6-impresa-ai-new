@@ -19,7 +19,7 @@ V6 PERFORMANCE (catalogo vendibile)
 - **V6 Milking** = caseificio e gestione stalla; **V6 Agriweb** = parte commerciale del gestionale agricolo (sviluppati in repo/chat separati, da collegare al catalogo)
 - **V6 Performance** = dove i verticali si mostrano, si comprano e si provisionano
 
-Nota brand: la landing PAC esistente in `apps/agrohub` (consulenza PAC, metodo verificato su casi reali) è il funnel commerciale naturale per i verticali agricoli — resta col brand Agrohub, senza entrare nei nomi di prodotto V6.
+Nota: **Agrohub è la piattaforma commerciale** (l'attività/vetrina commerciale esistente, con la landing PAC in `apps/agrohub`), NON un'entrata del catalogo né un verticale V6. I verticali vendibili vivono solo in V6 Performance; Agrohub resta il canale commerciale esterno.
 
 ## 2. COSA ESISTE GIÀ (VERIFICATO NEL REPO)
 
