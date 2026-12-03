@@ -9,13 +9,17 @@ V6 Performance è la **vetrina commerciale e il motore di provisioning** di tutt
 ```
 V6 PERFORMANCE (catalogo vendibile)
 ├── V6 Agenti        ← primo verticale in sviluppo (vedi AGENT_PORTAL_PLAN.md)
+├── V6 Milking       ← caseificio e gestione stalla (gestionale agricolo, altro repo/chat)
+├── V6 Agriweb       ← parte commerciale del gestionale agricolo
 ├── V6 Impresa       ← consulenza d'impresa (già esistente, apps/impresa)
-├── V6 Bandi / altri ← verticali futuri
 └── [tassonomia settori PMI esistente in erpv6.vertical.catalog]
 ```
 
 - **V6 Agenti** = il primo verticale vendibile della rete commerciale (portale agenti, fee, tracking, documenti)
+- **V6 Milking** = caseificio e gestione stalla; **V6 Agriweb** = parte commerciale del gestionale agricolo (sviluppati in repo/chat separati, da collegare al catalogo)
 - **V6 Performance** = dove i verticali si mostrano, si comprano e si provisionano
+
+Nota brand: la landing PAC esistente in `apps/agrohub` (consulenza PAC, metodo verificato su casi reali) è il funnel commerciale naturale per i verticali agricoli — resta col brand Agrohub, senza entrare nei nomi di prodotto V6.
 
 ## 2. COSA ESISTE GIÀ (VERIFICATO NEL REPO)
 
