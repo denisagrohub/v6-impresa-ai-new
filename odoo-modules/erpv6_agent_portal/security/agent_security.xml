@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="group_agent_admin" model="res.groups">
+        <field name="name">V6 Agenti / Amministratore agenti</field>
+        <field name="category_id" ref="base.module_category_sales_sales"/>
+    </record>
+
+    <record id="group_agente" model="res.groups">
+        <field name="name">V6 Agenti / Agente (portale)</field>
+        <field name="category_id" ref="base.module_category_sales_sales"/>
+    </record>
+
+    <record id="rule_agent_commercial_own" model="ir.rule">
+        <field name="name">V6 Agenti: solo il proprio profilo agente</field>
+        <field name="model_id" ref="model_erpv6_agent_commercial"/>
+        <field name="groups" eval="[(4, ref('group_agente'))]"/>
+        <field name="domain_force">[('partner_id', '=', user.partner_id.id)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="rule_referral_own" model="ir.rule">
+        <field name="name">V6 Agenti: solo le proprie segnalazioni</field>
+        <field name="model_id" ref="model_erpv6_referral"/>
+        <field name="groups" eval="[(4, ref('group_agente'))]"/>
+        <field name="domain_force">[('agent_id.partner_id', '=', user.partner_id.id)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+</odoo>

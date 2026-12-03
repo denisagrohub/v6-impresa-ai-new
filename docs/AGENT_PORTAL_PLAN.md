@@ -149,8 +149,8 @@ Registrazione verticale:
 
 | Fase | Contenuto | Stima |
 |---|---|---|
-| 0 | Prerequisiti bloccanti (sessioni firmate, igiene repo, throttling) | ~1 settimana |
-| 1 | `erpv6_agent_portal`: modelli, gruppi, record rules, workflow approvazione agente | ~1-2 settimane |
+| 0 | Prerequisiti bloccanti (sessioni firmate, igiene repo, throttling) | ✅ Consegnata (PR #53) |
+| 1 | `erpv6_agent_portal`: modelli, gruppi, record rules, workflow approvazione agente | ✅ Modulo base consegnato (PR #53); liquidazioni e controller in Fase 2 |
 | 2 | Controller portale + liquidazioni (calcolo, congela, PDF typst, cron) | ~1-2 settimane |
 | 3 | App `apps/agenti` (dashboard, segnalazioni, fee, documenti) | ~2 settimane |
 | 4 | Tracking email + KPI per agente | ~1 settimana |

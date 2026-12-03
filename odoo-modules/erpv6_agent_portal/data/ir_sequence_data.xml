@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="seq_agent_commercial" model="ir.sequence">
+            <field name="name">V6 Agenti - Agente commerciale</field>
+            <field name="code">erpv6.agent.commercial</field>
+            <field name="prefix">AGE-</field>
+            <field name="padding">4</field>
+        </record>
+    </data>
+</odoo>
