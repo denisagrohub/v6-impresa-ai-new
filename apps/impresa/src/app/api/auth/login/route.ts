@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { callOdooAPI } from '@/lib/odoo-adapter';
 import { isOdooEnabled } from '@/config/system';
+import { applyRateLimit } from '@/lib/rate-limit';
 
 // Login reale contro Odoo (Denis, 25/08/2026 - un consulente vero, es.
 // Stefano Puglisi/Martina Garbin, deve poter accedere a V6 Impresa e
@@ -12,6 +13,8 @@ import { isOdooEnabled } from '@/config/system';
 // /api/interview-tree/start: nessun successo fabbricato, un errore/
 // credenziali sbagliate vengono propagati cosi' come sono.
 export async function POST(request: NextRequest) {
+    const limited = applyRateLimit(request, 'login', 10, 5 * 60 * 1000);
+    if (!limited.ok) return limited.response;
     if (!isOdooEnabled()) {
         return NextResponse.json(
             { error: 'Odoo non configurato (NEXT_PUBLIC_USE_ODOO / ODOO_API_KEY mancanti)' },
