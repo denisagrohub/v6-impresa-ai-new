@@ -2,6 +2,7 @@
 
 import { renderArchive } from './compilatore.js';
 import { renderContab } from './contab.js';
+import { renderLibreria } from './libreria.js';
 import { renderMagazzino } from './magazzino.js';
 import { PROFILE_KEYS, apiBase, applyLogo, extractQuestions, saveSettings, show, state, status } from './core.js';
 import { prefillAnalisi, renderProfile } from './profile.js';
@@ -19,6 +20,7 @@ const SERVICES = [
   { id: 'profilo', plane: 'gestione', name: 'Profilo Azienda', glyph: '\ud83c\udfe2', gradient: 'svc-gold', available: true, hint: 'Anagrafica unica, clienti e fornitori (Data Core)' },
   { id: 'contab', plane: 'gestione', name: 'Contabilit\u00e0 & Previsionale', glyph: '\ud83d\udcb0', gradient: 'svc-gold', available: true, hint: 'Prima nota, cash flow e budget a 12 mesi' },
   { id: 'magazzino', plane: 'gestione', name: 'Magazzino & DDT', glyph: '\ud83d\udce6', gradient: 'svc-indigo', available: true, hint: 'Articoli, giacenze, movimenti e DDT in PDF' },
+  { id: 'libreria', plane: 'gestione', name: 'Libreria Moduli', glyph: '\ud83d\udcd6', gradient: 'svc-gold', available: true, hint: 'Catalogo moduli V6, contatore pratiche e registro documenti' },
   { id: 'analisi', plane: 'studio', name: 'Analisi Aziendale', glyph: '\ud83d\udcca', gradient: 'svc-indigo', available: true, hint: 'Diagnosi Kairos e piano di intervento sui clienti' },
   { id: 'bp', plane: 'studio', name: 'Business Plan', glyph: '\ud83d\udcc8', gradient: 'svc-gold', available: true, hint: 'VAN, TIR, Payback e DSCR del progetto' },
   { id: 'cassetto-fiscale', plane: 'studio', name: 'Valutazione Cassetto Fiscale', glyph: '\ud83d\uddc2\ufe0f', gradient: 'svc-gold', available: false, hint: 'In arrivo' },
@@ -84,6 +86,11 @@ function openService(s) {
   if (s.id === 'magazzino') {
     show('magazzino');
     renderMagazzino();
+    return;
+  }
+  if (s.id === 'libreria') {
+    show('libreria');
+    renderLibreria();
     return;
   }
   if (s.id === 'telefonia') {

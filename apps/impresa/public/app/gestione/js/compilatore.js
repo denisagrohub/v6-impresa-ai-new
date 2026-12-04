@@ -2,6 +2,7 @@
 
 import { apiBase, bytesToB64, extractQuestions, extractSignatureTargets, hideLoader, loadSignaturePad, otsStamp, prettySignLabel, saveSettings, sendOnce, setLoaderText, sha256Hex, show, showLoader, state, status, wakeServer } from './core.js';
 import { archiveAdd, archiveAll, archiveDelete, archivePut, dbAll, dbPut } from './db.js';
+import { makeCodeAssigner } from './libreria.js';
 
 /* ---------- archivio compilati ---------- */
 
@@ -135,6 +136,26 @@ async function startQuiz() {
       return;
     }
   }
+  // NUMERO_MODULO vuoto = nuovo documento: il contatore della Libreria
+  // Moduli assegna il prossimo codice ufficiale (V6-SERIE-ANNO-PRATICA,
+  // suffissi /A1, /A2 per i moduli di adesione della stessa pratica) e lo
+  // registra, senza porre la domanda all'utente.
+  state.autoQuestions = [];
+  const assign = makeCodeAssigner();
+  const manual = [];
+  for (const q of state.questions) {
+    if (q.type === 'text' && /^numero[\s_-]*modulo$/i.test(q.field.name)) {
+      try {
+        q.value = await assign(q.pdfName);
+        state.autoQuestions.push(q);
+      } catch (err) {
+        manual.push(q);
+      }
+    } else {
+      manual.push(q);
+    }
+  }
+  state.questions = manual;
   if (!state.questions.length) {
     status($('home-status'), 'I PDF non hanno campi vuoti da compilare: vado direttamente all\u2019email.', 'info');
     showEmailStep();
@@ -390,7 +411,7 @@ function showEmailStep() {
   const s = state.settings;
   $('email-to').value = s.recipient || '';
   $('email-subject').value = s.subject || 'Moduli PDF compilati';
-  const filled = state.questions.filter((q) => !q.skipped && q.value);
+  const filled = [...state.questions, ...(state.autoQuestions || [])].filter((q) => !q.skipped && q.value);
   const summary = filled.length
     ? 'Verranno compilati ' + filled.length + ' campi in ' + state.pdfs.length + ' PDF.'
     : 'Nessun campo da compilare: i PDF originali verranno allegati così come sono.';
@@ -413,7 +434,7 @@ function stripAccents(text) {
 
 async function compilePdfs() {
   const answers = new Map();
-  for (const q of state.questions) {
+  for (const q of [...state.questions, ...(state.autoQuestions || [])]) {
     if (q.skipped || !q.value) continue;
     if (!answers.has(q.pdfIndex)) answers.set(q.pdfIndex, []);
     answers.get(q.pdfIndex).push(q);

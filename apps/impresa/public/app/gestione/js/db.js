@@ -10,12 +10,14 @@ const ITEMS = 'items';
 const STOCK_MOVES = 'stockmoves';
 const DDTS = 'ddts';
 const RESERVATIONS = 'reservations';
+const COUNTERS = 'counters';
+const REGISTRY = 'registry';
 const COMPANY = 'company';
 const PARTIES = 'parties';
 
 function openDb() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 6);
+    const req = indexedDB.open(DB_NAME, 7);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) {
@@ -38,6 +40,12 @@ function openDb() {
       }
       if (!db.objectStoreNames.contains(RESERVATIONS)) {
         db.createObjectStore(RESERVATIONS, { keyPath: 'id', autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains(COUNTERS)) {
+        db.createObjectStore(COUNTERS, { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains(REGISTRY)) {
+        db.createObjectStore(REGISTRY, { keyPath: 'id', autoIncrement: true });
       }
       if (!db.objectStoreNames.contains(COMPANY)) {
         db.createObjectStore(COMPANY, { keyPath: 'key' });
@@ -165,5 +173,10 @@ const partAll = () => storeAll(PARTIES);
 const partAdd = (rec) => storeAdd(PARTIES, rec);
 const partPut = (rec) => storePut(PARTIES, rec);
 const partDelete = (id) => storeDelete(PARTIES, id);
+const ctrGet = (key) => storeAll(COUNTERS).then((rows) => rows.find((r) => r.key === key) || null);
+const ctrPut = (rec) => storePut(COUNTERS, rec);
+const regAll = () => storeAll(REGISTRY);
+const regAdd = (rec) => storeAdd(REGISTRY, rec);
+const regDelete = (id) => storeDelete(REGISTRY, id);
 
-export { ARCHIVE, COMPANY, DB_NAME, DDTS, ITEMS, MOVEMENTS, PARTIES, RESERVATIONS, STOCK_MOVES, STORE, archiveAdd, archiveAll, archiveDelete, archivePut, coGet, coPut, ddtAdd, ddtAll, ddtDelete, dbAll, dbDelete, dbPut, itemAdd, itemAll, itemDelete, itemPut, openDb, partAdd, partAll, partDelete, partPut, resAdd, resAll, resDelete, smAdd, smAll, smDelete, storeAll, storeDelete, storePut };
+export { ARCHIVE, COMPANY, COUNTERS, DB_NAME, DDTS, ITEMS, MOVEMENTS, PARTIES, REGISTRY, RESERVATIONS, STOCK_MOVES, STORE, archiveAdd, archiveAll, archiveDelete, archivePut, coGet, coPut, ctrGet, ctrPut, ddtAdd, ddtAll, ddtDelete, dbAll, dbDelete, dbPut, itemAdd, itemAll, itemDelete, itemPut, openDb, partAdd, partAll, partDelete, partPut, regAdd, regAll, regDelete, resAdd, resAll, resDelete, smAdd, smAll, smDelete, storeAll, storeDelete, storePut };
