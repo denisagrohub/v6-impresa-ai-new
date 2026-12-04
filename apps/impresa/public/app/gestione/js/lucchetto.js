@@ -1,19 +1,26 @@
 /* PWA V6 — Lucchetto di accesso all'app
- * Blocco client-side con codice d'accesso (hash SHA-256, mai in chiaro).
- * Quando il server Render esporra' /api/app/login (Fase 3, repo pwa-v6-document)
- * la verifica passa lato server: l'hook e' gia' in verifyCode().
- * Nota onesta: finche' la verifica resta client-side e' un deterrente
- * (il guscio e' comunque vuoto e inerte: i dati stanno sul dispositivo
- * dell'utente e i moduli riservati arriveranno solo da API autenticata).
+ * Fase 3: la verifica del codice passa PRIMA dal server Render
+ * (POST /api/app/login: hash SHA-256 + confronto a tempo costante +
+ * token firmato HMAC salvato per le deleghe future), con fallback
+ * automatico sul controllo locale (hash SHA-256 del codice) quando
+ * il server non e' configurato (503) o irraggiungibile (offline/cold start).
+ * Il codice d'accesso non e' mai nel repo: l'hash qui sotto e' solo il
+ * fallback client-side, il codice vero vive nelle env vars di Render
+ * (APP_ACCESS_CODE o meglio APP_ACCESS_CODE_HASH).
  */
 
-import { $ } from './core.js';
+import { $, apiBase } from './core.js';
 
 const LOCK_KEY = 'v6-lucchetto';
+const TOKEN_KEY = 'v6-lucchetto-token';
 const REMEMBER_DAYS = 30;
+const LOGIN_TIMEOUT_MS = 8000;
 
-/* SHA-256 del codice d'accesso corrente: 48D6-FBAC-AC
- * (confronto case-insensitive: normalizzo in maiuscolo prima dell'hash) */
+/* SHA-256 del codice d'accesso corrente, normalizzato in maiuscolo.
+ * Usato SOLO come fallback quando il server non e' raggiungibile/configurato:
+ * finche' resta un controllo client-side e' un deterrente (il guscio e'
+ * vuoto e inerte: i dati stanno sul dispositivo e i moduli riservati
+ * arriveranno solo da API autenticata). */
 const CODE_HASHES = [
   '7266565831d3f695074b3636373c1ea4f8f307dadb27b566976f0964f88ac754'
 ];
@@ -36,15 +43,73 @@ function rememberMe(days) {
   } catch (_) { /* storage pieno o bloccato: si riinserisce il codice */ }
 }
 
-/* Verifica del codice. Prima prova il server (quando l'endpoint esistera'),
- * poi ricade sull'hash locale. Restituisce true/false. */
+/* URL dell'endpoint auth sull'API: la base configurata di default include
+ * gia' /api (https://v6-document-api.onrender.com/api); se qualcuno la salva
+ * senza suffisso la normalizziamo, per non puntare a una rotta inesistente. */
+function appApiUrl(path) {
+  const base = String(apiBase() || '').trim().replace(/\/+$/, '');
+  return base.endsWith('/api') ? base + path : base + '/api' + path;
+}
+
+function saveToken(token, days) {
+  try {
+    const d = Number(days) > 0 ? Number(days) : REMEMBER_DAYS;
+    localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, exp: Date.now() + d * 86400000 }));
+  } catch (_) { /* senza storage si rifara' il login alla prossima apertura */ }
+}
+
+/* Token firmato dal server (tip v6-app, scadenza 30 gg): sara' la credenziale
+ * per le funzionalita' server-side successive (deleghe di firma, registro). */
+export function lucchettoToken() {
+  try {
+    const rec = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+    return rec && rec.token && (!rec.exp || Date.now() < rec.exp) ? rec.token : null;
+  } catch (_) { return null; }
+}
+
+/* Login server-side. Ritorna:
+ *  - { ok, mode }  esito definitivo (200 ok, 401 codice errato, 429 rate limit)
+ *  - null          server non configurato (503) o irraggiungibile -> fallback */
+async function serverLogin(normalized) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), LOGIN_TIMEOUT_MS);
+  try {
+    const res = await fetch(appApiUrl('/app/login'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: normalized }),
+      signal: ctrl.signal
+    });
+    if (res.status === 200) {
+      const data = await res.json().catch(() => null);
+      if (data && data.ok && data.token) {
+        saveToken(data.token, data.expiresInDays);
+        return { ok: true, mode: 'server' };
+      }
+      return { ok: false, mode: 'server' };
+    }
+    if (res.status === 503) return null;              // auth non configurata su Render
+    if (res.status === 429) return { ok: false, mode: 'rate' };
+    return { ok: false, mode: 'server' };             // 401: il server fa da autorita'
+  } catch (_) {
+    return null;                                       // offline / timeout / cold start
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* Verifica del codice: prima il server, poi l'hash locale come fallback.
+ * Ritorna { ok: boolean, mode: 'server'|'locale'|'rate' }.
+ * Nota: il "ricordami" NON richiama il server all'avvio (eviterebbe di
+ * svegliare Render con cold start ~90s ad ogni apertura): la validita'
+ * resta vincolata alla scadenza salvata e il token firmato copre il resto. */
 export async function verifyCode(code) {
   const normalized = String(code || '').trim().toUpperCase();
-  if (!normalized) return false;
-  // Hook server-side (Fase 3): POST {apiBase}/app/login { code } -> { ok, token }
-  // Per ora l'endpoint non esiste: qualsiasi errore ricade sul controllo locale.
+  if (!normalized) return { ok: false, mode: 'vuoto' };
+  const server = await serverLogin(normalized);
+  if (server) return server;
   const local = await sha256Hex(normalized);
-  return CODE_HASHES.includes(local);
+  return { ok: CODE_HASHES.includes(local), mode: 'locale' };
 }
 
 export function unlockRemember() {
@@ -56,7 +121,10 @@ export function isUnlocked() {
 }
 
 export function lockNow() {
-  try { localStorage.removeItem(LOCK_KEY); } catch (_) {}
+  try {
+    localStorage.removeItem(LOCK_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+  } catch (_) {}
 }
 
 export async function initLucchetto() {
@@ -67,12 +135,21 @@ export async function initLucchetto() {
   const input = $('lucchetto-code');
   const msg = $('lucchetto-msg');
   const chk = $('lucchetto-remember');
+  const btn = form ? form.querySelector('button[type="submit"]') : null;
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     msg.classList.add('hidden');
-    const ok = await verifyCode(input.value);
-    if (!ok) {
-      msg.textContent = '\u274c Codice non valido.';
+    if (btn) { btn.disabled = true; btn.textContent = 'Verifica\u2026'; }
+    let esito;
+    try {
+      esito = await verifyCode(input.value);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Sblocca'; }
+    }
+    if (!esito || !esito.ok) {
+      msg.textContent = esito && esito.mode === 'rate'
+        ? '\u23f3 Troppi tentativi falliti. Riprova tra qualche minuto.'
+        : '\u274c Codice non valido.';
       msg.classList.remove('hidden');
       input.value = '';
       input.focus();
