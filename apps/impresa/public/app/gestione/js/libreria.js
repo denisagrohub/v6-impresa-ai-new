@@ -22,10 +22,13 @@ export const MODULI = [
   { id: 'accordo-gruppi', nome: 'Accordo tra i Gruppi', serie: 'AG', categoria: 'Contratti', file: 'Accordo_tra_i_Gruppi_V6_Impresa_compilabile.pdf', acroform: true },
   { id: 'scrittura-riservata', nome: 'Scrittura Riservata di ripartizione', serie: 'SR', categoria: 'Riservato', file: 'Scrittura_Riservata_Davide_V6_Impresa_compilabile.pdf', acroform: true, riservato: true },
   { id: 'registro-condiviso', nome: 'Registro Documenti V6 condiviso', serie: 'RG', categoria: 'Registro', file: 'Registro_Documenti_V6_condiviso_compilabile.pdf', acroform: true },
-  { id: 'referral-compenso', nome: 'Scheda compenso referral', serie: 'RF', categoria: 'Referral', file: 'Scheda_compenso_referral.pdf', acroform: false },
-  { id: 'referral-cascata', nome: 'Contratto referral a cascata', serie: 'RF', categoria: 'Referral', file: 'Contratto_referral_a_cascata.pdf', acroform: false },
-  { id: 'cessione-crediti', nome: 'Contratto consulenza strategica cessione crediti', serie: 'CN', categoria: 'Contratti', file: 'Contratto_consulenza_strategica_cessione_crediti.pdf', acroform: false },
-  { id: 'relazione-consulenza', nome: 'Relazione di consulenza', serie: 'CN', categoria: 'Contratti', file: 'Relazione_di_consulenza.pdf', acroform: false }
+  /* Verificati AcroForm direttamente sui PDF (dic 2026): widget con campi reali
+   * (es. referral_numero, scheda_progressivo, contratto_numero, f05-f14, checkbox base) e
+   * valori precompilati V6-RF-2026-375 / V6-CC-2026-375. Solo il nome file non lo diceva. */
+  { id: 'referral-compenso', nome: 'Scheda compenso referral', serie: 'RF', categoria: 'Referral', file: 'Scheda_compenso_referral.pdf', acroform: true },
+  { id: 'referral-cascata', nome: 'Contratto referral a cascata', serie: 'RF', categoria: 'Referral', file: 'Contratto_referral_a_cascata.pdf', acroform: true },
+  { id: 'cessione-crediti', nome: 'Contratto consulenza strategica cessione crediti', serie: 'CN', categoria: 'Contratti', file: 'Contratto_consulenza_strategica_cessione_crediti.pdf', acroform: true },
+  { id: 'relazione-consulenza', nome: 'Relazione di consulenza', serie: 'CN', categoria: 'Contratti', file: 'Relazione_di_consulenza.pdf', acroform: true }
 ];
 
 /* ---------- logica pura del contatore ---------- */
@@ -130,7 +133,7 @@ function renderCatalog() {
       const meta = document.createElement('div');
       meta.className = 'lib-modulo-meta';
       meta.textContent = 'Serie ' + m.serie + ' \u00b7 ' + m.file +
-        (m.acroform ? ' \u00b7 \u2705 AcroForm' : ' \u00b7 \ud83d\udcc4 solo lettura (AcroForm in arrivo)');
+        (m.acroform ? ' \u00b7 \u2705 AcroForm' : ' \u00b7 \ud83d\udcc4 solo lettura');
       row.appendChild(name);
       row.appendChild(meta);
       det.appendChild(row);
