@@ -2,12 +2,21 @@
  * Nessun account, nessun lucchetto: l'accesso È il token dell'invito
  * (#invito=<token> nel link ricevuto via email), firmato HMAC dal server V6 e
  * vincolato a: un documento (hash SHA-256 del PDF), certi campi, una scadenza
- * e un uso unico. Il PDF viaggia via email (allegato dell'invito): il server
- * non archivia nulla; l'app verifica l'hash prima di aprire la pratica.
+ * e un uso unico. Il PDF NON arriva come allegato email: sta in memoria sul
+ * server V6, legato al token, e si scarica solo qui; l'app verifica l'hash
+ * prima di aprire la pratica.
  *
- * Flusso: verifica invito -> apri il PDF ricevuto -> controllo hash ->
- * compilazione dei soli campi autorizzati -> firma touch sui soli target
- * autorizzati -> invio del firmato all'amministrazione -> consumo del token.
+ * Cache locale (IndexedDB): il documento e l'avanzamento della pratica sono
+ * salvati sul dispositivo. Se il server si riaddormenta a metà firma, perde
+ * il PDF per un riavvio o l'app viene chiusa, riaprendo il link si riprende
+ * esattamente da dove si era fermati; il firmato resta in cache finché
+ * invio e consumo del token non hanno entrambi successo (niente duplicati).
+ * Tutto best-effort: senza cache la firma procede come prima.
+ *
+ * Flusso: verifica invito -> apri il PDF (dal server o ripreso dalla cache) ->
+ * controllo hash -> compilazione dei soli campi autorizzati -> firma touch sui
+ * soli target autorizzati -> invio del firmato all'amministrazione -> consumo
+ * del token.
  */
 
 const $ = (id) => document.getElementById(id);
@@ -93,6 +102,115 @@ function parseInvite() {
   return query ? query[1] : null;
 }
 
+/* ---------- cache locale (IndexedDB) ---------- */
+
+const CACHE_DB = 'v6-sign-cache';
+const CACHE_STORE = 'pratiche';
+
+function openCache() {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(CACHE_DB, 1);
+      req.onupgradeneeded = () => { req.result.createObjectStore(CACHE_STORE); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) { resolve(null); }
+  });
+}
+
+async function cacheGet(token) {
+  const db = await openCache();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(CACHE_STORE, 'readonly').objectStore(CACHE_STORE).get(token);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch (_) { resolve(null); }
+  });
+}
+
+async function cachePut(token, rec) {
+  const db = await openCache();
+  if (!db) return;
+  try {
+    rec.savedAt = Date.now();
+    await new Promise((resolve) => {
+      const req = db.transaction(CACHE_STORE, 'readwrite').objectStore(CACHE_STORE).put(rec, token);
+      req.onsuccess = resolve;
+      req.onerror = resolve;
+    });
+  } catch (_) { /* la cache non deve mai bloccare la firma */ }
+}
+
+async function cacheDel(token) {
+  const db = await openCache();
+  if (!db) return;
+  try {
+    await new Promise((resolve) => {
+      const req = db.transaction(CACHE_STORE, 'readwrite').objectStore(CACHE_STORE).delete(token);
+      req.onsuccess = resolve;
+      req.onerror = resolve;
+    });
+  } catch (_) { /* best-effort */ }
+}
+
+/* Pulizia dei residui: pratiche senza firmato scadute da più di una settimana
+ * (il token è comunque morto). Best-effort, una tantum ad avvio. */
+async function cachePrune() {
+  const db = await openCache();
+  if (!db) return;
+  try {
+    const store = db.transaction(CACHE_STORE, 'readwrite').objectStore(CACHE_STORE);
+    const req = store.openCursor();
+    req.onsuccess = () => {
+      const cur = req.result;
+      if (!cur) return;
+      const rec = cur.value;
+      if (rec && !rec.final && rec.expireAt && rec.expireAt < Date.now() - 86400000 * 7) cur.delete();
+      cur.continue();
+    };
+  } catch (_) { /* best-effort */ }
+}
+
+/* Salva l'avanzamento della pratica (risposte + firme) dopo ogni passo. */
+function saveProgress() {
+  if (!state.token || !state.info) return;
+  void cachePut(state.token, {
+    token: state.token,
+    name: state.info.doc.name,
+    email: state.info.email,
+    docSha: state.info.doc.sha256,
+    expireAt: Number(state.info.exp) || 0,
+    info: state.info,
+    bytes: state.bytes,
+    progress: {
+      qIndex: state.qIndex,
+      answers: [...state.answers],
+      signatures: [...state.signatures]
+    },
+    final: null
+  });
+}
+
+/* Consolida il firmato in cache (sent=true solo dopo l'invio riuscito:
+ * così se l'app si chiude tra invio e consume non si reinvia un duplicato). */
+async function saveFinalRecord(sent) {
+  const prev = (await cacheGet(state.token)) || {};
+  await cachePut(state.token, {
+    ...prev,
+    token: state.token,
+    name: prev.name || (state.info ? state.info.doc.name : ''),
+    email: prev.email || (state.info ? state.info.email : ''),
+    docSha: prev.docSha || (state.info ? state.info.doc.sha256 : ''),
+    expireAt: prev.expireAt || (state.info ? Number(state.info.exp) || 0 : 0),
+    info: prev.info || state.info,
+    bytes: prev.bytes || state.bytes,
+    progress: null,
+    final: { bytes: state.finalBytes, sent: !!sent }
+  });
+}
+
 /* ---------- server ---------- */
 
 async function post(path, body) {
@@ -155,10 +273,10 @@ async function fetchDocument(token) {
   const url = apiBase() + '/app/invite/document?token=' + encodeURIComponent(token);
   try {
     const res = await fetch(url);
-    if (res.status === 410) return { err: 'Questo invito è già stato usato: la firma è stata completata o l\'accesso è stato chiuso.' };
-    if (res.status === 401) return { err: 'Invito scaduto o non valido. Chiedi a V6 Impresa un nuovo invito.' };
-    if (res.status === 404) return { err: 'Il documento non è più disponibile sul server (riavvio del servizio): chiedi a V6 Impresa un nuovo invito.' };
-    if (!res.ok) return { err: 'Il server ha risposto con un errore (' + res.status + '). Riprova più tardi.' };
+    if (res.status === 410) return { err: 'Questo invito è già stato usato: la firma è stata completata o l\'accesso è stato chiuso.', status: 410 };
+    if (res.status === 401) return { err: 'Invito scaduto o non valido. Chiedi a V6 Impresa un nuovo invito.', status: 401 };
+    if (res.status === 404) return { err: 'Il documento non è più disponibile sul server (riavvio del servizio): chiedi a V6 Impresa un nuovo invito.', status: 404 };
+    if (!res.ok) return { err: 'Il server ha risposto con un errore (' + res.status + '). Riprova più tardi.', status: res.status };
     const bytes = new Uint8Array(await res.arrayBuffer());
     return { bytes };
   } catch (_) {
@@ -291,33 +409,96 @@ async function boot() {
   const token = parseInvite();
   if (!token) { showGate(); return; }
   state.token = token;
+  void cachePrune();
+  const cached = await cacheGet(token);
+
+  /* Pratica già firmata in cache: si mostra direttamente il done. Se l'invio
+   * non era ancora riuscito si ritenta qui (senza duplicati: la marca 'sent'
+   * viene scritta prima del consume). */
+  if (cached && cached.final && cached.final.bytes) {
+    state.info = cached.info || { email: cached.email, notifyTo: cached.email, doc: { name: cached.name, sha256: cached.docSha }, fields: [] };
+    state.finalBytes = cached.final.bytes;
+    $('done-to').textContent = state.info.notifyTo || state.info.email;
+    show('view-done');
+    if (cached.final.sent) {
+      status('done-status', '✅ Il documento firmato era già stato inviato: chiudo definitivamente la pratica.', 'ok');
+      await post('/app/invite/consume', { token });
+      await cacheDel(token);
+      return;
+    }
+    status('done-status', 'Documento già firmato su questo dispositivo: riprovo l’invio…', 'info');
+    const done = await deliverAndConsume();
+    if (done.ok) {
+      await cacheDel(token);
+      status('done-status', '✅ Documento firmato inviato a ' + done.payload.to + '.', 'ok');
+    } else {
+      status('done-status', 'Invio ancora in sospeso (' + (done.status || 'rete') + '): la copia firmata resta sul dispositivo. Riapri questo link più tardi per ritentare, oppure scaricala qui sotto.', 'err');
+    }
+    return;
+  }
+
   show('view-loading');
   $('loading-text').textContent = 'Verifico l\'invito…';
   const r = await verifyInvite(token);
-  if (r.status === 410) { showGate('Questo invito è già stato usato: la firma è stata completata o l\'accesso è stato chiuso.'); return; }
-  if (r.status === 401) { showGate('Invito scaduto o non valido. Chiedi a V6 Impresa un nuovo invito.'); return; }
-  if (!r.ok || !r.data || !r.data.ok) {
-    showGate(r.status === 503
-      ? 'Il server non ha ancora gli inviti configurati: avvisa V6 Impresa.'
-      : 'Server irraggiungibile: controlla la connessione e riapri il link.');
-    return;
+  /* Offline con pratica in corso in cache: si prosegue senza server (pdf-lib
+   * è precache nel SW); per l'invio finale servirà la rete. */
+  const offline = !r.ok && r.status === 0 && cached && cached.bytes && cached.info;
+  if (offline) {
+    state.info = cached.info;
+  } else {
+    if (r.status === 410) { showGate('Questo invito è già stato usato: la firma è stata completata o l\'accesso è stato chiuso.'); return; }
+    if (r.status === 401) { showGate('Invito scaduto o non valido. Chiedi a V6 Impresa un nuovo invito.'); return; }
+    if (!r.ok || !r.data || !r.data.ok) {
+      showGate(r.status === 503
+        ? 'Il server non ha ancora gli inviti configurati: avvisa V6 Impresa.'
+        : 'Server irraggiungibile: controlla la connessione e riapri il link.');
+      return;
+    }
+    state.info = r.data;
   }
-  state.info = r.data;
-  /* Documento scaricato dal server, legato al token — mai da un allegato email. */
-  $('loading-text').textContent = 'Ricevo il documento protetto…';
-  const doc = await fetchDocument(token);
+  /* Documento scaricato dal server, legato al token — mai da un allegato email.
+   * Se il server l'ha perso per un riavvio (404) ma la cache locale ce l'ha con
+   * l'impronta giusta, si riprende da lì. */
+  $('loading-text').textContent = offline ? 'Riprendo la pratica dal dispositivo…' : 'Ricevo il documento protetto…';
+  let doc = { bytes: null, err: null };
+  if (offline) {
+    doc = { bytes: cached.bytes };
+    state._fromCache = true;
+  } else {
+    doc = await fetchDocument(token);
+    if (doc.err && doc.status === 404 && cached && cached.bytes && cached.docSha === state.info.doc.sha256) {
+      doc = { bytes: cached.bytes };
+      state._fromCache = true;
+    }
+  }
   if (doc.err) { showGate(doc.err); return; }
   const hash = await sha256Hex(doc.bytes);
   if (hash !== state.info.doc.sha256) {
-    showGate('Il documento sul server non corrisponde all\'impronta dell\'invito: avvisa V6 Impresa.');
+    showGate('Il documento non corrisponde all\'impronta dell\'invito: avvisa V6 Impresa.');
     return;
   }
   state.bytes = doc.bytes;
-  $('inv-doc').textContent = r.data.doc.name;
-  $('inv-email').textContent = r.data.email;
-  $('inv-exp').textContent = fmtDate(new Date(r.data.exp).toISOString());
-  $('inv-nfields').textContent = r.data.fields.length + (r.data.fields.length === 1 ? ' campo da completare' : ' campi da completare');
+  void cachePut(token, {
+    token,
+    name: state.info.doc.name,
+    email: state.info.email,
+    docSha: hash,
+    expireAt: Number(state.info.exp) || 0,
+    info: state.info,
+    bytes: doc.bytes,
+    progress: (cached && cached.progress) || null,
+    final: null
+  });
+  $('inv-doc').textContent = state.info.doc.name;
+  $('inv-email').textContent = state.info.email;
+  $('inv-exp').textContent = fmtDate(new Date(state.info.exp).toISOString());
+  $('inv-nfields').textContent = state.info.fields.length + (state.info.fields.length === 1 ? ' campo da completare' : ' campi da completare');
   show('view-open');
+  if (offline || state._fromCache) {
+    status('open-status', offline
+      ? '↻ Server non raggiungibile: pratica ripresa dalla memoria del dispositivo (offline). Per l’invio finale servirà la rete.'
+      : '↻ Documento ripreso dalla memoria del dispositivo (il server l’aveva perso per un riavvio).', 'info');
+  }
 }
 
 async function startSigning() {
@@ -334,8 +515,27 @@ async function startSigning() {
     state.qIndex = 0;
     state.answers = new Map();
     state.signatures = new Map();
+    /* Ripresa del progresso salvato in cache locale (risposte e firme già
+     * date): si riparte dal passo successivo all'ultimo completato. */
+    let resumed = 0;
+    try {
+      const cached = await cacheGet(state.token);
+      if (cached && cached.progress && state.questions.length) {
+        const p = cached.progress;
+        const idx = Math.min(Math.max(p.qIndex | 0, 0), state.questions.length - 1);
+        if (idx > 0) {
+          state.qIndex = idx;
+          state.answers = new Map(p.answers || []);
+          state.signatures = new Map(p.signatures || []);
+          resumed = idx;
+        }
+      }
+    } catch (_) { /* best-effort */ }
     show('view-form');
     renderQuestion();
+    if (resumed) {
+      status('form-status', '↻ Pratica ripresa: ' + resumed + ' di ' + state.questions.length + ' passi già completati.', 'info');
+    }
   } catch (err) {
     status(box, 'Errore leggendo il PDF: ' + err.message, 'err');
   }
@@ -487,6 +687,7 @@ async function advance() {
     state.answers.set(q.info.name, String(value).trim());
   }
   state.qIndex++;
+  saveProgress();
   if (state.qIndex < state.questions.length) {
     renderQuestion();
   } else {
@@ -551,6 +752,9 @@ async function finish() {
       }
     } catch (_) { /* la riga di audit non deve mai bloccare la firma */ }
     state.finalBytes = await doc.save();
+    /* Firmato in cache: anche se l'app si chiude qui, riaprendo il link si
+     * ritenta l'invio senza rifare la firma. */
+    await saveFinalRecord(false);
   } catch (err) {
     state._retry = 'finish';
     status('form-status', 'Errore preparando il PDF: ' + err.message, 'err');
@@ -561,8 +765,9 @@ async function finish() {
   await sendSigned();
 }
 
-async function sendSigned() {
-  const btn = $('btn-next');
+/* Solo trasporto: invio del firmato con wake server in caso di cold start.
+ * Non tocca l'interfaccia, così è riutilizzabile anche dalla ripresa in cache. */
+async function deliverSigned() {
   const dot = state.info.doc.name.lastIndexOf('.');
   const base = dot > 0 ? state.info.doc.name.slice(0, dot) : state.info.doc.name;
   const outName = base + '-firmato.pdf';
@@ -575,25 +780,41 @@ async function sendSigned() {
   };
   let r = await post('/send', payload);
   if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
-    $('loading-text').textContent = 'Accendo il server V6…';
-    show('view-loading');
     const awake = await wakeServer();
-    show('view-form');
-    hideStatus('form-status');
     if (awake) r = await post('/send', payload);
   }
-  if (!r.ok) {
+  return { ok: r.ok, status: r.status, payload };
+}
+
+/* Invio riuscito -> marca 'sent' in cache, consume del token, poi (a monte
+ * nel chiamante) cancellazione della cache. La marca viene scritta PRIMA del
+ * consume: se l'app si chiude in mezzo, alla riapertura non si reinvia un
+ * duplicato. Il consume chiude comunque l'invito anche se la rete lo perde:
+ * il server lo marca alla prima verifica successiva. */
+async function deliverAndConsume() {
+  const res = await deliverSigned();
+  if (!res.ok) return res;
+  await saveFinalRecord(true);
+  await post('/app/invite/consume', { token: state.token });
+  return res;
+}
+
+async function sendSigned() {
+  const btn = $('btn-next');
+  btn.disabled = true;
+  btn.textContent = 'Invio…';
+  const res = await deliverAndConsume();
+  if (!res.ok) {
     state._retry = 'send';
-    status('form-status', 'Invio non riuscito (' + (r.status || 'rete') + '). Puoi comunque scaricare il PDF firmato e inviarlo manualmente; l\'invito NON è chiuso.', 'err');
+    status('form-status', 'Invio non riuscito (' + (res.status || 'rete') + '). Puoi comunque scaricare il PDF firmato e inviarlo manualmente; l\'invito NON è chiuso e alla prossima apertura del link l\'invio viene ritentato automaticamente.', 'err');
     btn.disabled = false;
     btn.textContent = '🔄 Riprova l\'invio';
     return;
   }
-  /* Token consumato: l'invito è chiuso anche se il consume fallisse di rete,
-   * il server lo marca comunque alla prima verifica successiva. */
-  await post('/app/invite/consume', { token: state.token });
-  $('done-to').textContent = payload.to;
+  $('done-to').textContent = res.payload.to;
   show('view-done');
+  status('done-status', '✅ Il documento firmato è stato inviato.', 'ok');
+  await cacheDel(state.token);
 }
 
 function downloadSigned() {
