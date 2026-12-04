@@ -3,6 +3,7 @@
 import { renderArchive } from './compilatore.js';
 import { renderContab } from './contab.js';
 import { renderLibreria } from './libreria.js';
+import { renderInvito } from './inviti.js';
 import { renderMagazzino } from './magazzino.js';
 import { PROFILE_KEYS, apiBase, applyLogo, extractQuestions, saveSettings, show, state, status } from './core.js';
 import { prefillAnalisi, renderProfile } from './profile.js';
@@ -91,6 +92,7 @@ function openService(s) {
   if (s.id === 'libreria') {
     show('libreria');
     renderLibreria();
+    renderInvito();
     return;
   }
   if (s.id === 'telefonia') {

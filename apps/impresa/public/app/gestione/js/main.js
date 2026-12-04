@@ -10,6 +10,7 @@ import { addMagDdtRow, addMagItem, addMagMovement, addMagReservation, addMagWare
 import { applyLogo, applyTheme, applyThemeFromInputs, loadSettings, normalizeLogo, show, status, updatePwaManifest } from './core.js';
 import { dbDelete, dbPut } from './db.js';
 import { assignLibCode, exportRegistryCsv } from './libreria.js';
+import { onInvitoDocChange, sendInvito } from './inviti.js';
 import { addPdfFiles, applySettingsFromForm, renderHome, renderServices, renderSettings, testApi } from './services.js';
 import { addParty, profileSave } from './profile.js';
 import { initLucchetto } from './lucchetto.js';
@@ -126,6 +127,8 @@ function bind() {
   $('mag-fc-months').addEventListener('change', renderMagForecast);
   $('btn-lib-assign').addEventListener('click', assignLibCode);
   $('btn-lib-csv').addEventListener('click', exportRegistryCsv);
+  $('btn-invito-send').addEventListener('click', sendInvito);
+  $('inv-doc').addEventListener('change', onInvitoDocChange);
   $('btn-prof-save').addEventListener('click', profileSave);
   $('btn-prof-party-add').addEventListener('click', addParty);
   $('btn-backup-export').addEventListener('click', exportBackup);

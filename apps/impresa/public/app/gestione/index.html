@@ -817,7 +817,8 @@
               <option value="AG">AG — Accordo Gruppi</option>
               <option value="MD">MD — Incarico mediazione</option>
               <option value="SR">SR — Scrittura riservata</option>
-              <option value="CN">CN — Contratto consulenza</option>
+              <option value="QC">QC — Accordo quadro (FormaNext)</option>
+              <option value="CC">CC — Consulenza specifica</option>
               <option value="RF">RF — Referral</option>
               <option value="RG">RG — Registro condiviso</option>
             </select>
@@ -843,6 +844,38 @@
         <p class="hint">Il registro ufficiale gestito dall'app (avviato con le righe del Registro_Documenti_V6_interno.xlsx). Ogni documento compilato col Compilatore che ha il campo NUMERO_MODULO vuoto prende in automatico il prossimo codice e finisce qui. Esporta in CSV per tenere allineato l'Excel.</p>
         <div id="lib-registry"></div>
         <button id="btn-lib-csv" class="btn btn-wide">⬇️ Esporta registro (CSV per Excel)</button>
+      </div>
+
+      <div class="card">
+        <h2>🔗 Invito alla firma</h2>
+        <p class="hint">Manda a un firmatario (azienda esterna o secondo firmatario) un invito per firmare con <b>V6 Sign</b>. L'email contiene SOLO il link: il documento resta sul server e si può vedere e firmare solo dentro l'app. L'invito è monouso e scade; sul PDF firmato resta la riga di audit con l'email del firmatario.</p>
+        <div class="row">
+          <label>Documento (dall'archivio)
+            <select id="inv-doc"><option value="">— scegli il documento —</option></select>
+          </label>
+          <label>Email del firmatario
+            <input id="inv-email" type="email" placeholder="firmatario@azienda.it">
+          </label>
+        </div>
+        <div id="inv-fields" class="inv-fields hidden"></div>
+        <div class="row">
+          <label>Validità
+            <select id="inv-days">
+              <option value="1">24 ore</option>
+              <option value="5" selected>5 giorni</option>
+              <option value="15">15 giorni</option>
+              <option value="30">30 giorni</option>
+            </select>
+          </label>
+          <label>Mittente
+            <input id="inv-company" type="text" value="V6 Impresa">
+          </label>
+        </div>
+        <label>Messaggio personale (opzionale)
+          <textarea id="inv-note" rows="2" placeholder="Es. Buongiorno, le invio il contratto da firmare."></textarea>
+        </label>
+        <button id="btn-invito-send" class="btn btn-primary btn-wide">✉️ Invia l'invito</button>
+        <div id="inv-status" class="status hidden"></div>
       </div>
     </section>
 
