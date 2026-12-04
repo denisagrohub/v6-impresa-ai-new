@@ -9,6 +9,7 @@ import { addContabMovement, contabDownloadSeries, contabRequestForecast, contabS
 import { addMagDdtRow, addMagItem, addMagMovement, addMagReservation, addMagWarehouse, applyMagScan, createDdt, downloadDdt, downloadMagForecast, downloadMargins, generateLabelsPdf, handleMagAttach, handleMagInvoiceImport, magSaveSettings, registerInvoiceLines, renderMagForecast, renderMagMovType, renderMagazzino, sendDdt, sendMargins, setMagWarehouse, startMagScan, stopMagScan } from './magazzino.js';
 import { applyLogo, applyTheme, applyThemeFromInputs, loadSettings, normalizeLogo, show, status, updatePwaManifest } from './core.js';
 import { dbDelete, dbPut } from './db.js';
+import { assignLibCode, exportRegistryCsv } from './libreria.js';
 import { addPdfFiles, applySettingsFromForm, renderHome, renderServices, renderSettings, testApi } from './services.js';
 import { addParty, profileSave } from './profile.js';
 
@@ -122,6 +123,8 @@ function bind() {
   $('btn-mag-fc-csv').addEventListener('click', () => downloadMagForecast('csv'));
   $('btn-mag-fc-json').addEventListener('click', () => downloadMagForecast('json'));
   $('mag-fc-months').addEventListener('change', renderMagForecast);
+  $('btn-lib-assign').addEventListener('click', assignLibCode);
+  $('btn-lib-csv').addEventListener('click', exportRegistryCsv);
   $('btn-prof-save').addEventListener('click', profileSave);
   $('btn-prof-party-add').addEventListener('click', addParty);
   $('btn-backup-export').addEventListener('click', exportBackup);

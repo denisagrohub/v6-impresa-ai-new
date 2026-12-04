@@ -4,7 +4,7 @@ import { renderArchive } from './compilatore.js';
 import { CONTAB_EVENTS_KEY } from './contab-extra.js';
 import { CONTAB_KEY, movAll, renderMovements } from './contab.js';
 import { applyLogo, applyTheme, bytesToB64, hideLoader, loadSettings, showLoader, status } from './core.js';
-import { ARCHIVE, COMPANY, DDTS, ITEMS, MOVEMENTS, PARTIES, RESERVATIONS, STOCK_MOVES, STORE, archiveAll, archivePut, coGet, ddtAll, dbAll, dbPut, itemAll, openDb, partAll, resAll, smAll, storePut } from './db.js';
+import { ARCHIVE, COMPANY, COUNTERS, DDTS, ITEMS, MOVEMENTS, PARTIES, REGISTRY, RESERVATIONS, STOCK_MOVES, STORE, archiveAll, archivePut, coGet, ctrGet, ctrPut, ddtAll, dbAll, dbPut, itemAll, openDb, partAll, regAll, resAll, smAll, storePut } from './db.js';
 import { renderServices, renderSettings } from './services.js';
 import { MAG_KEY, renderMagazzino } from './magazzino.js';
 
@@ -63,7 +63,7 @@ async function exportBackup() {
   const st = $('backup-status');
   showLoader('Preparo il backup\u2026');
   try {
-    const [pdfs, archive, moves, items, stockmoves, ddts, reservations, parties, company] = await Promise.all([dbAll(), archiveAll(), movAll(), itemAll(), smAll(), ddtAll(), resAll(), partAll(), coGet('main')]);
+    const [pdfs, archive, moves, items, stockmoves, ddts, reservations, parties, company, counters, registry] = await Promise.all([dbAll(), archiveAll(), movAll(), itemAll(), smAll(), ddtAll(), resAll(), partAll(), coGet('main'), ctrGet('pratica'), regAll()]);
     const settings = {};
     for (const k of BACKUP_SETTINGS_KEYS) {
       const raw = localStorage.getItem(k);
@@ -82,6 +82,8 @@ async function exportBackup() {
       reservations: backupEncode(reservations),
       parties: backupEncode(parties),
       company: company ? backupEncode([company]) : [],
+      counters: counters ? backupEncode([counters]) : [],
+      registry: backupEncode(registry),
       settings
     };
     hideLoader();
@@ -116,6 +118,8 @@ async function importBackup(file) {
     await dbClear(RESERVATIONS);
     await dbClear(PARTIES);
     await dbClear(COMPANY);
+    await dbClear(COUNTERS);
+    await dbClear(REGISTRY);
     let nPdfs = 0, nArch = 0, nMov = 0, nItems = 0, nSm = 0, nDdt = 0, nRes = 0, nPart = 0;
     for (const rec of backupDecode(data.pdfs || [])) { await dbPut(rec); nPdfs++; }
     for (const rec of backupDecode(data.archive || [])) { await archivePut(rec); nArch++; }
@@ -126,6 +130,8 @@ async function importBackup(file) {
     for (const rec of backupDecode(data.reservations || [])) { await storePut(RESERVATIONS, rec); nRes++; }
     for (const rec of backupDecode(data.parties || [])) { await storePut(PARTIES, rec); nPart++; }
     for (const rec of backupDecode(data.company || [])) { await storePut(COMPANY, rec); }
+    for (const rec of backupDecode(data.counters || [])) { await ctrPut(rec); }
+    for (const rec of backupDecode(data.registry || [])) { await storePut(REGISTRY, rec); }
     for (const k of BACKUP_SETTINGS_KEYS) {
       if (data.settings && data.settings[k]) localStorage.setItem(k, JSON.stringify(data.settings[k]));
     }
@@ -138,7 +144,7 @@ async function importBackup(file) {
     await renderMovements();
     await renderMagazzino();
     hideLoader();
-    status(st, '\u2705 Ripristino completato: ' + nPdfs + ' PDF, ' + nArch + ' documenti, ' + nMov + ' movimenti, ' + nItems + ' articoli, ' + nSm + ' movimenti di magazzino, ' + nDdt + ' DDT, ' + nRes + ' riserve, ' + nPart + ' clienti/fornitori.', 'ok');
+    status(st, '\u2705 Ripristino completato: ' + nPdfs + ' PDF, ' + nArch + ' documenti, ' + nMov + ' movimenti, ' + nItems + ' articoli, ' + nSm + ' movimenti di magazzino, ' + nDdt + ' DDT, ' + nRes + ' riserve, ' + nPart + ' clienti/fornitori, ' + (data.registry || []).length + ' righe di registro.', 'ok');
   } catch (err) {
     hideLoader();
     status(st, '\u274c ' + err.message, 'err');

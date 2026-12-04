@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1a73e8">
+  <meta name="description" content="Compila PDF compilabili rispondendo a domande e invia l'email pronta.">
+  <link id="manifest-link" rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>PDF Compilatore</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="screen-title"><img id="brand-logo" src="icons/icon-192.png" alt=""><span id="title-text">PDF Compilatore</span></h1>
+    <button id="btn-home" class="icon-btn hidden" aria-label="Torna all'hub">🏠</button>
+    <button id="btn-settings" class="icon-btn" aria-label="Impostazioni">⚙️</button>
+  </header>
+
+  <main>
+    <!-- HOME -->
+    <section id="screen-home" class="screen">
+      <div class="hero">
+        <svg viewBox="0 0 200 150" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Illustrazione: documento compilato">
+          <defs>
+            <linearGradient id="hg1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#4338ca"/><stop offset="1" stop-color="#312e81"/>
+            </linearGradient>
+          </defs>
+          <circle cx="100" cy="72" r="62" fill="url(#hg1)" opacity="0.12"/>
+          <rect x="55" y="18" width="76" height="100" rx="10" fill="url(#hg1)"/>
+          <rect x="63" y="30" width="60" height="76" rx="5" fill="#ffffff"/>
+          <rect x="70" y="42" width="38" height="5" rx="2.5" fill="#d4af37" opacity="0.9"/>
+          <rect x="70" y="54" width="46" height="4" rx="2" fill="#e2d8aa"/>
+          <rect x="70" y="64" width="30" height="4" rx="2" fill="#e2d8aa"/>
+          <rect x="70" y="74" width="42" height="4" rx="2" fill="#e2d8aa"/>
+          <circle cx="128" cy="102" r="17" fill="#d4af37"/>
+          <path d="M120.5 102.5l5 5 10-10" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <p>Compila i tuoi moduli PDF rispondendo a poche domande e invia tutto via email, direttamente dal telefono.</p>
+      </div>
+      <h2 class="services-title">🏢 Gestione azienda</h2>
+      <div id="services-grid-gestione" class="services-grid"></div>
+      <h2 class="services-title">🧭 Studio &amp; consulenza</h2>
+      <div id="services-grid-studio" class="services-grid"></div>
+      <h2 class="services-title">🔧 Strumenti</h2>
+      <div id="services-grid-util" class="services-grid"></div>
+      <div id="card-pdf" class="card">
+        <h2>I tuoi moduli PDF</h2>
+        <p class="hint">Aggiungi i PDF compilabili una sola volta: restano salvati nell'app anche offline.</p>
+        <ul id="pdf-list" class="pdf-list"></ul>
+        <label>Progetto (cartella dell'archivio)
+          <input id="project-name" type="text" list="project-list" placeholder="Es. Cliente Rossi — 2025">
+          <datalist id="project-list"></datalist>
+        </label>
+        <div class="row">
+          <button id="btn-add-pdf" class="btn btn-secondary">➕ Aggiungi PDF</button>
+          <button id="btn-start" class="btn btn-primary">▶️ Inizia compilazione</button>
+        </div>
+        <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+      </div>
+      <div id="server-pill" class="server-pill hidden"></div>
+      <div id="home-status" class="status hidden"></div>
+      <div id="archive-card" class="card">
+        <h2>📁 Archivio compilati</h2>
+        <p class="hint">Ogni invio viene salvato nel progetto scelto, organizzato per cartella e sempre disponibile, anche offline.</p>
+        <div id="archive-list"></div>
+      </div>
+    </section>
+
+    <!-- QUESTIONARIO -->
+    <section id="screen-quiz" class="screen hidden">
+      <div class="progress-wrap">
+        <div class="progress-bar"><div id="progress-fill"></div></div>
+        <span id="progress-text">0 / 0</span>
+      </div>
+      <div class="card">
+        <p id="q-pdf" class="q-pdf"></p>
+        <span id="q-type" class="q-type"></span>
+        <h2 id="q-label">Domanda</h2>
+        <p id="q-hint" class="hint"></p>
+        <div id="q-input-area"></div>
+        <div class="row space-between">
+          <button id="btn-back" class="btn btn-secondary">← Indietro</button>
+          <div class="row">
+            <button id="btn-skip" class="btn btn-ghost">Salta</button>
+            <button id="btn-next" class="btn btn-primary">Avanti →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FIRMA -->
+    <section id="screen-sign" class="screen hidden">
+      <div class="card">
+        <h2>✍️ La tua firma</h2>
+        <p id="sign-progress" class="hint"></p>
+        <p id="sign-field" class="q-pdf sign-field"></p>
+        <p class="hint">Se il documento ha più firmatari (es. cliente e direttore), ti chiederemo una firma per ciascuno, una alla volta. La firma viene inserita nei campi firma dei PDF e resta salvata per le prossime volte.</p>
+        <canvas id="sign-canvas" class="sign-canvas"></canvas>
+        <label id="sign-all-row" class="check-row hidden">
+          <input id="sign-all" type="checkbox">
+          <span>Usa questa firma anche per i campi firma successivi</span>
+        </label>
+        <div class="row space-between">
+          <div class="row">
+            <button id="btn-sign-clear" class="btn btn-secondary">🧽 Pulisci</button>
+            <button id="btn-sign-skip" class="btn btn-ghost">Salta</button>
+          </div>
+          <button id="btn-sign-ok" class="btn btn-primary">Usa questa firma →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANALISI AZIENDALE: SETUP -->
+    <section id="screen-analisi" class="screen hidden">
+      <div class="card">
+        <h2>🧭 Analisi Aziendale</h2>
+        <p class="hint">Prima diagnosi con la <strong>Matrice di Kairos</strong>: raccogli le criticità reali dell’azienda, una alla volta; classificale per impatto e prontezza organizzativa; ottieni il piano di intervento consigliato in un report pronto da inviare.</p>
+        <label>Azienda / contesto
+          <input id="analisi-company" type="text" list="dl-clienti" placeholder="Es. Rossi Metallica Srl — reparto produzione">
+        </label>
+        <button id="btn-analisi-start" class="btn btn-primary">▶️ Inizia intervista</button>
+      </div>
+    </section>
+
+    <!-- ANALISI AZIENDALE: INTERVISTA -->
+    <section id="screen-analisi-quiz" class="screen hidden">
+      <div class="progress-wrap">
+        <div class="progress-bar"><div id="analisi-progress-fill"></div></div>
+        <span id="analisi-progress-text">1</span>
+      </div>
+      <div class="card">
+        <p id="analisi-q-type" class="q-type"></p>
+        <h2 id="analisi-q-label">Domanda</h2>
+        <p id="analisi-q-hint" class="hint"></p>
+        <div id="analisi-q-area"></div>
+        <div class="row space-between">
+          <button id="btn-analisi-back" class="btn btn-secondary">← Indietro</button>
+          <div id="analisi-nav" class="row"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANALISI AZIENDALE: MATRICE + INVIO -->
+    <section id="screen-analisi-result" class="screen hidden">
+      <div class="card">
+        <h2>Matrice di Kairos</h2>
+        <p id="analisi-summary" class="hint"></p>
+        <div class="kairos-matrix">
+          <div class="kx-quadrant kx-prepara"><span class="kx-title">Prepara le condizioni</span><span class="kx-sub">Impatto alto · Prontezza bassa</span><div class="kx-chips" id="kx-prepara"></div></div>
+          <div class="kx-quadrant kx-kairos"><span class="kx-title">Kairós Autentico</span><span class="kx-sub">Impatto alto · Prontezza alta</span><div class="kx-chips" id="kx-kairos"></div></div>
+          <div class="kx-quadrant kx-nonprior"><span class="kx-title">Non prioritario</span><span class="kx-sub">Impatto basso · Prontezza bassa</span><div class="kx-chips" id="kx-nonprior"></div></div>
+          <div class="kx-quadrant kx-quickwin"><span class="kx-title">Quick Win</span><span class="kx-sub">Impatto basso · Prontezza alta</span><div class="kx-chips" id="kx-quickwin"></div></div>
+        </div>
+        <p class="hint kairos-caption">Prontezza → cresce verso destra · Impatto ↑ cresce verso l’alto</p>
+        <h2>Piano di intervento consigliato</h2>
+        <ol id="analisi-plan" class="analisi-plan"></ol>
+      </div>
+      <div class="card">
+        <h2>Report enterprise</h2>
+        <p class="hint">Il report PDF (design indaco/oro) viene generato, certificato su blockchain con OpenTimestamps e inviato via email, poi salvato nell’archivio.</p>
+        <label>Destinatario
+          <input id="analisi-email-to" type="email" inputmode="email" placeholder="destinatario@esempio.it">
+        </label>
+        <label>Oggetto
+          <input id="analisi-email-subject" type="text">
+        </label>
+        <label>Messaggio
+          <textarea id="analisi-email-body" rows="4"></textarea>
+        </label>
+        <button id="btn-analisi-send" class="btn btn-primary btn-wide">📤 Genera, certifica e invia report</button>
+        <button id="btn-analisi-download" class="btn btn-secondary btn-wide">⬇️ Scarica il report PDF</button>
+        <div id="analisi-status" class="status hidden"></div>
+      </div>
+    </section>
+
+    <!-- BUSINESS PLAN: SETUP -->
+    <section id="screen-bp" class="screen hidden">
+      <div class="card">
+        <h2>📈 Business Plan / Project Finance</h2>
+        <p class="hint">Piano finanziario <strong>super enterprise</strong>: inserisci investimenti, finanziamento, ricavi e costi; il piano calcola <strong>VAN, TIR, Payback e DSCR</strong> anno per anno, valuta la sostenibilità del debito e produce un report pronto da inviare (PDF indaco/oro, certificazione blockchain, email).</p>
+        <label>Azienda / progetto
+          <input id="bp-company" type="text" placeholder="Es. Rossi Metallica Srl — nuova linea produttiva">
+        </label>
+        <button id="btn-bp-start" class="btn btn-primary">▶️ Inizia il piano</button>
+      </div>
+    </section>
+
+    <!-- BUSINESS PLAN: WIZARD -->
+    <section id="screen-bp-quiz" class="screen hidden">
+      <div class="progress-wrap">
+        <div class="progress-bar"><div id="bp-progress-fill"></div></div>
+        <span id="bp-progress-text">1</span>
+      </div>
+      <div class="card">
+        <p id="bp-q-type" class="q-type"></p>
+        <h2 id="bp-q-label">Domanda</h2>
+        <p id="bp-q-hint" class="hint"></p>
+        <div id="bp-q-area"></div>
+        <div id="bp-status-quiz" class="status hidden"></div>
+        <div class="row space-between">
+          <button id="btn-bp-back" class="btn btn-secondary">← Indietro</button>
+          <div id="bp-nav" class="row"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BUSINESS PLAN: RISULTATI + INVIO -->
+    <section id="screen-bp-result" class="screen hidden">
+      <div class="card">
+        <h2 id="bp-verdict">Sostenibilità</h2>
+        <p id="bp-verdict-text" class="hint"></p>
+        <div id="bp-kpis" class="bp-kpis"></div>
+        <h2>Flussi annuali</h2>
+        <div class="bp-table-wrap">
+          <table class="bp-table" id="bp-table"></table>
+        </div>
+        <h2>Consigli del piano</h2>
+        <ul id="bp-advice" class="analisi-plan"></ul>
+      </div>
+      <div class="card">
+        <h2>Report enterprise</h2>
+        <p class="hint">Il report PDF (design indaco/oro) viene generato, certificato su blockchain con OpenTimestamps e inviato via email, poi salvato nell'archivio.</p>
+        <label>Destinatario
+          <input id="bp-email-to" type="email" inputmode="email" placeholder="destinatario@esempio.it">
+        </label>
+        <label>Oggetto
+          <input id="bp-email-subject" type="text">
+        </label>
+        <label>Messaggio
+          <textarea id="bp-email-body" rows="4"></textarea>
+        </label>
+        <button id="btn-bp-send" class="btn btn-primary btn-wide">📤 Genera, certifica e invia report</button>
+        <button id="btn-bp-download" class="btn btn-secondary btn-wide">⬇️ Scarica il report PDF</button>
+        <div id="bp-status" class="status hidden"></div>
+      </div>
+    </section>
+
+    <!-- CONTABILITA': GESTIONE -->
+    <section id="screen-contab" class="screen hidden">
+      <div class="card">
+        <h2>💰 Contabilità & Previsionale</h2>
+        <p class="hint">Prima nota in mobilità (entrate e uscite, anche offline) + <strong>previsionale a 12 mesi</strong>: budget, cash flow mensile, IVA a saldo e scenari. I dati restano sul dispositivo e i report sono pronti per l'invio e il collegamento futuro a Odoo.</p>
+        <label>Azienda
+          <input id="contab-company" type="text" placeholder="Es. Rossi Metallica Srl">
+        </label>
+      </div>
+      <div class="card">
+        <h2>Nuovo movimento</h2>
+        <div class="row">
+          <label>Data
+            <input id="contab-date" type="date">
+          </label>
+          <label>Tipo
+            <select id="contab-kind"><option value="in">Entrata</option><option value="out">Uscita</option></select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Categoria
+            <select id="contab-cat"></select>
+          </label>
+          <label>Importo € (lordo)
+            <input id="contab-amount" type="text" inputmode="decimal" placeholder="Es. 1.500,00">
+          </label>
+        </div>
+        <div class="row">
+          <label>IVA %
+            <input id="contab-vat" type="text" inputmode="decimal" value="22">
+          </label>
+          <label>Descrizione
+            <input id="contab-desc" type="text" placeholder="Es. fattura n. 12 cliente Bianchi">
+          </label>
+        </div>
+        <div class="row">
+          <button id="btn-contab-photo" class="btn btn-secondary">📷 Fotografa scontrino</button>
+          <button id="btn-contab-file" class="btn btn-secondary">📎 Allega fattura/file</button>
+        </div>
+        <input id="contab-photo-input" type="file" accept="image/*" capture="environment" class="hidden">
+        <input id="contab-file-input" type="file" accept="image/*,application/pdf,.xml,.p7m" class="hidden">
+        <div id="contab-attach-preview" class="hidden"></div>
+        <button id="btn-contab-mov" class="btn btn-primary">＋ Registra movimento</button>
+        <div id="contab-status-mov" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>Movimenti registrati</h2>
+        <p id="contab-totals" class="hint"></p>
+        <div id="contab-list"></div>
+        <button id="btn-contab-forecast-go" class="btn btn-primary btn-wide">📊 Vai al previsionale a 12 mesi →</button>
+      </div>
+      <div class="card">
+        <h2>🧾 Import: fatture elettroniche ed estratto conto</h2>
+        <p class="hint">Importa <strong>FatturaPA XML</strong> (registra il movimento con fornitore, numero, data e totale) o il <strong>CSV dell'estratto conto bancario</strong> (con riconciliazione: le righe già registrate vengono riconosciute).</p>
+        <button id="btn-contab-import" class="btn btn-secondary btn-wide">📥 Importa XML / CSV</button>
+        <input id="contab-import-input" type="file" accept=".xml,.csv,text/csv,text/xml,application/xml" class="hidden">
+        <div id="contab-import-list"></div>
+        <button id="btn-contab-import-send" class="btn btn-primary btn-wide hidden">＋ Registra righe selezionate</button>
+      </div>
+      <div class="card">
+        <h2>🔔 Scadenze & calendario</h2>
+        <p class="hint">Le scadenze fiscali (IVA a saldo, acconti) vengono generate dal previsionale; aggiungi pure appuntamenti tuoi. Ogni scadenza si aggiunge a Google Calendar con un tocco, o tutte insieme con il file .ics.</p>
+        <div id="contab-events-list"></div>
+        <div class="row">
+          <input id="contab-ev-title" type="text" placeholder="Nuovo appuntamento (es. consegnare documenti)">
+          <input id="contab-ev-date" type="date">
+        </div>
+        <div class="row">
+          <button id="btn-contab-ev-add" class="btn btn-secondary">＋ Aggiungi appuntamento</button>
+          <button id="btn-contab-ics" class="btn btn-secondary">📅 Scarica tutte (.ics)</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>🧠 Consulente fiscale</h2>
+        <p class="hint">Classificazione delle spese secondo le regole di deducibilità della piattaforma V6 (IRES 24%): dove puoi massimizzare il vantaggio fiscale e cosa correggere.</p>
+        <p id="contab-fiscal-summary"></p>
+        <ul id="contab-fiscal-tips" class="analisi-plan"></ul>
+      </div>
+      <div class="card">
+        <h2>💼 Per il commercialista</h2>
+        <p class="hint">ZIP con tutti i giustificati organizzati per mese + prospetto CSV, e relazione spese PDF con classificazione fiscale.</p>
+        <button id="btn-contab-zip" class="btn btn-secondary btn-wide">🗜️ Export ZIP giustificativi</button>
+        <button id="btn-contab-relazione" class="btn btn-secondary btn-wide">📄 Relazione spese (PDF)</button>
+      </div>
+    </section>
+
+    <!-- CONTABILITA': PREVISIONALE -->
+    <section id="screen-contab-forecast" class="screen hidden">
+      <div class="card">
+        <h2>Budget e ipotesi</h2>
+        <p class="hint">Base mensile per il piano a 12 mesi. Lo storico recente della prima nota viene confrontato in automatico.</p>
+        <div class="row">
+          <label>Ricavi base mensili €
+            <input id="contab-rev-monthly" type="text" inputmode="decimal">
+          </label>
+          <label>Crescita mensile %
+            <input id="contab-rev-growth" type="text" inputmode="decimal" value="0">
+          </label>
+        </div>
+        <div class="row">
+          <label>Costi fissi mensili €
+            <input id="contab-fixed" type="text" inputmode="decimal">
+          </label>
+          <label>Costi variabili % ricavi
+            <input id="contab-var" type="text" inputmode="decimal" value="20">
+          </label>
+        </div>
+        <div class="row">
+          <label>IVA %
+            <input id="contab-vat-rate" type="text" inputmode="decimal" value="22">
+          </label>
+          <label>Deviazione scenari ±%
+            <input id="contab-scen" type="text" inputmode="decimal" value="10">
+          </label>
+        </div>
+        <div class="row">
+          <label>Ritardo incassi (mesi)
+            <select id="contab-collect"><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option></select>
+          </label>
+          <label>Ritardo pagamenti (mesi)
+            <select id="contab-pay"><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option></select>
+          </label>
+        </div>
+        <button id="btn-contab-calc" class="btn btn-primary">⚙️ Calcola il piano a 12 mesi</button>
+        <div id="contab-status-calc" class="status hidden"></div>
+      </div>
+      <div class="card hidden" id="card-contab-result">
+        <h2 id="contab-verdict">Cash flow</h2>
+        <p id="contab-verdict-text" class="hint"></p>
+        <div id="contab-kpis" class="bp-kpis"></div>
+        <h2>Cassa mese per mese</h2>
+        <div class="bp-table-wrap">
+          <table class="bp-table" id="contab-table"></table>
+        </div>
+        <h2>Scenari</h2>
+        <div id="contab-scen-cards" class="bp-kpis"></div>
+        <h2>Consigli del piano</h2>
+        <ul id="contab-advice" class="analisi-plan"></ul>
+      </div>
+      <div class="card hidden" id="card-contab-report">
+        <h2>Report enterprise</h2>
+        <p class="hint">Il report PDF (design indaco/oro) viene generato, certificato su blockchain con OpenTimestamps e inviato via email, poi salvato nell'archivio.</p>
+        <label>Destinatario
+          <input id="contab-email-to" type="email" inputmode="email" placeholder="destinatario@esempio.it">
+        </label>
+        <label>Oggetto
+          <input id="contab-email-subject" type="text">
+        </label>
+        <label>Messaggio
+          <textarea id="contab-email-body" rows="4"></textarea>
+        </label>
+        <button id="btn-contab-send" class="btn btn-primary btn-wide">📤 Genera, certifica e invia report</button>
+        <button id="btn-contab-download" class="btn btn-secondary btn-wide">⬇️ Scarica il report PDF</button>
+        <div id="contab-status" class="status hidden"></div>
+      </div>
+      <div class="card hidden" id="card-contab-series">
+        <h2>Serie per modelli previsionali (Timestral-ready)</h2>
+        <p class="hint">Esporta la serie mensile in formato pronto per Timestral o altri modelli di previsione (Fase 3: collegamento al motore probabilistico con banda dell'80%).</p>
+        <button id="btn-contab-csv" class="btn btn-secondary btn-wide">⬇️ Esporta serie CSV</button>
+        <button id="btn-contab-json" class="btn btn-secondary btn-wide">⬇️ Esporta serie JSON</button>
+        <label>Endpoint previsionale (opzionale)
+          <input id="contab-ts-url" type="url" placeholder="https://…/forecast">
+        </label>
+        <button id="btn-contab-ts" class="btn btn-secondary btn-wide">🔮 Richiedi previsione all'endpoint</button>
+        <div id="contab-ts-status" class="status hidden"></div>
+        <div id="contab-ts-result" class="hidden"></div>
+      </div>
+    </section>
+
+    <!-- EMAIL + INVIO -->
+    <section id="screen-email" class="screen hidden">
+      <div class="card">
+        <h2>Email di invio</h2>
+        <label>Destinatario
+          <input id="email-to" type="email" inputmode="email" placeholder="destinatario@esempio.it">
+        </label>
+        <label>Oggetto
+          <input id="email-subject" type="text" placeholder="Oggetto dell'email">
+        </label>
+        <label>Messaggio
+          <textarea id="email-body" rows="5" placeholder="Testo dell'email..."></textarea>
+        </label>
+        <p id="email-summary" class="hint"></p>
+        <button id="btn-send" class="btn btn-primary btn-wide">📤 Invia email con i PDF compilati</button>
+        <button id="btn-fallback" class="btn btn-secondary btn-wide hidden">Condividi i PDF compilati</button>
+        <div id="send-status" class="status hidden"></div>
+        <div class="row">
+          <button id="btn-download" class="btn btn-ghost">⬇️ Scarica i PDF compilati</button>
+          <button id="btn-restart" class="btn btn-ghost">↺ Riparta da capo</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAGAZZINO & DDT -->
+    <section id="screen-magazzino" class="screen hidden">
+      <div class="card">
+        <h2>📦 Magazzino & DDT</h2>
+        <p class="hint">Articoli, giacenze con scorta minima, movimenti di carico/scarico/inventario e <strong>documenti di trasporto</strong> ai sensi del D.P.R. 472/96, pronti per email, archivio e certificazione blockchain. Collegamento diretto alla prima nota.</p>
+        <div class="row">
+          <label>Azienda (mittente)
+            <input id="mag-company" type="text" placeholder="Es. Rossi Metallica Srl">
+          </label>
+          <label>P.IVA mittente
+            <input id="mag-piva" type="text" placeholder="Es. IT01234567890">
+          </label>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Nuovo articolo</h2>
+        <div class="row">
+          <label>Codice
+            <input id="mag-item-code" type="text" placeholder="Es. ART-001">
+          </label>
+          <label>Descrizione
+            <input id="mag-item-name" type="text" placeholder="Es. Lamiera zincata 2 mm">
+          </label>
+        </div>
+        <div class="row">
+          <label>Categoria
+            <input id="mag-item-cat" type="text" placeholder="Es. Materiale">
+          </label>
+          <label>Unità di misura
+            <input id="mag-item-uom" type="text" placeholder="pz, kg, m…" value="pz">
+          </label>
+        </div>
+        <div class="row">
+          <label>Ubicazione
+            <input id="mag-item-loc" type="text" placeholder="Es. scaffale A4 / cella 12">
+          </label>
+          <label>Magazzino
+            <input type="text" id="mag-item-wh-hint" readonly>
+          </label>
+        </div>
+        <div class="row">
+          <label>Fornitore
+            <input id="mag-item-supplier" type="text" list="dl-fornitori" placeholder="Es. Fornitore Verde SRL">
+          </label>
+          <label>Email fornitore
+            <input id="mag-item-supemail" type="email" inputmode="email" placeholder="ordini@fornitore.it">
+          </label>
+        </div>
+        <div class="row">
+          <label>Costo unitario €
+            <input id="mag-item-cost" type="text" inputmode="decimal" placeholder="Es. 12,50">
+          </label>
+          <label>Prezzo di vendita €
+            <input id="mag-item-price" type="text" inputmode="decimal" placeholder="Es. 25,00">
+          </label>
+        </div>
+        <div class="row">
+          <label>IVA %
+            <input id="mag-item-vat" type="text" inputmode="decimal" value="22">
+          </label>
+          <label>Scorta minima
+            <input id="mag-item-min" type="text" inputmode="decimal" placeholder="Es. 10">
+          </label>
+        </div>
+        <button id="btn-mag-item-add" class="btn btn-primary">＋ Inserisci articolo</button>
+        <div id="mag-status-item" class="status hidden"></div>
+        <ul id="mag-items-list" class="pdf-list"></ul>
+      </div>
+      <div class="card">
+        <h2>🏢 Magazzini</h2>
+        <p class="hint">Più magazzini (deposito, punto vendita, cantiere…): le giacenze e i movimenti si registrano nel magazzino attivo. Ogni articolo ha la sua ubicazione.</p>
+        <ul id="mag-warehouse-list" class="pdf-list"></ul>
+        <div class="row">
+          <label>Nuovo magazzino
+            <input id="mag-warehouse-new" type="text" placeholder="Es. Deposito Est">
+          </label>
+          <button id="btn-mag-warehouse-add" class="btn btn-secondary">＋ Crea magazzino</button>
+        </div>
+        <div id="mag-status-wh" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>Giacenze</h2>
+        <div class="row">
+          <label>Magazzino attivo
+            <select id="mag-warehouse"></select>
+          </label>
+        </div>
+        <p class="hint">Giacenza calcolata sui movimenti del magazzino attivo: carico (+), scarico (−) e rettifiche d'inventario.</p>
+        <ul id="mag-stock-list" class="pdf-list"></ul>
+      </div>
+      <div class="card">
+        <h2>Movimento di magazzino</h2>
+        <div class="row">
+          <label>Data
+            <input id="mag-date" type="date">
+          </label>
+          <label>Tipo
+            <select id="mag-mov-type"><option value="carico">Carico</option><option value="scarico">Scarico</option><option value="inventario">Inventario (rettifica)</option></select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Articolo
+            <select id="mag-mov-item"></select>
+          </label>
+          <label id="mag-mov-qty-label">Quantità
+            <input id="mag-mov-qty" type="text" inputmode="decimal" placeholder="Es. 25">
+          </label>
+        </div>
+        <div class="row">
+          <label>Costo unitario € (carico)
+            <input id="mag-mov-unitcost" type="text" inputmode="decimal" placeholder="Vuoto = costo listino">
+          </label>
+          <label>Motivo
+            <input id="mag-mov-reason" type="text" placeholder="Es. acquisto fornitore Verde">
+          </label>
+        </div>
+        <label>Documento di riferimento
+          <input id="mag-mov-ref" type="text" placeholder="Es. fattura n. 142">
+        </label>
+        <label class="check-row">
+          <input id="mag-mov-contab" type="checkbox" checked>
+          <span>💰 Registra anche in prima nota (uscita, materia prima)</span>
+        </label>
+        <div class="row">
+          <button id="btn-mag-attach" class="btn btn-secondary">📷 Allega foto/file</button>
+        </div>
+        <input id="mag-attach-input" type="file" accept="image/*,application/pdf" class="hidden">
+        <div id="mag-attach-preview" class="hidden"></div>
+        <button id="btn-mag-mov-add" class="btn btn-primary">＋ Registra movimento</button>
+        <div id="mag-status-mov" class="status hidden"></div>
+        <ul id="mag-moves-list" class="pdf-list"></ul>
+      </div>
+      <div class="card">
+        <h2>📥 Carico automatico da fattura fornitore</h2>
+        <p class="hint">Importa un <strong>XML FatturaPA</strong> e le righe di dettaglio diventano movimenti di magazzino: <strong>Carico</strong> (fattura fornitore: articoli creati con costo, IVA e barcode se nuovi), <strong>Scarico</strong> (fattura in uscita: scarica le quantità dagli articoli corrispondenti) o <strong>Riserva</strong> (preventivo: il materiale viene riservato per il cliente, senza scarico). Registrazione in prima nota opzionale per carico e scarico.</p>
+        <div class="row">
+          <label>Tipo di documento
+            <select id="mag-import-mode">
+              <option value="carico">Carico — fattura fornitore</option>
+              <option value="scarico">Scarico — fattura in uscita</option>
+              <option value="riserva">Riserva — preventivo</option>
+            </select>
+          </label>
+        </div>
+        <button id="btn-mag-import-inv" class="btn btn-secondary btn-wide">📄 Importa fattura / preventivo (XML)</button>
+        <input id="mag-import-inv-input" type="file" accept=".xml,application/xml,text/xml" class="hidden">
+        <div id="mag-status-import" class="status hidden"></div>
+        <ul id="mag-import-list" class="pdf-list"></ul>
+        <label class="check-row">
+          <input id="mag-import-contab" type="checkbox" checked>
+          <span>💰 Registra il totale in prima nota (uscita, materia prima)</span>
+        </label>
+        <button id="btn-mag-import-register" class="btn btn-primary btn-wide hidden">＋ Registra le righe selezionate</button>
+      </div>
+      <div class="card">
+        <h2>🔐 Riserve materiale (preventivi)</h2>
+        <p class="hint">Riserva materiale per un preventivo o un ordine cliente: la **disponibilità** in giacenza diventa giacenza − riservato, così il riordino automatico ne tiene conto. Quando confermi, “Evadi” scarica da magazzino; “Rilascia” annulla la riserva.</p>
+        <div class="row">
+          <label>Articolo
+            <select id="mag-res-item"></select>
+          </label>
+          <label>Quantità
+            <input id="mag-res-qty" type="text" inputmode="decimal" placeholder="Es. 10">
+          </label>
+        </div>
+        <div class="row">
+          <label>Cliente
+            <input id="mag-res-customer" type="text" list="dl-clienti" placeholder="Es. Cliente Bianchi Srl">
+          </label>
+          <label>Riferimento
+            <input id="mag-res-ref" type="text" placeholder="Es. preventivo PR-2026-014">
+          </label>
+        </div>
+        <button id="btn-mag-res-add" class="btn btn-primary">🔒 Riserva il materiale</button>
+        <div id="mag-status-res" class="status hidden"></div>
+        <ul id="mag-res-list" class="pdf-list"></ul>
+      </div>
+      <div class="card">
+        <h2>📉 Riordino automatico</h2>
+        <p class="hint">Articoli con <strong>disponibilità sotto scorta minima</strong> nel magazzino attivo, raggruppati per fornitore. Quantità da ordinare = (scorta minima × 2) − disponibile. L’ordine di acquisto parte via email al fornitore (PDF enterprise, OpenTimestamps, archivio).</p>
+        <ul id="mag-reorder-list" class="pdf-list"></ul>
+        <div id="mag-status-reorder" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>📷 Scan da fotocamera</h2>
+        <p class="hint">Movimenta gli articoli inquadrando il codice a barre con la fotocamera: <strong>scarico rapido</strong> (con evasione automatica della riserva attiva) e <strong>posizionamento</strong> inquadra prima l’articolo poi l’etichetta dello scaffale (LOC:...). Funziona offline, anche con terminale fisso.</p>
+        <div class="row">
+          <label>Modalità
+            <select id="mag-scan-mode">
+              <option value="scarico">Scarico da magazzino</option>
+              <option value="posiziona">Posizionamento su scaffale</option>
+            </select>
+          </label>
+          <label>Quantità
+            <input id="mag-scan-qty" type="text" inputmode="decimal" placeholder="Es. 1">
+          </label>
+        </div>
+        <div class="row">
+          <button id="btn-mag-scan-start" class="btn btn-primary">📷 Avvia la fotocamera</button>
+          <button id="btn-mag-scan-stop" class="btn btn-ghost hidden">⏹ Ferma</button>
+        </div>
+        <video id="mag-scan-video" class="hidden" playsinline muted></video>
+        <ul id="mag-scan-result" class="pdf-list"></ul>
+        <button id="btn-mag-scan-apply" class="btn btn-primary btn-wide hidden">✅ Registra lo scarico</button>
+        <div id="mag-status-scan" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>💹 Analisi prezzi & fornitori</h2>
+        <p class="hint">Costo ultimo, medio e minimo–massimo per articolo dallo storico dei carichi; confronto tra fornitori con il migliore evidenziato e risparmio potenziale; prezzo di mercato di riferimento per verificare se paghi sopra o sotto mercato.</p>
+        <ul id="mag-prices-list" class="pdf-list"></ul>
+        <div id="mag-status-prices" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>📊 Margini per materiale</h2>
+        <p class="hint">Margine € e % per articolo (prezzo di vendita − costo) e per categoria: gli articoli in perdita o con margine sottile (&lt; 10%) sono evidenziati, con report PDF enterprise certificabile e inviabile via email.</p>
+        <ul id="mag-margins-list" class="pdf-list"></ul>
+        <div class="row">
+          <label>Invia report a
+            <input id="mag-margins-to" type="email" inputmode="email" placeholder="destinatario@esempio.it">
+          </label>
+        </div>
+        <button id="btn-mag-margins-send" class="btn btn-primary btn-wide">📤 Genera, certifica e invia l’analisi margini</button>
+        <button id="btn-mag-margins-pdf" class="btn btn-secondary btn-wide">⬇️ Scarica l’analisi in PDF</button>
+        <div id="mag-status-margins" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>🔮 Previsionale fabbisogno & costi</h2>
+        <p class="hint">Consumo medio mensile dagli scarichi degli ultimi 6 mesi, fabbisogno previsto e budget acquisti a 3, 6 o 12 mesi al costo più recente. Export CSV/JSON serie mensile Timestral-ready per il previsionale avanzato.</p>
+        <div class="row">
+          <label>Orizzonte
+            <select id="mag-fc-months">
+              <option value="3">3 mesi</option>
+              <option value="6">6 mesi</option>
+              <option value="12" selected>12 mesi</option>
+            </select>
+          </label>
+        </div>
+        <ul id="mag-fc-list" class="pdf-list"></ul>
+        <button id="btn-mag-fc-csv" class="btn btn-secondary btn-wide">📤 Export serie Timestral (CSV)</button>
+        <button id="btn-mag-fc-json" class="btn btn-secondary btn-wide">📤 Export serie Timestral (JSON)</button>
+        <div id="mag-status-fc" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>🚚 Nuovo DDT</h2>
+        <p class="hint">Numero progressivo automatico. I campi obbligatori del D.P.R. 472/96 (progressivo, data, mittente/destinatario, descrizione e quantità dei beni, causale, aspetto dei beni, colli) sono compilati e riportati nel PDF.</p>
+        <div class="row">
+          <label>Numero
+            <input id="mag-ddt-number" type="text" readonly>
+          </label>
+          <label>Data
+            <input id="mag-ddt-date" type="date">
+          </label>
+        </div>
+        <div class="row">
+          <label>Destinatario
+            <input id="mag-ddt-customer" type="text" list="dl-clienti" placeholder="Es. Cliente Bianchi Srl">
+          </label>
+          <label>P.IVA destinatario
+            <input id="mag-ddt-piva" type="text">
+          </label>
+        </div>
+        <label>Indirizzo destinatario
+          <input id="mag-ddt-addr" type="text" placeholder="Via, CAP, città">
+        </label>
+        <div class="row">
+          <label>Causale del trasporto
+            <select id="mag-ddt-cause"><option>Vendita</option><option>Conto lavorazione</option><option>Reso</option><option>Prestito/uso</option><option>Esposizione</option><option>Sviluppo/riparazione</option></select>
+          </label>
+          <label>Aspetto dei beni
+            <input id="mag-ddt-aspect" type="text" value="A vista">
+          </label>
+        </div>
+        <div class="row">
+          <label>Numero colli
+            <input id="mag-ddt-pkgs" type="text" inputmode="numeric" placeholder="Es. 3">
+          </label>
+          <label>Trasporto a mezzo
+            <input type="text" value="Mittente" readonly>
+          </label>
+        </div>
+        <label>Note
+          <textarea id="mag-ddt-notes" rows="2" placeholder="Note trasporto (opzionale)"></textarea>
+        </label>
+        <div class="row">
+          <label>Articolo
+            <select id="mag-ddt-item"></select>
+          </label>
+          <label>Quantità
+            <input id="mag-ddt-qty" type="text" inputmode="decimal" placeholder="Es. 5">
+          </label>
+        </div>
+        <button id="btn-mag-ddt-row-add" class="btn btn-secondary">＋ Aggiungi riga</button>
+        <ul id="mag-ddt-rows-list" class="pdf-list"></ul>
+        <label class="check-row">
+          <input id="mag-ddt-stock" type="checkbox" checked>
+          <span>📦 Scarica le quantità da magazzino</span>
+        </label>
+        <label class="check-row">
+          <input id="mag-ddt-contab" type="checkbox" checked>
+          <span>💰 Registra il totale in prima nota (entrata, vendite)</span>
+        </label>
+        <button id="btn-mag-ddt-create" class="btn btn-primary">📄 Crea il DDT</button>
+        <div id="mag-status-ddt" class="status hidden"></div>
+        <ul id="mag-ddt-list" class="pdf-list"></ul>
+      </div>
+      <div class="card hidden" id="card-mag-email">
+        <h2>Invio del DDT</h2>
+        <p class="hint">Il PDF viene generato, certificato su blockchain con OpenTimestamps, inviato via email e salvato nell'archivio del progetto.</p>
+        <label>Destinatario
+          <input id="mag-email-to" type="email" inputmode="email" placeholder="destinatario@esempio.it">
+        </label>
+        <label>Oggetto
+          <input id="mag-email-subject" type="text">
+        </label>
+        <label>Messaggio
+          <textarea id="mag-email-body" rows="4"></textarea>
+        </label>
+        <button id="btn-mag-ddt-send" class="btn btn-primary btn-wide">📤 Genera, certifica e invia il DDT</button>
+        <button id="btn-mag-ddt-download" class="btn btn-secondary btn-wide">⬇️ Scarica il DDT in PDF</button>
+        <div id="mag-send-status" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>🏷 Etichette & codici a barre</h2>
+        <p class="hint">Codice <strong>EAN-13</strong> assegnato automaticamente a ogni articolo (intervallo interno 2xx, con cifra di controllo ISO). Etichette pronte in PDF A4 (3 × 8 per foglio) con nome, ubicazione, prezzo e codice a barre stampabile. Le <strong>etichette scaffale</strong> usano Code 128 (LOC:ubicazione) e servono per il posizionamento via fotocamera.</p>
+        <div class="row">
+          <label>Tipo
+            <select id="mag-label-kind">
+              <option value="items">Articoli (EAN-13)</option>
+              <option value="shelves">Scaffali / ubicazioni (Code 128)</option>
+            </select>
+          </label>
+          <label>Articolo
+            <select id="mag-label-item"></select>
+          </label>
+          <label>Copie per articolo
+            <input id="mag-label-copies" type="text" inputmode="numeric" value="1">
+          </label>
+        </div>
+        <button id="btn-mag-labels" class="btn btn-primary btn-wide">🖨️ Genera le etichette (PDF)</button>
+        <div id="mag-status-labels" class="status hidden"></div>
+      </div>
+    </section>
+
+    <datalist id="dl-clienti"></datalist>
+    <datalist id="dl-fornitori"></datalist>
+
+    <!-- LIBRERIA MODULI -->
+    <section id="screen-libreria" class="screen hidden">
+
+      <div class="card">
+        <h2>📚 Catalogo moduli V6</h2>
+        <p class="hint">I moduli ufficiali della cartella Documenti V6. Quelli con AcroForm si compilano direttamente con il PDF Compilatore; i quattro solo lettura diventeranno compilabili nella prossima fase (generazione AcroForm lato server). I moduli riservati 🔒 passeranno dall'API autenticata, mai dalla cartella pubblica.</p>
+        <div id="lib-catalog"></div>
+      </div>
+
+      <div class="card">
+        <h2>🔢 Contatore pratiche</h2>
+        <p class="hint">Numerazione ufficiale V6‑SERIE‑ANNO‑PRATICA. La pratica è condivisa dai documenti dello stesso affare (come sul Registro Excel: 376 = NDA + Accordo Gruppi + Mediazione + Scrittura riservata). I moduli di adesione prendono il suffisso /A1, /A2… Allineato al Registro_Documenti_V6_interno.xlsx.</p>
+        <div class="row">
+          <label>Serie
+            <select id="lib-serie">
+              <option value="NC">NC — Riservatezza (NDA/NCND)</option>
+              <option value="AG">AG — Accordo Gruppi</option>
+              <option value="MD">MD — Incarico mediazione</option>
+              <option value="SR">SR — Scrittura riservata</option>
+              <option value="CN">CN — Contratto consulenza</option>
+              <option value="RF">RF — Referral</option>
+              <option value="RG">RG — Registro condiviso</option>
+            </select>
+          </label>
+          <label>Prossima pratica
+            <input id="lib-next" type="number" min="1">
+          </label>
+        </div>
+        <div class="row">
+          <label>Documento
+            <input id="lib-doc" type="text" placeholder="Es. Accordo NDA + NCND v1">
+          </label>
+          <label>Parti / soggetto
+            <input id="lib-parti" type="text" placeholder="Es. Rossi Srl — intermediario">
+          </label>
+        </div>
+        <button id="btn-lib-assign" class="btn btn-primary btn-wide">➕ Assegna il prossimo codice</button>
+        <div id="lib-status" class="status hidden"></div>
+      </div>
+
+      <div class="card">
+        <h2>📖 Registro documenti</h2>
+        <p class="hint">Il registro ufficiale gestito dall'app (avviato con le righe del Registro_Documenti_V6_interno.xlsx). Ogni documento compilato col Compilatore che ha il campo NUMERO_MODULO vuoto prende in automatico il prossimo codice e finisce qui. Esporta in CSV per tenere allineato l'Excel.</p>
+        <div id="lib-registry"></div>
+        <button id="btn-lib-csv" class="btn btn-wide">⬇️ Esporta registro (CSV per Excel)</button>
+      </div>
+    </section>
+
+    <!-- PROFILO AZIENDA -->
+    <section id="screen-profile" class="screen hidden">
+
+      <div class="card">
+        <h2>🏢 Dati azienda</h2>
+        <p class="hint">L'anagrafica unica dell'azienda: viene usata automaticamente da tutti i servizi (report, DDT, magazzino, contabilità) invece di riscriverla ogni volta. In Fase 3 sarà sincronizzata con Odoo.</p>
+        <div class="row">
+          <label>Ragione sociale
+            <input id="prof-company" type="text" placeholder="Es. Rossi Metallica Srl">
+          </label>
+          <label>P.IVA
+            <input id="prof-piva" type="text" placeholder="Es. IT01234567890">
+          </label>
+        </div>
+        <div class="row">
+          <label>Sede
+            <input id="prof-address" type="text" placeholder="Via, CAP, città">
+          </label>
+          <label>Settore / ATECO
+            <input id="prof-sector" type="text" placeholder="Es. Metalmeccanica">
+          </label>
+        </div>
+        <div class="row">
+          <label>Email azienda
+            <input id="prof-email" type="email" inputmode="email" placeholder="info@azienda.it">
+          </label>
+          <label>Telefono
+            <input id="prof-phone" type="tel" inputmode="tel" placeholder="Es. +39 0123 456789">
+          </label>
+        </div>
+        <div class="row">
+          <label>Destinatario predefinito report
+            <input id="prof-recipient" type="email" inputmode="email" placeholder="es. commercialista@studio.it">
+          </label>
+        </div>
+        <button id="btn-prof-save" class="btn btn-primary btn-wide">💾 Salva il profilo azienda</button>
+        <div id="prof-status" class="status hidden"></div>
+      </div>
+
+      <div class="card">
+        <h2>👥 Clienti &amp; fornitori</h2>
+        <p class="hint">Rubrica unica: i <strong>clienti</strong> si propongono in DDT, riserve e Analisi Aziendale; i <strong>fornitori</strong> nell'anagrafica articoli e negli ordini d'acquisto.</p>
+        <div class="row">
+          <label>Tipo
+            <select id="prof-party-kind">
+              <option value="cliente">Cliente</option>
+              <option value="fornitore">Fornitore</option>
+            </select>
+          </label>
+          <label>Ragione sociale
+            <input id="prof-party-name" type="text" placeholder="Es. Bianchi Costruzioni Srl">
+          </label>
+        </div>
+        <div class="row">
+          <label>P.IVA / Codice fiscale
+            <input id="prof-party-piva" type="text" placeholder="Es. IT09876543210">
+          </label>
+          <label>Email
+            <input id="prof-party-email" type="email" inputmode="email" placeholder="es. amministrazione@bianchi.it">
+          </label>
+        </div>
+        <div class="row">
+          <label>Indirizzo
+            <input id="prof-party-address" type="text" placeholder="Via, CAP, città">
+          </label>
+          <label>Termini pagamento (gg)
+            <input id="prof-party-terms" type="text" inputmode="numeric" placeholder="Es. 30">
+          </label>
+        </div>
+        <label>Note
+          <input id="prof-party-note" type="text" placeholder="Es. listino 2026, sconto 5%">
+        </label>
+        <button id="btn-prof-party-add" class="btn btn-primary">＋ Aggiungi contatto</button>
+        <div id="prof-party-status" class="status hidden"></div>
+        <ul id="prof-party-list" class="pdf-list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>🧭 Contesto di lavoro</h2>
+        <p class="hint">Il <strong>cliente corrente</strong> precompila l'Analisi Aziendale e i documenti di studio: così l'app distingue il lavoro "sui clienti" dalla gestione della propria azienda.</p>
+        <div class="row">
+          <label>Cliente corrente
+            <select id="prof-current-client"></select>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- IMPOSTAZIONI -->
+    <section id="screen-settings" class="screen hidden">
+
+      <div class="card">
+        <h2>Aspetto</h2>
+        <p class="hint">Logo e colori dell'app: le modifiche si applicano subito e restano salvate sul dispositivo. Il logo personalizzato viene usato anche come icona dell'app se la reinstalli dalla stessa sessione.</p>
+        <div class="appearance-row">
+          <div class="logo-preview"><img id="logo-preview-img" src="icons/icon-192.png" alt="Anteprima logo"></div>
+          <div>
+            <button id="btn-upload-logo" class="btn btn-secondary">🖼️ Carica logo</button>
+            <button id="btn-remove-logo" class="btn btn-ghost">Rimuovi</button>
+          </div>
+        </div>
+        <input id="logo-input" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden>
+        <div class="swatches">
+          <button class="swatch" data-p="#4338ca" data-a="#d4af37"><span class="dot" style="background:#4338ca"></span>Indaco &amp; Oro</button>
+          <button class="swatch" data-p="#1f2430" data-a="#d4af37"><span class="dot" style="background:#1f2430"></span>Notte &amp; Oro</button>
+          <button class="swatch" data-p="#1e40af" data-a="#c9a227"><span class="dot" style="background:#1e40af"></span>Blu reale</button>
+        </div>
+        <div class="color-row">
+          <label>Colore primario
+            <input id="set-primary" type="color" value="#4338ca">
+          </label>
+          <label>Accento (oro)
+            <input id="set-accent" type="color" value="#d4af37">
+          </label>
+        </div>
+        <div class="theme-preview">
+          <div class="tp-bar"></div>
+          <span class="tp-btn">Pulsante</span>
+          <span class="tp-gold">Accento</span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Servizi attivi</h2>
+        <p class="hint">Scegli quali servizi vedere come icone nella home.</p>
+        <div id="services-settings"></div>
+      </div>
+      <div class="card">
+        <h2>Firma e certificazione</h2>
+        <p class="hint">Controlla cosa succede dopo la compilazione, prima dell'invio via email.</p>
+        <label class="check-row">
+          <input id="set-sign-enabled" type="checkbox">
+          <span>✍️ Firma touchscreen nei campi firma dei PDF</span>
+        </label>
+        <label class="check-row">
+          <input id="set-ots-enabled" type="checkbox">
+          <span>🔐 Certificazione blockchain OpenTimestamps (hash SHA-256 ancorato su Bitcoin, prova .ots allegata)</span>
+        </label>
+      </div>
+      <div class="card">
+        <h2>Server di invio</h2>
+        <p class="hint">Indirizzo del server SMTP configurato (lascia vuoto per usare lo stesso dominio dell'app).</p>
+        <label>URL API
+          <input id="set-api" type="url" inputmode="url" placeholder="https://mioserver.example/api">
+        </label>
+        <button id="btn-test-api" class="btn btn-secondary">Verifica connessione</button>
+        <div id="api-status" class="status hidden"></div>
+      </div>
+      <div class="card">
+        <h2>Dati predefiniti</h2>
+        <p class="hint">Vengono proposti automaticamente quando una domanda corrisponde (modificabili ogni volta).</p>
+        <div id="profile-fields"></div>
+      </div>
+      <div class="card">
+        <h2>Email predefinita</h2>
+        <label>Destinatario predefinito
+          <input id="set-recipient" type="email" inputmode="email">
+        </label>
+        <label>Oggetto predefinito
+          <input id="set-subject" type="text">
+        </label>
+        <label>Firma (aggiunta in coda al messaggio)
+          <textarea id="set-signature" rows="3"></textarea>
+        </label>
+      </div>
+      <div class="card">
+        <h2>Backup &amp; ripristino dati</h2>
+        <p class="hint">Esporta tutti i dati dell'app (PDF compilati, archivio progetti, movimenti contabili, impostazioni) in un unico file JSON da conservare o spostare su un altro dispositivo. Il ripristino sostituisce i dati attuali.</p>
+        <button id="btn-backup-export" class="btn btn-secondary btn-wide">💾 Esporta backup (.json)</button>
+        <button id="btn-backup-import" class="btn btn-secondary btn-wide">♻️ Ripristina da backup</button>
+        <input id="backup-input" type="file" accept=".json,application/json" hidden>
+        <div id="backup-status" class="status hidden"></div>
+      </div>
+      <div class="row">
+        <button id="btn-settings-back" class="btn btn-primary">← Torna indietro</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="loader-overlay" class="loader-overlay hidden" aria-live="polite">
+    <div class="loader-card">
+      <img src="icons/icon-192.png" alt="" class="loader-icon">
+      <div class="spinner" role="status" aria-label="Caricamento"></div>
+      <p id="loader-text">Attendere…</p>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
