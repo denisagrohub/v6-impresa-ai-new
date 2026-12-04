@@ -987,3 +987,89 @@ input[type="color"] {
   color: var(--primary);
   letter-spacing: 0.02em;
 }
+
+/* ---------- Lucchetto di accesso ---------- */
+
+#lucchetto-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: linear-gradient(160deg, #312e81 0%, #1e1b4b 55%, #14132e 100%);
+}
+
+.lucchetto-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.lucchetto-brand img {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+}
+
+.lucchetto-brand h2 {
+  margin: 12px 0 4px;
+  font-size: 1.25rem;
+  color: var(--primary);
+  letter-spacing: 0.02em;
+}
+
+.lucchetto-brand p {
+  margin: 0 0 18px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+#lucchetto-form { display: flex; flex-direction: column; gap: 12px; }
+
+#lucchetto-code {
+  width: 100%;
+  padding: 12px 14px;
+  font-size: 1.05rem;
+  text-align: center;
+  letter-spacing: 0.25em;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+
+#lucchetto-code:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.lucchetto-remember {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.lucchetto-remember input { accent-color: var(--primary); }
+
+.lucchetto-btn { width: 100%; margin-top: 4px; }
+
+.lucchetto-note {
+  margin: 18px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.45;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
