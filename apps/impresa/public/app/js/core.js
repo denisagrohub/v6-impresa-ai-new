@@ -236,10 +236,18 @@ function saveSettings() {
   localStorage.setItem('pdf-compilatore-settings', JSON.stringify(state.settings));
 }
 
+/* API di invio di default: server Render di V6 (www.v6impresa.it/app la
+ * usa senza configurazione; chi serve l'app da Render resta same-origin
+ * grazie al controllo esplicito dell'origine). Configurabile comunque in
+ * Impostazioni -> Server di invio. */
+const DEFAULT_API_BASE = 'https://v6-document-api.onrender.com/api';
+const RENDER_ORIGIN = 'https://v6-document-api.onrender.com';
+
 function apiBase() {
   const configured = state.settings.apiBase.trim().replace(/\/+$/, '');
   if (configured) return configured;
-  if (location.protocol.startsWith('http')) return location.origin + '/api';
+  if (location.origin === RENDER_ORIGIN) return location.origin + '/api';
+  if (location.protocol.startsWith('http')) return DEFAULT_API_BASE;
   return '';
 }
 
