@@ -4,7 +4,7 @@ import { renderArchive } from './compilatore.js';
 import { CONTAB_EVENTS_KEY } from './contab-extra.js';
 import { CONTAB_KEY, movAll, renderMovements } from './contab.js';
 import { applyLogo, applyTheme, bytesToB64, hideLoader, loadSettings, showLoader, status } from './core.js';
-import { ARCHIVE, COMPANY, COUNTERS, DDTS, ITEMS, MOVEMENTS, PARTIES, REGISTRY, RESERVATIONS, STOCK_MOVES, STORE, archiveAll, archivePut, coGet, ctrGet, ctrPut, ddtAll, dbAll, dbPut, itemAll, openDb, partAll, regAll, resAll, smAll, storePut } from './db.js';
+import { ARCHIVE, COMPANY, COUNTERS, DDTS, ITEMS, MOVEMENTS, PARTIES, REGISTRY, RESERVATIONS, STOCK_MOVES, STORE, archiveAll, archivePut, coGet, ctrGet, ctrPut, ddtAll, dbAll, dbPut, itemAll, openDb, partAll, regAll, resAll, smAll, storeAll, storePut } from './db.js';
 import { renderServices, renderSettings } from './services.js';
 import { MAG_KEY, renderMagazzino } from './magazzino.js';
 
@@ -63,7 +63,7 @@ async function exportBackup() {
   const st = $('backup-status');
   showLoader('Preparo il backup\u2026');
   try {
-    const [pdfs, archive, moves, items, stockmoves, ddts, reservations, parties, company, counters, registry] = await Promise.all([dbAll(), archiveAll(), movAll(), itemAll(), smAll(), ddtAll(), resAll(), partAll(), coGet('main'), ctrGet('pratica'), regAll()]);
+    const [pdfs, archive, moves, items, stockmoves, ddts, reservations, parties, company, counters, registry] = await Promise.all([dbAll(), archiveAll(), movAll(), itemAll(), smAll(), ddtAll(), resAll(), partAll(), coGet('main'), storeAll(COUNTERS), regAll()]);
     const settings = {};
     for (const k of BACKUP_SETTINGS_KEYS) {
       const raw = localStorage.getItem(k);
@@ -82,7 +82,7 @@ async function exportBackup() {
       reservations: backupEncode(reservations),
       parties: backupEncode(parties),
       company: company ? backupEncode([company]) : [],
-      counters: counters ? backupEncode([counters]) : [],
+      counters: backupEncode(counters || []),
       registry: backupEncode(registry),
       settings
     };
