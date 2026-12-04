@@ -175,6 +175,7 @@ const PUBLIC_PATHS = [
   // I contenuti riservati NON passano da qui: i moduli PDF riservati
   // saranno serviti da /api/app/* che resta protetto da sessione.
   '/app',
+  '/app/gestione',
 ];
 
 export async function middleware(request: NextRequest) {

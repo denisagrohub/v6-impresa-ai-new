@@ -34,6 +34,7 @@ const nextConfig = {
   async rewrites() {
     return [
       { source: '/app', destination: '/app/index.html' },
+      { source: '/app/gestione', destination: '/app/gestione/index.html' },
     ];
   },
 }
