@@ -84,7 +84,7 @@
       <div class="card">
         <h2>🔐 Accesso tramite invito</h2>
         <p>V6 Sign non ha accessi liberi: apre solo con un <b>invito valido</b> ricevuto via email da V6 Impresa.</p>
-        <p class="muted">Apri sul telefono il link contenuto nell'email di invito (si conclude con <b>#invito=…</b>): l'app si sbloccherà da sola per il documento indicato.</p>
+        <p class="muted">Apri sul telefono il link contenuto nell'email di invito (si conclude con <b>#invito=…</b>): l'app carica da sola il documento, in modo protetto, direttamente dal server V6. <b>Non ricevi alcun file da scaricare</b>: il documento si può vedere e firmare solo qui.</p>
         <p class="muted">Se l'invito è scaduto o è già stato usato, chiedi un nuovo invito a V6 Impresa.</p>
       </div>
       <div class="card" id="install-card">
@@ -103,15 +103,15 @@
       </div>
     </section>
 
-    <!-- Invito valido: apri il PDF ricevuto via email -->
+    <!-- Invito valido e documento caricato: si parte -->
     <section id="view-open" class="hidden">
       <div class="card">
-        <span class="pill">Invito valido</span>
+        <span class="pill">Invito valido — documento caricato</span>
         <h2 style="margin-top:10px">📄 <span id="inv-doc"></span></h2>
         <p class="meta">Destinatario: <b id="inv-email"></b></p>
         <p class="meta">Scadenza: <b id="inv-exp"></b></p>
-        <p class="muted">Nel campo d'invito sono previste <b id="inv-nfields"></b>. Apri qui il PDF che hai ricevuto in allegato all'email: l'app verifica che sia esattamente il documento dell'invito.</p>
-        <input id="file-pdf" type="file" accept="application/pdf,.pdf">
+        <p class="muted">In questo invito sono previsti <b id="inv-nfields"></b>. L'impronta del documento corrisponde all'invito: nessun altro file può sostituirlo. Il documento è visibile e firmabile <b>solo qui</b>, dentro V6 Sign.</p>
+        <button id="btn-start" class="btn">▶️ Inizia</button>
         <div id="open-status" class="status hidden"></div>
       </div>
     </section>
@@ -132,7 +132,7 @@
     <section id="view-done" class="hidden">
       <div class="card" style="text-align:center">
         <h2>✅ Firma completata</h2>
-        <p>Il documento firmato è stato inviato a V6 Impresa (<span id="done-to" class="muted"></span>).</p>
+        <p>Il documento firmato è stato inviato a V6 Impresa (<span id="done-to" class="muted"></span>). Sul PDF è stata apposta la riga di audit "Firmato elettronicamente con V6 Sign".</p>
         <p class="muted">L'invito è stato chiuso: non è più utilizzabile. Puoi salvare una copia del PDF firmato sul dispositivo.</p>
         <button id="btn-download" class="btn gold">⬇️ Salva il PDF firmato</button>
         <div id="done-status" class="status hidden"></div>

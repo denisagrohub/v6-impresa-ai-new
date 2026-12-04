@@ -147,6 +147,25 @@ async function verifyInvite(token) {
   return r;
 }
 
+/* Il documento NON arriva come allegato email: viaggia solo qui, dal server,
+ * legato al token. Chi riceve l'invito non ha nessun file da scaricare e
+ * firmare con altre app: l'unico modo di vedere e firmare il documento è
+ * V6 Sign. Dopo l'invio il firmatario ottiene comunque la sua copia firmata. */
+async function fetchDocument(token) {
+  const url = apiBase() + '/app/invite/document?token=' + encodeURIComponent(token);
+  try {
+    const res = await fetch(url);
+    if (res.status === 410) return { err: 'Questo invito è già stato usato: la firma è stata completata o l\'accesso è stato chiuso.' };
+    if (res.status === 401) return { err: 'Invito scaduto o non valido. Chiedi a V6 Impresa un nuovo invito.' };
+    if (res.status === 404) return { err: 'Il documento non è più disponibile sul server (riavvio del servizio): chiedi a V6 Impresa un nuovo invito.' };
+    if (!res.ok) return { err: 'Il server ha risposto con un errore (' + res.status + '). Riprova più tardi.' };
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return { bytes };
+  } catch (_) {
+    return { err: 'Rete non disponibile: controlla la connessione e riapri il link.' };
+  }
+}
+
 /* ---------- lettura del PDF (campi autorizzati) ---------- */
 
 function fieldInfo(field) {
@@ -273,6 +292,7 @@ async function boot() {
   if (!token) { showGate(); return; }
   state.token = token;
   show('view-loading');
+  $('loading-text').textContent = 'Verifico l\'invito…';
   const r = await verifyInvite(token);
   if (r.status === 410) { showGate('Questo invito è già stato usato: la firma è stata completata o l\'accesso è stato chiuso.'); return; }
   if (r.status === 401) { showGate('Invito scaduto o non valido. Chiedi a V6 Impresa un nuovo invito.'); return; }
@@ -283,6 +303,16 @@ async function boot() {
     return;
   }
   state.info = r.data;
+  /* Documento scaricato dal server, legato al token — mai da un allegato email. */
+  $('loading-text').textContent = 'Ricevo il documento protetto…';
+  const doc = await fetchDocument(token);
+  if (doc.err) { showGate(doc.err); return; }
+  const hash = await sha256Hex(doc.bytes);
+  if (hash !== state.info.doc.sha256) {
+    showGate('Il documento sul server non corrisponde all\'impronta dell\'invito: avvisa V6 Impresa.');
+    return;
+  }
+  state.bytes = doc.bytes;
   $('inv-doc').textContent = r.data.doc.name;
   $('inv-email').textContent = r.data.email;
   $('inv-exp').textContent = fmtDate(new Date(r.data.exp).toISOString());
@@ -290,21 +320,12 @@ async function boot() {
   show('view-open');
 }
 
-async function onPdfChosen(ev) {
-  const file = ev.target.files && ev.target.files[0];
-  hideStatus('open-status');
-  if (!file) return;
+async function startSigning() {
   const box = 'open-status';
+  hideStatus(box);
   try {
-    status(box, 'Verifico il documento…', 'info');
-    const buf = new Uint8Array(await file.arrayBuffer());
-    const hash = await sha256Hex(buf);
-    if (hash !== state.info.doc.sha256) {
-      status(box, '❌ Questo PDF non corrisponde al documento dell\'invito (impronta diversa). Apri il PDF allegato all\'email di invito.', 'err');
-      return;
-    }
-    state.bytes = buf;
-    const allowed = await extractAllowed(buf, state.info.fields);
+    status(box, 'Preparo i campi dell\'invito…', 'info');
+    const allowed = await extractAllowed(state.bytes, state.info.fields);
     if (!allowed.fields.length && !allowed.targets.length) {
       status(box, '❌ Nel PDF non risultano i campi previsti dall\'invito: avvisa V6 Impresa.', 'err');
       return;
@@ -515,6 +536,20 @@ async function finish() {
         height: Math.max(t.rect.height - pad * 2, 1)
       });
     }
+    /* Riga di audit sulla pagina/e firmate: rende la firma riconoscibile come
+     * avvenuta via V6 Sign (email del firmatario + data). Chi firmasse con
+     * un'altra app produrrebbe un documento SENZA questa riga. */
+    try {
+      const font = await doc.embedFont(lib.StandardFonts.Helvetica);
+      const stamp = 'Firmato elettronicamente con V6 Sign - ' + state.info.email + ' - ' +
+        new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+      const signedPages = [...new Set(state.questions.filter((q) => q.type === 'sign').map((q) => q.target.pageIndex))];
+      for (const pi of signedPages) {
+        const page = doc.getPages()[pi];
+        if (!page) continue;
+        page.drawText(stamp, { x: 40, y: 24, size: 7.5, font, color: lib.rgb(0.45, 0.45, 0.55) });
+      }
+    } catch (_) { /* la riga di audit non deve mai bloccare la firma */ }
     state.finalBytes = await doc.save();
   } catch (err) {
     state._retry = 'finish';
@@ -586,7 +621,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 /* ---------- avvio ---------- */
 
 $('btn-next').addEventListener('click', advance);
-$('file-pdf').addEventListener('change', onPdfChosen);
+$('btn-start').addEventListener('click', startSigning);
 $('btn-download').addEventListener('click', downloadSigned);
 $('btn-install').addEventListener('click', async () => {
   if (!installEvt) return;
