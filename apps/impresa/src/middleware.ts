@@ -176,6 +176,11 @@ const PUBLIC_PATHS = [
   // saranno serviti da /api/app/* che resta protetto da sessione.
   '/app',
   '/app/gestione',
+  // V6 Sign (public/sign/, statica come /app): PWA di firma per gli invitati.
+  // NON ha accessi liberi: l'unico ingresso è il token dell'invito nel link
+  // email (#invito=...), verificato dal server V6 (repo pwa-v6-document).
+  // Il token stesso è il segreto, stesso principio di /report/[token] e /c/*.
+  '/sign',
 ];
 
 export async function middleware(request: NextRequest) {

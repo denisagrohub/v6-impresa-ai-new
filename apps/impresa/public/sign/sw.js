@@ -1,0 +1,53 @@
+/* V6 Sign — service worker minimale.
+ * Precache della shell e delle due librerie CDN (pdf-lib, signature_pad):
+ * l'invitato deve poter firmare anche con rete debole, una volta installata l'app.
+ * Le API del server (/api/*) non vengono MAI cacheate. */
+
+const CACHE = 'v6-sign-v1';
+const PDFLIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+const SIGNPAD_URL = 'https://unpkg.com/signature_pad@5/dist/signature_pad.umd.min.js';
+
+const ASSETS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './js/app.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  PDFLIB_URL,
+  SIGNPAD_URL
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.pathname.includes('/api/')) return;
+  event.respondWith(
+    caches.match(event.request, { ignoreSearch: url.origin === location.origin }).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request).then((response) => {
+        if (response.ok && (url.origin === location.origin || url.origin === 'https://unpkg.com')) {
+          const clone = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      }).catch(() => {
+        if (event.request.mode === 'navigate') return caches.match('./index.html');
+      });
+    })
+  );
+});
