@@ -7,8 +7,9 @@
  * L'autorizzazione a coniare inviti è il token del lucchetto (accesso admin). */
 
 import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, loadPdfLib, sha256Hex, showLoader, hideLoader, status, wakeServer } from './core.js';
-import { archiveAll } from './db.js';
+import { archiveAll, regAdd } from './db.js';
 import { lucchettoToken } from './lucchetto.js';
+import { renderRegistry } from './libreria.js';
 
 const COMPANY_DEFAULT = 'V6 Impresa';
 
@@ -179,6 +180,23 @@ export async function sendInvito() {
     if (r.ok) {
       const exp = r.data && r.data.expiresAt ? new Date(r.data.expiresAt).toLocaleString('it-IT') : '';
       say('✅ Invito inviato a ' + email + ' per “' + st.doc + '”' + (exp ? ' · scade il ' + exp : '') + '. Il firmatario aprirà il link e firmerà dentro V6 Sign.', 'ok');
+      /* Traccia l'invito nel Registro documenti: se il firmatario segnala che il
+       * documento non era più disponibile (riavvio server) o l'invito è scaduto,
+       * qui si vede subito quale riga rigenerare. */
+      try {
+        await regAdd({
+          code: '',
+          doc: '🔗 Invito firma — ' + st.doc,
+          parti: email,
+          emesso: new Date().toISOString().slice(0, 10),
+          firmato: '',
+          stato: 'Invito',
+          collegato: '',
+          hash: '',
+          note: 'Validità ' + body.days + ' gg' + (exp ? ' · scade ' + exp : '') + ' · monouso (V6 Sign)'
+        });
+        renderRegistry();
+      } catch (_) { /* il registro non deve mai bloccare l'invito */ }
       $('inv-email').value = '';
       $('inv-note').value = '';
       return;
