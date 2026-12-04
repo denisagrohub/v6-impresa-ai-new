@@ -169,6 +169,12 @@ const PUBLIC_PATHS = [
   '/api/auth/magic-link',
   // 23/09/2026: pagina pubblica verifica firma
   '/verify',
+  // PWA documenti V6 (public/app/, servita statica da Next): l'app deve
+  // essere installabile da www.v6impresa.it/app anche da utenti anonimi,
+  // quindi tutto il ramo /app/* (shell, manifest, sw, icone) e' pubblico.
+  // I contenuti riservati NON passano da qui: i moduli PDF riservati
+  // saranno serviti da /api/app/* che resta protetto da sessione.
+  '/app',
 ];
 
 export async function middleware(request: NextRequest) {
