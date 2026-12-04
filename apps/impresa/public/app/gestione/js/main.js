@@ -12,6 +12,7 @@ import { dbDelete, dbPut } from './db.js';
 import { assignLibCode, exportRegistryCsv } from './libreria.js';
 import { addPdfFiles, applySettingsFromForm, renderHome, renderServices, renderSettings, testApi } from './services.js';
 import { addParty, profileSave } from './profile.js';
+import { initLucchetto } from './lucchetto.js';
 
 /* ---------- init ---------- */
 
@@ -192,5 +193,6 @@ loadSettings();
 applyTheme();
 bind();
 applyLogo();
+initLucchetto();
 renderHome().then(() => show('home'));
 renderServices();

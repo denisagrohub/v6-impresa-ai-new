@@ -12,6 +12,27 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- Lucchetto di accesso (blocco client-side, Fase 3: verifica server-side) -->
+  <div id="lucchetto-overlay" role="dialog" aria-modal="true" aria-label="Accesso protetto">
+    <div class="lucchetto-card">
+      <div class="lucchetto-brand">
+        <img src="icons/icon-192.png" alt="Gestione V6">
+        <h2>Gestione V6</h2>
+        <p>Area protetta &mdash; inserisci il codice d'accesso</p>
+      </div>
+      <form id="lucchetto-form" autocomplete="off">
+        <input id="lucchetto-code" type="password" inputmode="text" placeholder="Codice d'accesso"
+               autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <label class="lucchetto-remember">
+          <input id="lucchetto-remember" type="checkbox">
+          <span>Ricordami su questo dispositivo per 30 giorni</span>
+        </label>
+        <p id="lucchetto-msg" class="status hidden"></p>
+        <button type="submit" class="btn btn-primary lucchetto-btn">Sblocca</button>
+      </form>
+      <p class="lucchetto-note">I dati restano su questo dispositivo. L'accesso è concesso dall'amministrazione.</p>
+    </div>
+  </div>
   <header class="topbar">
     <h1 id="screen-title"><img id="brand-logo" src="icons/icon-192.png" alt=""><span id="title-text">PDF Compilatore</span></h1>
     <button id="btn-home" class="icon-btn hidden" aria-label="Torna all'hub">🏠</button>
