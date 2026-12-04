@@ -1,0 +1,232 @@
+/* PWA V6 — Inviti di firma (lato amministrazione)
+ * La card "🔗 Invito alla firma" della Libreria Moduli: selezioni un documento
+ * dall'archivio, concedi SOLO i campi e le firme che spettano al firmatario,
+ * e il server V6 gli invia l'email con il link per firmare con V6 Sign.
+ * Il documento NON parte in allegato: lo carica qui il server, che lo tiene
+ * legato al token dell'invito — si può vedere e firmare solo dentro V6 Sign.
+ * L'autorizzazione a coniare inviti è il token del lucchetto (accesso admin). */
+
+import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, loadPdfLib, sha256Hex, showLoader, hideLoader, status, wakeServer } from './core.js';
+import { archiveAll, partAll, regAdd } from './db.js';
+import { lucchettoToken } from './lucchetto.js';
+import { renderRegistry } from './libreria.js';
+
+const COMPANY_DEFAULT = 'V6 Impresa';
+
+/* Stato della card: documento scelto e campi rilevati. */
+const st = { doc: null, bytes: null, sigTargets: [], textFields: [] };
+
+/* ---------- rendering ---------- */
+
+export async function renderInvito() {
+  const sel = $('inv-doc');
+  if (!sel) return;
+  /* Anagrafica nel campo email: si sceglie il cliente (con email salvata in
+   * Profilo Azienda) invece di riscriverla a ogni invito. */
+  const dl = $('dl-inv-emails');
+  if (dl) {
+    dl.innerHTML = '';
+    for (const p of (await partAll()).filter((p) => p.email).sort((a, b) => a.name.localeCompare(b.name))) {
+      const opt = document.createElement('option');
+      opt.value = p.email;
+      opt.textContent = (p.kind === 'cliente' ? '👥 ' : '🚚 ') + p.name;
+      dl.appendChild(opt);
+    }
+  }
+  const rows = await archiveAll();
+  const current = sel.value;
+  sel.innerHTML = '';
+  const empty = document.createElement('option');
+  empty.value = '';
+  empty.textContent = rows.length ? '— scegli il documento —' : '— archivio vuoto: compila prima un documento —';
+  sel.appendChild(empty);
+  for (const r of rows.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0))) {
+    const opt = document.createElement('option');
+    opt.value = r.name;
+    const when = r.ts ? ' · ' + new Date(r.ts).toLocaleDateString('it-IT') : '';
+    opt.textContent = r.name + when + (r.sent ? ' · inviato' : '');
+    sel.appendChild(opt);
+  }
+  if (current) sel.value = current;
+}
+
+export async function onInvitoDocChange() {
+  hideStatus();
+  const wrap = $('inv-fields');
+  st.doc = null;
+  st.bytes = null;
+  st.sigTargets = [];
+  st.textFields = [];
+  wrap.innerHTML = '';
+  wrap.classList.add('hidden');
+  const name = $('inv-doc').value;
+  if (!name) return;
+  showLoader('Leggo il documento…');
+  try {
+    const rec = (await archiveAll()).find((r) => r.name === name);
+    if (!rec || !rec.bytes) {
+      say('Documento non trovato in archivio.', 'err');
+      return;
+    }
+    await loadPdfLib();
+    st.doc = name;
+    st.bytes = rec.bytes instanceof Uint8Array ? rec.bytes : new Uint8Array(rec.bytes);
+    const [qs, targets] = await Promise.all([
+      extractQuestions(st.bytes).catch(() => []),
+      extractSignatureTargets(st.bytes).catch(() => [])
+    ]);
+    st.sigTargets = targets;
+    st.textFields = qs;
+    if (!targets.length && !qs.length) {
+      say('In questo PDF non risultano campi vuoti né spazi firma da concedere: serve un modulo AcroForm.', 'err');
+      return;
+    }
+    wrap.innerHTML = '';
+    const title = document.createElement('p');
+    title.className = 'hint';
+    title.textContent = 'Concedi SOLO i campi che il firmatario può compilare e le firme che gli spettano (il resto del documento resta com\'è):';
+    wrap.appendChild(title);
+    if (targets.length) {
+      const g = document.createElement('div');
+      g.className = 'inv-group';
+      g.textContent = '✍️ Firme rilevate (' + targets.length + ')';
+      wrap.appendChild(g);
+      const seen = new Set();
+      for (const t of targets) {
+        if (seen.has(t.name)) continue;
+        seen.add(t.name);
+        wrap.appendChild(fieldCheck(t.name, true));
+      }
+    }
+    if (qs.length) {
+      const g = document.createElement('div');
+      g.className = 'inv-group';
+      g.textContent = '📝 Campi compilabili (' + qs.length + ')';
+      wrap.appendChild(g);
+      for (const q of qs) wrap.appendChild(fieldCheck(q.field.name, false));
+    }
+    wrap.classList.remove('hidden');
+  } catch (err) {
+    say('Errore leggendo il PDF: ' + err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function fieldCheck(name, checked) {
+  const label = document.createElement('label');
+  label.className = 'inv-field';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.value = name;
+  box.checked = checked;
+  const span = document.createElement('span');
+  span.textContent = name;
+  label.appendChild(box);
+  label.appendChild(span);
+  return label;
+}
+
+/* ---------- invio ---------- */
+
+async function postInvite(token, body) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60000);
+  try {
+    const res = await fetch(apiBase() + '/app/invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify(body),
+      signal: ctrl.signal
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    return { ok: false, status: 0, data: {}, networkError: err.name !== 'AbortError' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function sendInvito() {
+  hideStatus();
+  if (!st.bytes || !st.doc) {
+    say('Scegli prima il documento dall\'archivio.', 'err');
+    return;
+  }
+  const email = $('inv-email').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    say('Inserisci l\'email del firmatario.', 'err');
+    return;
+  }
+  const chosen = [...document.querySelectorAll('#inv-fields input[type=checkbox]:checked')].map((c) => c.value);
+  if (!chosen.length) {
+    say('Concedi almeno un campo o una firma al firmatario.', 'err');
+    return;
+  }
+  const token = lucchettoToken();
+  if (!token) {
+    say('Sessione amministratore scaduta: ricarica l\'app e reinserisci il codice d\'accesso.', 'err');
+    return;
+  }
+  const body = {
+    email,
+    pdfName: st.doc,
+    pdfSha256: await sha256Hex(st.bytes),
+    fields: chosen,
+    days: parseInt($('inv-days').value, 10) || 5,
+    pdfBase64: bytesToB64(st.bytes),
+    note: $('inv-note').value.trim(),
+    company: $('inv-company').value.trim() || COMPANY_DEFAULT
+  };
+  const btn = $('btn-invito-send');
+  btn.disabled = true;
+  try {
+    let r = await postInvite(token, body);
+    if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
+      showLoader('Accendo il server V6…');
+      const awake = await wakeServer();
+      hideLoader();
+      if (awake) r = await postInvite(token, body);
+    }
+    if (r.ok) {
+      const exp = r.data && r.data.expiresAt ? new Date(r.data.expiresAt).toLocaleString('it-IT') : '';
+      say('✅ Invito inviato a ' + email + ' per “' + st.doc + '”' + (exp ? ' · scade il ' + exp : '') + '. Il firmatario aprirà il link e firmerà dentro V6 Sign.', 'ok');
+      /* Traccia l'invito nel Registro documenti: se il firmatario segnala che il
+       * documento non era più disponibile (riavvio server) o l'invito è scaduto,
+       * qui si vede subito quale riga rigenerare. */
+      try {
+        await regAdd({
+          code: '',
+          doc: '🔗 Invito firma — ' + st.doc,
+          parti: email,
+          emesso: new Date().toISOString().slice(0, 10),
+          firmato: '',
+          stato: 'Invito',
+          collegato: '',
+          hash: '',
+          note: 'Validità ' + body.days + ' gg' + (exp ? ' · scade ' + exp : '') + ' · monouso (V6 Sign)'
+        });
+        renderRegistry();
+      } catch (_) { /* il registro non deve mai bloccare l'invito */ }
+      $('inv-email').value = '';
+      $('inv-note').value = '';
+      return;
+    }
+    if (r.status === 401) {
+      say('Sessione amministratore scaduta o non valida: ricarica l\'app e reinserisci il codice d\'accesso.', 'err');
+    } else if (r.status === 429) {
+      say('Troppi tentativi: riprova tra qualche minuto.', 'err');
+    } else if (r.status === 503) {
+      say('Il server non ha ancora SMTP/inviti configurati: imposta le variabili su Render (SMTP_*, APP_TOKEN_SECRET) e riprova.', 'err');
+    } else {
+      say('Invito non inviato (' + (r.status || 'rete') + ')' + (r.data && r.data.error ? ': ' + r.data.error : '') + '.', 'err');
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function say(text, kind) { status($('inv-status'), text, kind); }
+
+function hideStatus() { const el = $('inv-status'); if (el) el.className = 'status hidden'; }

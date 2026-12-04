@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>V6 Sign — Firma dei documenti V6</title>
+  <meta name="description" content="V6 Sign: compila e firma i documenti V6 ricevuti via email. Il token del tuo invito è l'unico accesso.">
+  <meta name="theme-color" content="#1e1b4b">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <style>
+    :root { --indigo: #4338ca; --indigo-dark: #312e81; --ink: #1e1b4b; --gold: #d4af37; --err: #b91c1c; --ok: #15803d; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(160deg, #f5f5ff 0%, #eef 100%); color: var(--ink); min-height: 100vh;
+    }
+    header {
+      background: linear-gradient(135deg, var(--indigo-dark), var(--ink)); color: #fff;
+      padding: 14px 18px; display: flex; align-items: center; gap: 12px;
+    }
+    header img { width: 34px; height: 34px; border-radius: 8px; }
+    header .brand { font-size: 19px; font-weight: 700; letter-spacing: .02em; }
+    header .brand em { color: var(--gold); font-style: normal; }
+    header .tag { margin-left: auto; font-size: 12px; opacity: .75; }
+    main { max-width: 560px; margin: 0 auto; padding: 18px 16px 48px; }
+    .card {
+      background: #fff; border: 1px solid #e3e3f2; border-radius: 14px; padding: 18px;
+      box-shadow: 0 4px 18px rgba(30,27,75,.07); margin-bottom: 14px;
+    }
+    h2 { margin: 0 0 8px; font-size: 17px; }
+    p { margin: 6px 0; line-height: 1.45; font-size: 14.5px; }
+    .muted { color: #6b6b8f; font-size: 13.5px; }
+    .meta { font-size: 13.5px; color: #444; }
+    .meta b { color: var(--ink); }
+    .hidden { display: none !important; }
+    .btn {
+      display: inline-block; border: 0; border-radius: 10px; padding: 12px 18px; font-size: 15px;
+      font-weight: 600; cursor: pointer; width: 100%; margin-top: 10px;
+      background: linear-gradient(135deg, var(--indigo), var(--indigo-dark)); color: #fff;
+    }
+    .btn:disabled { opacity: .55; cursor: default; }
+    .btn.gold { background: linear-gradient(135deg, #d4af37, #b8941e); color: #201a05; }
+    .btn.ghost { background: #eef; color: var(--indigo-dark); }
+    .btn.small { width: auto; padding: 9px 14px; font-size: 13.5px; }
+    input[type=text], input[type=email], select {
+      width: 100%; padding: 12px; border: 1px solid #cfcfe8; border-radius: 10px; font-size: 15px; margin-top: 6px;
+    }
+    input[type=file] { margin-top: 8px; width: 100%; font-size: 14px; }
+    .status { border-radius: 10px; padding: 11px 13px; font-size: 14px; margin-top: 10px; }
+    .status.err { background: #fee2e2; color: var(--err); }
+    .status.ok { background: #dcfce7; color: var(--ok); }
+    .status.info { background: #e0e7ff; color: var(--indigo-dark); }
+    .progress { height: 6px; background: #e5e5f4; border-radius: 4px; overflow: hidden; margin: 8px 0 14px; }
+    .progress > div { height: 100%; background: linear-gradient(90deg, var(--indigo), var(--gold)); width: 0; transition: width .25s; }
+    .q-label { font-weight: 600; font-size: 15.5px; margin-bottom: 2px; }
+    .q-pdf { font-size: 12.5px; color: #7a7aa8; margin-bottom: 8px; word-break: break-all; }
+    .sig-wrap { border: 2px dashed #b9b9e2; border-radius: 12px; background: #fff; margin-top: 8px; }
+    #sig-canvas { width: 100%; height: 190px; touch-action: none; display: block; border-radius: 10px; }
+    .row { display: flex; gap: 8px; }
+    .row .btn { margin-top: 10px; }
+    .spinner {
+      width: 44px; height: 44px; border-radius: 50%; margin: 14px auto 6px;
+      border: 4px solid #e0e7ff; border-top-color: var(--indigo); border-right-color: var(--gold);
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .pill { display: inline-block; background: #e0e7ff; color: var(--indigo-dark); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; }
+    .note { font-size: 12.5px; color: #7a7aa8; margin-top: 10px; }
+    footer { text-align: center; font-size: 12px; color: #9a9ac2; padding: 14px 0 26px; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="./icons/icon-192.png" alt="Logo V6">
+    <div class="brand">V6 <em>Sign</em></div>
+    <div class="tag">Firma dei documenti V6</div>
+  </header>
+
+  <main>
+    <!-- Nessun token: pagina aperta senza invito -->
+    <section id="view-gate" class="hidden">
+      <div class="card">
+        <h2>🔐 Accesso tramite invito</h2>
+        <p>V6 Sign non ha accessi liberi: apre solo con un <b>invito valido</b> ricevuto via email da V6 Impresa.</p>
+        <p class="muted">Apri sul telefono il link contenuto nell'email di invito (si conclude con <b>#invito=…</b>): l'app carica da sola il documento, in modo protetto, direttamente dal server V6. <b>Non ricevi alcun file da scaricare</b>: il documento si può vedere e firmare solo qui.</p>
+        <p class="muted">Se l'invito è scaduto o è già stato usato, chiedi un nuovo invito a V6 Impresa.</p>
+      </div>
+      <div class="card" id="install-card">
+        <h2>📲 Installa V6 Sign</h2>
+        <p class="muted">Installa l'app per firmare più comodamente i prossimi inviti: dopo l'installazione, i link email si apriranno direttamente qui.</p>
+        <button id="btn-install" class="btn ghost hidden">📲 Installa l'app sul dispositivo</button>
+      </div>
+    </section>
+
+    <!-- Verifica dell'invito in corso -->
+    <section id="view-loading" class="hidden">
+      <div class="card" style="text-align:center">
+        <div class="spinner"></div>
+        <p id="loading-text">Verifico l'invito…</p>
+        <p class="muted">Il primo contatto con il server può richiedere qualche decina di secondi.</p>
+      </div>
+    </section>
+
+    <!-- Invito valido e documento caricato: si parte -->
+    <section id="view-open" class="hidden">
+      <div class="card">
+        <span class="pill">Invito valido — documento caricato</span>
+        <h2 style="margin-top:10px">📄 <span id="inv-doc"></span></h2>
+        <p class="meta">Destinatario: <b id="inv-email"></b></p>
+        <p class="meta">Scadenza: <b id="inv-exp"></b></p>
+        <p class="muted">In questo invito sono previsti <b id="inv-nfields"></b>. L'impronta del documento corrisponde all'invito: nessun altro file può sostituirlo. Il documento è visibile e firmabile <b>solo qui</b>, dentro V6 Sign.</p>
+        <button id="btn-start" class="btn">▶️ Inizia</button>
+        <div id="open-status" class="status hidden"></div>
+      </div>
+    </section>
+
+    <!-- Compilazione / firma, un campo alla volta -->
+    <section id="view-form" class="hidden">
+      <div class="card">
+        <div class="progress"><div id="progress-fill"></div></div>
+        <div class="q-label" id="q-label"></div>
+        <div class="q-pdf" id="q-pdf"></div>
+        <div id="q-holder"></div>
+        <div id="form-status" class="status hidden"></div>
+        <button id="btn-next" class="btn">Avanti</button>
+      </div>
+    </section>
+
+    <!-- Completamento -->
+    <section id="view-done" class="hidden">
+      <div class="card" style="text-align:center">
+        <h2>✅ Firma completata</h2>
+        <p>Il documento firmato è stato inviato a V6 Impresa (<span id="done-to" class="muted"></span>). Sul PDF è stata apposta la riga di audit "Firmato elettronicamente con V6 Sign".</p>
+        <p class="muted">L'invito è stato chiuso: non è più utilizzabile. Puoi salvare una copia del PDF firmato sul dispositivo.</p>
+        <button id="btn-download" class="btn gold">⬇️ Salva il PDF firmato</button>
+        <div id="done-status" class="status hidden"></div>
+      </div>
+      <footer>V6 Sign · i documenti restano sul tuo dispositivo · accesso solo tramite invito</footer>
+    </section>
+  </main>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

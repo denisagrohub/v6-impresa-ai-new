@@ -42,6 +42,10 @@ const nextConfig = {
     return [
       { source: '/app', destination: '/app/index.html' },
       { source: '/app/gestione', destination: '/app/gestione/index.html' },
+      // V6 Sign (public/sign/): PWA di firma per gli invitati — il link
+      // dell'email di invito punta a /sign/#invito=<token>, qui si risolve
+      // l'indice di cartella come per /app.
+      { source: '/sign', destination: '/sign/index.html' },
     ];
   },
 }
