@@ -797,6 +797,7 @@
 
     <datalist id="dl-clienti"></datalist>
     <datalist id="dl-fornitori"></datalist>
+    <datalist id="dl-inv-emails"></datalist>
 
     <!-- LIBRERIA MODULI -->
     <section id="screen-libreria" class="screen hidden">
@@ -853,8 +854,8 @@
           <label>Documento (dall'archivio)
             <select id="inv-doc"><option value="">— scegli il documento —</option></select>
           </label>
-          <label>Email del firmatario
-            <input id="inv-email" type="email" placeholder="firmatario@azienda.it">
+          <label>Email del firmatario (digitata o scelta dall'anagrafica)
+            <input id="inv-email" type="email" list="dl-inv-emails" placeholder="firmatario@azienda.it">
           </label>
         </div>
         <div id="inv-fields" class="inv-fields hidden"></div>

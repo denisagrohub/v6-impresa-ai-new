@@ -7,7 +7,7 @@
  * L'autorizzazione a coniare inviti è il token del lucchetto (accesso admin). */
 
 import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, loadPdfLib, sha256Hex, showLoader, hideLoader, status, wakeServer } from './core.js';
-import { archiveAll, regAdd } from './db.js';
+import { archiveAll, partAll, regAdd } from './db.js';
 import { lucchettoToken } from './lucchetto.js';
 import { renderRegistry } from './libreria.js';
 
@@ -21,6 +21,18 @@ const st = { doc: null, bytes: null, sigTargets: [], textFields: [] };
 export async function renderInvito() {
   const sel = $('inv-doc');
   if (!sel) return;
+  /* Anagrafica nel campo email: si sceglie il cliente (con email salvata in
+   * Profilo Azienda) invece di riscriverla a ogni invito. */
+  const dl = $('dl-inv-emails');
+  if (dl) {
+    dl.innerHTML = '';
+    for (const p of (await partAll()).filter((p) => p.email).sort((a, b) => a.name.localeCompare(b.name))) {
+      const opt = document.createElement('option');
+      opt.value = p.email;
+      opt.textContent = (p.kind === 'cliente' ? '👥 ' : '🚚 ') + p.name;
+      dl.appendChild(opt);
+    }
+  }
   const rows = await archiveAll();
   const current = sel.value;
   sel.innerHTML = '';
