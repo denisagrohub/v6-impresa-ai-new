@@ -34,12 +34,20 @@ export const MODULI = [
   { id: 'relazione-consulenza', nome: 'Relazione di consulenza', serie: 'CC', categoria: 'Contratti', file: 'Relazione_di_consulenza.pdf', acroform: true }
 ];
 
-/* ---------- logica pura del contatore ---------- */
+/* ---------- logica pura del contatore (una serie = un progressivo) ---------- */
 
 export const CTR_KEY = 'pratica';
+/* Il progressivo e' PER SERIE: ogni serie documentale (NC, RF, QC, CC, AG, SR,
+ * MD, RG) ha il suo contatore indipendente, cosi' il codice assegnato rispetta
+ * sempre la serie del documento (V6-RF-2026-N per il referral, V6-QC-2026-N
+ * per l'accordo quadro...). Da accordo tutte le serie partono dal prossimo
+ * numero libero 377: il registro Excel e i PDF precompilati si fermano a 376. */
+export const DEFAULT_LAST = 376;
+
+export const ctrKeyFor = (serie) => CTR_KEY + '-' + (serie || 'NC');
 
 export function nextPratica(ctr) {
-  return (ctr && ctr.last ? ctr.last : 0) + 1;
+  return (ctr && ctr.last ? ctr.last : DEFAULT_LAST) + 1;
 }
 
 export function buildCode(ctr, serie, n) {
@@ -47,14 +55,47 @@ export function buildCode(ctr, serie, n) {
     (ctr && ctr.year ? ctr.year : '2026') + '-' + n;
 }
 
+/* Riconosce la serie di un documento dal catalogo (nome file del PDF, oppure
+ * nome/id del modulo); fallback 'NC'. Pura e testabile. */
+export function serieForDoc(docName, moduli = MODULI) {
+  const name = String(docName || '').trim().toLowerCase();
+  if (!name) return 'NC';
+  const hit = moduli.find((m) => String(m.file || '').toLowerCase() === name)
+    || moduli.find((m) => String(m.nome || '').toLowerCase() === name)
+    || moduli.find((m) => name.includes(String(m.file || '').toLowerCase()) && String(m.file || '').length > 3)
+    || moduli.find((m) => String(m.nome || '').toLowerCase().includes(name) && name.length > 3);
+  return hit ? hit.serie : 'NC';
+}
+
+function blankCtr(serie) {
+  return { key: ctrKeyFor(serie), prefix: 'V6', year: '2026', serie: serie || 'NC', last: DEFAULT_LAST };
+}
+
+export async function serieCounter(serie) {
+  return (await ctrGet(ctrKeyFor(serie))) || blankCtr(serie);
+}
+
+/* Contatori per serie: crea quelli mancanti al prossimo numero libero e migra
+ * il vecchio contatore unico ('pratica') senza perdere il valore gia' usato. */
+export async function ensureSerieCounters() {
+  const series = [...new Set(['NC'].concat(MODULI.map((m) => m.serie)))];
+  for (const s of series) {
+    if (!(await ctrGet(ctrKeyFor(s)))) {
+      const old = await ctrGet(CTR_KEY);
+      await ctrPut(old && old.last ? { ...blankCtr(s), last: old.last } : blankCtr(s));
+    }
+  }
+}
+
 export function makeCodeAssigner() {
   let base = null;
   let suffix = 0;
   return async function assign(docName, note) {
-    let ctr = (await ctrGet(CTR_KEY)) || { key: CTR_KEY, prefix: 'V6', year: '2026', last: 376 };
     if (base === null) {
+      const serie = serieForDoc(docName);
+      const ctr = await serieCounter(serie);
       const n = nextPratica(ctr);
-      base = buildCode(ctr, ctr.serie || 'NC', n);
+      base = buildCode(ctr, serie, n);
       await ctrPut({ ...ctr, last: n });
       suffix = 0;
     } else {
@@ -97,8 +138,7 @@ export async function seedRegistro() {
   for (const row of SEED_ROWS) {
     await regAdd({ ...row, firmato: '', hash: '', seed: true });
   }
-  const ctr = await ctrGet(CTR_KEY);
-  if (!ctr) await ctrPut({ key: CTR_KEY, prefix: 'V6', year: '2026', serie: 'NC', last: 376 });
+  await ensureSerieCounters();
   return SEED_ROWS.length;
 }
 
@@ -106,11 +146,18 @@ export async function seedRegistro() {
 
 export async function renderLibreria() {
   await seedRegistro();
-  const ctr = (await ctrGet(CTR_KEY)) || { key: CTR_KEY, prefix: 'V6', year: '2026', serie: 'NC', last: 376 };
   const serie = $('lib-serie');
-  if (serie) serie.value = ctr.serie || 'NC';
   const nextInput = $('lib-next');
-  if (nextInput) nextInput.value = String(nextPratica(ctr));
+  if (serie && nextInput) {
+    if (!serie.value) serie.value = 'NC';
+    const ctr = await serieCounter(serie.value);
+    nextInput.value = String(nextPratica(ctr));
+    /* Cambiando serie, il "prossimo numero" segue il progressivo di quella serie. */
+    serie.onchange = async () => {
+      const c = await serieCounter(serie.value || 'NC');
+      nextInput.value = String(nextPratica(c));
+    };
+  }
   renderCatalog();
   await renderRegistry();
 }
@@ -198,11 +245,11 @@ export async function assignLibCode() {
   }
   const nextInput = $('lib-next');
   const wanted = parseInt(nextInput.value, 10);
-  const ctr = (await ctrGet(CTR_KEY)) || { key: CTR_KEY, prefix: 'V6', year: '2026', last: 376 };
   const serie = $('lib-serie').value;
+  const ctr = await serieCounter(serie);
   const n = Number.isFinite(wanted) && wanted > 0 ? wanted : nextPratica(ctr);
   const code = buildCode(ctr, serie, n);
-  await ctrPut({ ...ctr, serie, last: n });
+  await ctrPut({ ...ctr, last: n });
   await regAdd({
     code,
     doc,
