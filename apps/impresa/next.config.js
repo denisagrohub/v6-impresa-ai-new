@@ -1,7 +1,15 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ['@erpv6/gateway-client', '@erpv6/auth', '@erpv6/ui'],
-  experimental: { optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'] },
+  experimental: {
+    optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'],
+    // outputFileTracingExcludes vive sotto experimental in Next 14: a livello
+    // root Next la ignorava (warning "Unrecognized key") e l'esclusione di
+    // odoo-modules/ dal file tracing non era mai stata realmente attiva.
+    outputFileTracingExcludes: {
+      '/api/admin/deploy-odoo/**': ['../../odoo-modules/**'],
+    },
+  },
   images: { formats: ['image/avif', 'image/webp'] },
   compiler: { removeConsole: process.env.NODE_ENV === 'production' },
   // odoo-modules/ e' codice backend Odoo, non serve alla build del
@@ -11,9 +19,8 @@ const nextConfig = {
   // build). L'endpoint che la legge a runtime (api/admin/deploy-odoo)
   // gestisce gia' la cartella assente con un fallback vuoto, quindi
   // escluderla dal bundle non cambia comportamento reale.
-  outputFileTracingExcludes: {
-    '/api/admin/deploy-odoo/**': ['../../odoo-modules/**'],
-  },
+  // (nota: la chiave e' stata spostata sotto experimental, dove Next 14
+  // la riconosce davvero)
   // 09/09/2026 (ritiro business-plan-pmi/business-plan-startup, dati
   // inventati + form mai collegato a Odoo): redirect() dentro il
   // Server Component di quelle pagine produceva un 307 "lato client"
