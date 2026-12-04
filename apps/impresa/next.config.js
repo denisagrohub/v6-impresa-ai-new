@@ -27,5 +27,14 @@ const nextConfig = {
       { source: '/business-plan-startup', destination: '/business-plan', permanent: true },
     ];
   },
+  // PWA documenti V6 (public/app/): i file statici di public/ non hanno
+  // risoluzione di indice di cartella, quindi /app (URL da comunicare e
+  // da installare) deve servire /app/index.html. Il ramo /app/* esiste
+  // gia' come file statico e non serve rewrite.
+  async rewrites() {
+    return [
+      { source: '/app', destination: '/app/index.html' },
+    ];
+  },
 }
 module.exports = nextConfig
