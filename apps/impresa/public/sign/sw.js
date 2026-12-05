@@ -3,7 +3,7 @@
  * l'invitato deve poter firmare anche con rete debole, una volta installata l'app.
  * Le API del server (/api/*) non vengono MAI cacheate. */
 
-const CACHE = 'v6-sign-v3';
+const CACHE = 'v6-sign-v4';
 const PDFLIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 const SIGNPAD_URL = 'https://unpkg.com/signature_pad@5/dist/signature_pad.umd.min.js';
 

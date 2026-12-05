@@ -404,7 +404,7 @@ function showGate(message) {
 
 async function boot() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sign/sw.js').catch(() => {});
   }
   const token = parseInvite();
   if (!token) { showGate(); return; }

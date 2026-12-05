@@ -189,7 +189,9 @@ function bind() {
 }
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // Percorso assoluto: register() risolve rispetto all'URL del documento, che su
+  // /app/gestione (senza barra finale) manderebbe 'sw.js' su /app/sw.js (404).
+  window.addEventListener('load', () => navigator.serviceWorker.register('/app/gestione/sw.js').catch(() => {}));
 }
 
 loadSettings();

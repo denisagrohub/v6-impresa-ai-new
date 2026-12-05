@@ -6,9 +6,11 @@
   <title>V6 Sign — Firma dei documenti V6</title>
   <meta name="description" content="V6 Sign: compila e firma i documenti V6 ricevuti via email. Il token del tuo invito è l'unico accesso.">
   <meta name="theme-color" content="#1e1b4b">
-  <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
-  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <!-- Percorsi ASSOLUTI: /sign viene servita senza barra finale dal rewrite, dove i
+       percorsi relativi risolverebbero su /... (404 di app.js e stili). -->
+  <link rel="manifest" href="/sign/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/sign/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/sign/icons/icon-192.png">
   <style>
     :root { --indigo: #4338ca; --indigo-dark: #312e81; --ink: #1e1b4b; --gold: #d4af37; --err: #b91c1c; --ok: #15803d; }
     * { box-sizing: border-box; }
@@ -73,7 +75,7 @@
 </head>
 <body>
   <header>
-    <img src="./icons/mark-192.png" alt="Logo V6">
+    <img src="/sign/icons/mark-192.png" alt="Logo V6">
     <div class="brand">V6 <em>Sign</em></div>
     <div class="tag">Firma dei documenti V6</div>
   </header>
@@ -141,6 +143,6 @@
     </section>
   </main>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="/sign/js/app.js"></script>
 </body>
 </html>

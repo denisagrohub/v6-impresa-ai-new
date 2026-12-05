@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1a73e8">
   <meta name="description" content="Compila PDF compilabili rispondendo a domande e invia l'email pronta.">
-  <link id="manifest-link" rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link id="manifest-link" rel="manifest" href="/app/gestione/manifest.webmanifest">
+  <link rel="icon" href="/app/gestione/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/app/gestione/icons/icon-192.png">
   <title>Gestione V6</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="/app/gestione/styles.css">
 </head>
 <!-- La classe lucchetto-locked nasconde TUTTO il contenuto finche' il codice non e' verificato:
      l'app non appare mai nella pagina, nemmeno per un istante (niente scroll, niente lettura). -->
@@ -18,7 +18,7 @@
   <div id="lucchetto-overlay" role="dialog" aria-modal="true" aria-label="Accesso protetto">
     <div class="lucchetto-card">
       <div class="lucchetto-brand">
-        <img src="icons/icon-192.png" alt="Gestione V6">
+        <img src="/app/gestione/icons/icon-192.png" alt="Gestione V6">
         <h2>Gestione V6</h2>
         <p>Area protetta &mdash; inserisci il codice d'accesso</p>
       </div>
@@ -36,7 +36,7 @@
     </div>
   </div>
   <header class="topbar">
-    <h1 id="screen-title"><img id="brand-logo" src="icons/icon-192.png" alt=""><span id="title-text">Gestione V6</span></h1>
+    <h1 id="screen-title"><img id="brand-logo" src="/app/gestione/icons/icon-192.png" alt=""><span id="title-text">Gestione V6</span></h1>
     <button id="btn-home" class="icon-btn hidden" aria-label="Torna all'hub">🏠</button>
     <button id="btn-settings" class="icon-btn" aria-label="Impostazioni">⚙️</button>
   </header>
@@ -977,7 +977,7 @@
         <h2>Aspetto</h2>
         <p class="hint">Logo e colori dell'app: le modifiche si applicano subito e restano salvate sul dispositivo. Il logo personalizzato viene usato anche come icona dell'app se la reinstalli dalla stessa sessione.</p>
         <div class="appearance-row">
-          <div class="logo-preview"><img id="logo-preview-img" src="icons/icon-192.png" alt="Anteprima logo"></div>
+          <div class="logo-preview"><img id="logo-preview-img" src="/app/gestione/icons/icon-192.png" alt="Anteprima logo"></div>
           <div>
             <button id="btn-upload-logo" class="btn btn-secondary">🖼️ Carica logo</button>
             <button id="btn-remove-logo" class="btn btn-ghost">Rimuovi</button>
@@ -1062,13 +1062,16 @@
 
   <div id="loader-overlay" class="loader-overlay hidden" aria-live="polite">
     <div class="loader-card">
-      <img src="icons/icon-192.png" alt="" class="loader-icon">
+      <img src="/app/gestione/icons/icon-192.png" alt="" class="loader-icon">
       <div class="spinner" role="status" aria-label="Caricamento"></div>
       <p id="loader-text">Attendere…</p>
     </div>
   </div>
 
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js" defer></script>
-  <script type="module" src="js/main.js"></script>
+  <!-- Percorsi ASSOLUTI: la pagina viene servita anche su /app/gestione senza barra
+       finale (rewrite Next.js + cleanUrls Vercel), dove i percorsi relativi
+       risolverebbero su /app/... (404 di CSS/JS: pagina senza stile e senza lucchetto). -->
+  <script type="module" src="/app/gestione/js/main.js"></script>
 </body>
 </html>
