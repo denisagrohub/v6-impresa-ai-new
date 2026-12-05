@@ -11,7 +11,9 @@
   <title>Gestione V6</title>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<!-- La classe lucchetto-locked nasconde TUTTO il contenuto finche' il codice non e' verificato:
+     l'app non appare mai nella pagina, nemmeno per un istante (niente scroll, niente lettura). -->
+<body class="lucchetto-locked">
   <!-- Lucchetto di accesso (blocco client-side, Fase 3: verifica server-side) -->
   <div id="lucchetto-overlay" role="dialog" aria-modal="true" aria-label="Accesso protetto">
     <div class="lucchetto-card">

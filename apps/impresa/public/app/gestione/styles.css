@@ -990,6 +990,19 @@ input[type="color"] {
 
 /* ---------- Lucchetto di accesso ---------- */
 
+/* Lucchetto VERO: finche' il body ha la classe lucchetto-locked (mise nel
+ * markup HTML, quindi attiva dal primissimo rendering) tutto il contenuto
+ * dell'app e' rimosso dalla pagina e lo scroll e' bloccato. Non e' solo un
+ * coperchio visivo: senza codice la pagina contiene SOLO la card d'accesso. */
+body.lucchetto-locked {
+  overflow: hidden;
+  height: 100dvh;
+}
+
+body.lucchetto-locked > :not(#lucchetto-overlay) {
+  display: none !important;
+}
+
 #lucchetto-overlay {
   position: fixed;
   inset: 0;
