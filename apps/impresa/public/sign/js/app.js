@@ -751,6 +751,28 @@ async function anchorOts(shaHex) {
   } catch (_) { return null; }
 }
 
+/* Evento di firma sul server V6: registra firmatario (email dall'invito),
+ * IP reale (dalla connessione), metodo e data, raggruppati per documento.
+ * La risposta porta la lista completa degli eventi del documento (tutti i
+ * firmatari in ordine), che entra nella catena del certificato. Fail-open:
+ * senza server il certificato esce con il solo evento locale. */
+async function reportSignatureEvent(signedSha) {
+  const event = {
+    signed_sha256: signedSha,
+    signed_at: new Date().toISOString(),
+    method: 'Firma elettronica avanzata - invito monouso con verifica hash (V6 Sign)'
+  };
+  try {
+    let r = await post('/app/invite/event', { token: state.token, event });
+    if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
+      const awake = await wakeServer();
+      if (awake) r = await post('/app/invite/event', { token: state.token, event });
+    }
+    if (r.ok && r.data && Array.isArray(r.data.events) && r.data.events.length) return r.data.events;
+  } catch (_) {}
+  return null;
+}
+
 function drawQrOnPage(page, qr, x, yTop, size, color) {
   const count = qr.getModuleCount();
   const cell = size / count;
@@ -777,18 +799,27 @@ async function appendCertificatePdf(signedBytes) {
   const signerEmail = info.email || '';
   const signedAt = new Date().toISOString();
   const method = 'Firma elettronica avanzata - invito monouso con verifica hash (V6 Sign)';
-  const ev = {
-    document_sha256: signedSha,
-    email: signerEmail,
-    ip: '',
+  /* Eventi del documento: se il server V6 risponde, la catena porta TUTTI i
+   * firmatari con IP e ordine; altrimenti solo l'evento locale (fall-open). */
+  const serverEvs = Array.isArray(state.serverEvents) && state.serverEvents.length
+    ? state.serverEvents : null;
+  const events = (serverEvs || [{}]).map((se, i) => ({
+    document_sha256: (se && se.signed_sha256) || signedSha,
+    email: (se && se.email) || signerEmail,
+    ip: (se && se.ip) || '',
     kind: 'Firma del documento',
-    method,
-    n: 1,
-    name: signerEmail,
-    signed_at: signedAt
-  };
+    method: (se && se.method) || method,
+    n: (se && Number.isFinite(se.n)) ? se.n : i + 1,
+    name: (se && (se.name || se.email)) || signerEmail || 'Invitato V6 Sign',
+    signed_at: (se && se.signed_at) || signedAt
+  }));
   const prev = genesis;
-  const evHash = await sha256Hex(certCanonical(ev) + prev);
+  const eventHashes = [];
+  let evHash = genesis;
+  for (const ev of events) {
+    evHash = await sha256Hex(certCanonical(ev) + evHash);
+    eventHashes.push(evHash);
+  }
   const root = await sha256Hex(signedSha + evHash + issued + cid);
   const pagesCount = doc.getPages().length;
   const demo = !!info.demo;
@@ -892,24 +923,35 @@ async function appendCertificatePdf(signedBytes) {
     lines.push(cur);
     for (const ln of lines) { page.drawText(ln, { x, y, size, font: font || helv, color }); y -= 9.5; }
   };
-  y += 2;
-  page.drawText('1', { x: colX[0] + 3, y, size: 7.6, font: bold, color: GOLD });
-  tall(signerEmail || 'Invitato V6 Sign', colX[1], 7.6, INK, bold);
-  tall(ev.kind, colX[2], 7.6, INK);
-  page.drawText(signedAt.replace('T', ' ').slice(0, 19) + ' UTC', { x: colX[3] + 3, y, size: 7.6, color: INK });
-  y -= 10;
-  page.drawText('metodo: ' + method, { x: colX[2] + 3, y, size: 6.8, color: MUTED });
-  y -= 14;
-  page.drawText('Hash evento 1 (SHA-256) \u00b7 precedente: ' + genesis.slice(0, 12) + '\u2026', { x: M + 21, y, size: 7, color: MUTED });
-  y -= 11;
-  for (const rowTxt of certWrapHex(evHash, 32)) {
-    page.drawText(rowTxt, { x: M + 21, y, size: 7, color: INK });
-    y -= 9.5;
+  let chainPrev = genesis;
+  for (let ei = 0; ei < events.length; ei++) {
+    const ev = events[ei];
+    if (y < M + 70) newPage();
+    const evHash = eventHashes[ei];
+    y += 2;
+    page.drawText(String(ev.n), { x: colX[0] + 3, y, size: 7.6, font: bold, color: GOLD });
+    tall(ev.name || 'Invitato V6 Sign', colX[1], 7.6, INK, bold);
+    tall(ev.kind, colX[2], 7.6, INK);
+    page.drawText(String(ev.signed_at).replace('T', ' ').slice(0, 19) + ' UTC', { x: colX[3] + 3, y, size: 7.6, color: INK });
+    y -= 10;
+    page.drawText('metodo: ' + ev.method, { x: colX[2] + 3, y, size: 6.8, color: MUTED });
+    if (ev.ip) page.drawText('IP: ' + ev.ip, { x: colX[1] + 3, y, size: 6.8, color: MUTED });
+    y -= 14;
+    page.drawText('Hash evento ' + ev.n + ' (SHA-256) \u00b7 precedente: ' + chainPrev.slice(0, 12) + '\u2026', { x: M + 21, y, size: 7, color: MUTED });
+    y -= 11;
+    for (const rowTxt of certWrapHex(evHash, 32)) {
+      page.drawText(rowTxt, { x: M + 21, y, size: 7, color: INK });
+      y -= 9.5;
+    }
+    y -= 8;
+    chainPrev = evHash;
   }
-  y -= 8;
 
   /* esito + nota di catena */
-  const esitoLines = [
+  const esitoLines = serverEvs ? [
+    'Esito: ' + events.length + ' eventi di firma registrati per questo documento - catena completa',
+    'con firmatari, IP e ordine di firma forniti dal server V6.'
+  ] : [
     'Esito: 1 evento di firma registrato su questo invito monouso - COMPLETO per l\'invitato corrente.',
     'Il certificato completo della pratica, con tutti i firmatari e i relativi IP, e\' emesso dal',
     'server V6 al completamento di tutte le firme.'
@@ -1101,6 +1143,12 @@ async function finish() {
     try {
       state.ots = await anchorOts(await sha256Hex(state.finalBytes));
     } catch (_) { state.ots = null; }
+    /* Evento di firma sul server: porta IP e ordine di tutti i firmatari del
+     * documento per il certificato multi-firmatario. Senza server resta il
+     * certificato con il solo evento locale (fail-open). */
+    try {
+      state.serverEvents = await reportSignatureEvent(await sha256Hex(state.finalBytes));
+    } catch (_) { state.serverEvents = null; }
     /* Certificato di firma: pagina finale allegata al firmato. Se qualcosa va
      * storto (es. loghi non raggiungibili) la firma parte comunque senza. */
     try {
