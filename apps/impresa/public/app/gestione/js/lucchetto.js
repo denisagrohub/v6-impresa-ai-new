@@ -127,10 +127,24 @@ export function lockNow() {
   } catch (_) {}
 }
 
+/* Nasconde/mostra davvero il contenuto dell'app: oltre alla classe CSS
+ * (mise nel markup, attiva dal primo rendering) imposta l'attributo hidden
+ * su topbar e main, cosi' il contenuto resta fuori pagina anche nel caso
+ * improbabile in cui il foglio di stile non si carichi. */
+function setLockedUI(locked) {
+  try {
+    document.body.classList.toggle('lucchetto-locked', locked);
+    for (const el of document.querySelectorAll('body > header.topbar, body > main')) {
+      el.hidden = locked;
+    }
+  } catch (_) { /* documento non pronto: la classe nel markup copre comunque */ }
+}
+
 export async function initLucchetto() {
   const overlay = $('lucchetto-overlay');
   if (!overlay) return;
-  if (remembered()) { overlay.remove(); return; }
+  if (remembered()) { setLockedUI(false); overlay.remove(); return; }
+  setLockedUI(true);
   const form = $('lucchetto-form');
   const input = $('lucchetto-code');
   const msg = $('lucchetto-msg');
@@ -156,6 +170,7 @@ export async function initLucchetto() {
       return;
     }
     if (chk && chk.checked) unlockRemember();
+    setLockedUI(false);
     overlay.remove();
   });
 }
