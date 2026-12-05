@@ -5,9 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#4338ca">
   <meta name="description" content="Gestione V6 — Documenti e servizi aziendali. Installa la PWA.">
-  <link rel="manifest" href="gestione/manifest.webmanifest">
-  <link rel="icon" href="gestione/icons/icon-192.png">
-  <link rel="apple-touch-icon" href="gestione/icons/icon-192.png">
+  <!-- Percorsi ASSOLUTI: la shell e' servita su /app senza barra finale (cleanUrls
+       Vercel), dove i percorsi relativi risolverebbero su /gestione/... -> 404 e,
+       per i link, redirect al login (rotta fuori dai percorsi pubblici). -->
+  <link rel="manifest" href="/app/gestione/manifest.webmanifest">
+  <link rel="icon" href="/app/gestione/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/app/gestione/icons/icon-192.png">
   <title>Gestione V6 — Installa l'app</title>
   <style>
     :root { --indigo: #4338ca; --indigo-dark: #312e81; --gold: #d4af37; --bg: #f4f6fb; --text: #1c1c4e; --muted: #6b7280; }
@@ -56,7 +59,7 @@
 </head>
 <body>
   <div class="hero">
-    <img src="gestione/icons/icon-192.png" alt="Gestione V6">
+    <img src="/app/gestione/icons/icon-192.png" alt="Gestione V6">
     <h1>Gestione V6</h1>
     <p>Documenti, contabilità e magazzino — nell'app del tuo telefono</p>
   </div>
@@ -73,7 +76,7 @@
           <li>Conferma con <b>«Aggiungi»</b>: l'icona appare in Home.</li>
         </ol>
       </div>
-      <a id="btn-open" href="gestione/">Già installata o voglio provarla → Apri l'app</a>
+      <a id="btn-open" href="/app/gestione/">Già installata o voglio provarla → Apri l'app</a>
     </div>
 
     <div class="card">
@@ -116,17 +119,17 @@
           return;
         }
         if (isStandalone) {
-          window.location.href = 'gestione/';
+          window.location.href = '/app/gestione/';
           return;
         }
         if (isIos) {
           document.getElementById('ios-steps').classList.add('show');
-          window.location.href = 'gestione/';
+          window.location.href = '/app/gestione/';
           return;
         }
         // Browser senza prompt nativo: apriamo l'app, il browser proporrà
         // l'installazione dalla sua barra (icone + / install).
-        window.location.href = 'gestione/';
+        window.location.href = '/app/gestione/';
       });
 
       if (isIos && !isStandalone) document.getElementById('ios-steps').classList.add('show');
