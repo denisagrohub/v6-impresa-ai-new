@@ -1,4 +1,4 @@
-const CACHE = 'pdf-compilatore-v26';
+const CACHE = 'pdf-compilatore-v27';
 const PDFLIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 const SIGNPAD_URL = 'https://unpkg.com/signature_pad@5/dist/signature_pad.umd.min.js';
 const JSBARCODE_URL = 'https://unpkg.com/jsbarcode@3.11.6/dist/JsBarcode.ean-upc.min.js';
@@ -52,6 +52,23 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.pathname.includes('/api/')) return;
+  // Navigazioni (apertura/ricarica della pagina): PRIMA la rete, cosi' gli
+  // aggiornamenti arrivano subito a tutti; la cache fa solo da rete
+  // d'emergenza quando il dispositivo e' offline. Prima la pagina era
+  // cache-first e con ignoreSearch: anche aggiungendo ?v=... l'URL veniva
+  // comunque servito dalla copia vecchia in cache, bloccando gli aggiornamenti.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        if (response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE).then((cache) => cache.put('./index.html', clone));
+        }
+        return response;
+      }).catch(() => caches.match('./index.html'))
+    );
+    return;
+  }
   event.respondWith(
     caches.match(event.request, { ignoreSearch: url.origin === location.origin }).then((cached) => {
       if (cached) return cached;
