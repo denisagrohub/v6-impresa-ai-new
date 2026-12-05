@@ -207,6 +207,7 @@ async function saveFinalRecord(sent) {
     info: prev.info || state.info,
     bytes: prev.bytes || state.bytes,
     progress: null,
+    ots: prev.ots || state.ots || null,
     final: { bytes: state.finalBytes, sent: !!sent }
   });
 }
@@ -418,6 +419,7 @@ async function boot() {
   if (cached && cached.final && cached.final.bytes) {
     state.info = cached.info || { email: cached.email, notifyTo: cached.email, doc: { name: cached.name, sha256: cached.docSha }, fields: [] };
     state.finalBytes = cached.final.bytes;
+    state.ots = cached.ots || null;
     $('done-to').textContent = state.info.notifyTo || state.info.email;
     show('view-done');
     if (cached.final.sent) {
@@ -702,7 +704,7 @@ async function advance() {
 /* Certificato delle evidenze di firma (v2), fedele all'esempio enterprise:
  * 1. Documento (nome, codice, pagine, hash SHA-256 del firmato),
  * 2. Firmatari e hash degli eventi di firma (catena di hash),
- * 3. Ancoraggio temporale (dal server, se gia' registrato),
+ * 3. Ancoraggio temporale OpenTimestamps (eseguito dall'app via /api/sign/ots),
  * 4. Impronta radice del certificato,
  * 5. Verifica (QR con numero certificato + hash radice).
  * La catena parte da genesis = SHA-256(cid + hash documento); ogni evento e'
@@ -730,6 +732,23 @@ async function loadQrGenerator() {
     await loadScript(QRCODE_URL, 'generatore QR non raggiungibile');
     return !!window.qrcode;
   } catch (_) { return false; }
+}
+
+/* Ancoraggio temporale OpenTimestamps: dentro V6 Sign, fuori da Odoo.
+ * L'app stessa ancora l'hash del firmato via /api/sign/ots (proxy same-origin
+ * verso i calendar OTS); la prova .ots resta nel certificato, nella cache e
+ * come allegato email. Best-effort: senza ancoraggio la firma procede uguale. */
+async function anchorOts(shaHex) {
+  try {
+    const res = await fetch('/api/sign/ots/anchor', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: shaHex })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data && data.ok) ? data : null;
+  } catch (_) { return null; }
 }
 
 function drawQrOnPage(page, qr, x, yTop, size, color) {
@@ -773,7 +792,7 @@ async function appendCertificatePdf(signedBytes) {
   const root = await sha256Hex(signedSha + evHash + issued + cid);
   const pagesCount = doc.getPages().length;
   const demo = !!info.demo;
-  const ots = info.ots || null;
+  const ots = state.ots || info.ots || null;
 
   /* pagina A4 e stili */
   const W = 595.28, H = 841.89, M = 48;
@@ -914,9 +933,10 @@ async function appendCertificatePdf(signedBytes) {
   /* 3. ancoraggio temporale */
   section('3. ANCORAGGIO TEMPORALE');
   if (ots) {
-    kv('Tipo', ots.type || '-');
-    kv('Riferimento', ots.reference || '-');
-    kv('Stato', ots.status || '-');
+    kv('Tipo', ots.type || 'OpenTimestamps (Bitcoin)');
+    kv('Riferimento', (ots.calendar || ots.reference || 'calendar OpenTimestamps') +
+      (ots.submitted_at ? ' \u00b7 inviato il ' + String(ots.submitted_at).replace('T', ' ').slice(0, 19) + ' UTC' : ''));
+    kv('Stato', ots.status || 'In attesa di conferma nel blocco');
   } else {
     const otsLines = [
       'Ancoraggio temporale non ancora emesso: il server V6 registra l\'ancoraggio (OpenTimestamps,',
@@ -972,7 +992,7 @@ async function appendCertificatePdf(signedBytes) {
   const verifySteps = [
     'Il codice QR contiene numero certificato e hash radice. Per verificare in autonomia:',
     '1. calcola lo SHA-256 del file PDF firmato e confrontalo con l\'hash del punto 1;',
-    '2. ricalcola la catena degli hash di firma con lo script di verifica V6 Sign;',
+    '2. verifica la prova .ots allegata con il client OpenTimestamps per la conferma nel blocco;',
     '3. confronta l\'hash radice con quello del QR.'
   ];
   const vx = qrDrawn ? M + 84 + 14 : M;
@@ -1076,6 +1096,11 @@ async function finish() {
       }
     } catch (_) { /* la riga di audit non deve mai bloccare la firma */ }
     state.finalBytes = await doc.save();
+    /* Ancoraggio temporale OTS sull'hash del firmato (prima dell'append del
+     * certificato, cosi' l'hash ancorato e' quello riportato nel certificato). */
+    try {
+      state.ots = await anchorOts(await sha256Hex(state.finalBytes));
+    } catch (_) { state.ots = null; }
     /* Certificato di firma: pagina finale allegata al firmato. Se qualcosa va
      * storto (es. loghi non raggiungibili) la firma parte comunque senza. */
     try {
@@ -1105,8 +1130,12 @@ async function deliverSigned() {
     subject: 'Documento firmato — ' + state.info.doc.name,
     body: 'Documento firmato tramite V6 Sign.\nDocumento: ' + state.info.doc.name +
       '\nFirmatario: ' + state.info.email + '\nData: ' + new Date().toLocaleString('it-IT') +
-      '\nAllegati: documento firmato + certificato di firma.',
+      '\nAllegati: documento firmato + certificato di firma' +
+      (state.ots && state.ots.proof ? ' + prova OpenTimestamps (.ots).' : '.'),
     attachments: [{ filename: outName, content: bytesToB64(state.finalBytes) }]
+      .concat(state.ots && state.ots.proof
+        ? [{ filename: base + '-firmato.ots', content: state.ots.proof }]
+        : [])
   };
   let r = await post('/send', payload);
   if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
