@@ -3,7 +3,7 @@
  * l'invitato deve poter firmare anche con rete debole, una volta installata l'app.
  * Le API del server (/api/*) non vengono MAI cacheate. */
 
-const CACHE = 'v6-sign-v4';
+const CACHE = 'v6-sign-v5';
 const PDFLIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 const SIGNPAD_URL = 'https://unpkg.com/signature_pad@5/dist/signature_pad.umd.min.js';
 
@@ -15,6 +15,7 @@ const ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
+  './icons/mark-192.png',
   PDFLIB_URL,
   SIGNPAD_URL
 ];
@@ -36,6 +37,22 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.pathname.includes('/api/')) return;
+  // Navigazioni in RETE-PRIMA (come gia' su /app/gestione): gli aggiornamenti
+  // dell'app di firma arrivano subito; la cache fa solo da rete d'emergenza
+  // offline. Prima la pagina era cache-first con ignoreSearch: chi aveva gia'
+  // aperto un link di firma restava bloccato sulla copia vecchia.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        if (response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE).then((cache) => cache.put('./index.html', clone));
+        }
+        return response;
+      }).catch(() => caches.match('./index.html'))
+    );
+    return;
+  }
   event.respondWith(
     caches.match(event.request, { ignoreSearch: url.origin === location.origin }).then((cached) => {
       if (cached) return cached;

@@ -697,6 +697,99 @@ async function advance() {
 
 /* ---------- applicazione dei valori e invio ---------- */
 
+/* ---------- certificato di firma ---------- */
+
+/* Appende al PDF firmato una pagina di certificato enterprise: loghi V6,
+ * dati della firma (firmatario, data UTC, impronta SHA-256 del documento
+ * firmato PRIMA dell'append), validità e monouso dell'invito, nota di metodo.
+ * Va a fianco della riga di audit gia' impressa sulle pagine firmate: e' la
+ * "pagella" che accompagna il documento, come fanno i firmatori commerciali.
+ * Fallimenti non bloccano mai la firma: il firmato parte comunque. */
+async function appendCertificatePdf(signedBytes) {
+  const lib = window.PDFLib;
+  const doc = await lib.PDFDocument.load(signedBytes, { ignoreEncryption: true });
+  const signedSha = await sha256Hex(signedBytes);
+  const page = doc.addPage([595.28, 841.89]);
+  const W = 595.28, H = 841.89, M = 56;
+  const helv = await doc.embedFont(lib.StandardFonts.Helvetica);
+  const bold = await doc.embedFont(lib.StandardFonts.HelveticaBold);
+  const indigo = lib.rgb(0.192, 0.18, 0.506);
+  const gold = lib.rgb(0.83, 0.69, 0.22);
+  const ink = lib.rgb(0.11, 0.11, 0.31);
+  const muted = lib.rgb(0.42, 0.44, 0.5);
+  const white = lib.rgb(1, 1, 1);
+
+  /* fascia intestazione con i due loghi affiancati */
+  page.drawRectangle({ x: 0, y: H - 140, width: W, height: 140, color: indigo });
+  try {
+    const [gRes, sRes] = await Promise.all([
+      fetch('/app/gestione/icons/icon-512.png'),
+      fetch('/sign/icons/mark-192.png')
+    ]);
+    if (gRes.ok && sRes.ok) {
+      const gImg = await doc.embedPng(new Uint8Array(await gRes.arrayBuffer()));
+      const sImg = await doc.embedPng(new Uint8Array(await sRes.arrayBuffer()));
+      page.drawImage(gImg, { x: M, y: H - 58, width: 44, height: 44 });
+      page.drawImage(sImg, { x: M + 96, y: H - 58, width: 44, height: 44 });
+      page.drawText('V6 IMPRESA', { x: M - 3, y: H - 72, size: 7.5, font: bold, color: white });
+      page.drawText('V6 SIGN', { x: M + 95, y: H - 72, size: 7.5, font: bold, color: white });
+    }
+  } catch (_) { /* senza loghi la fascia resta pulita: non blocca */ }
+  page.drawText('CERTIFICATO DI FIRMA', { x: M, y: H - 104, size: 19, font: bold, color: white });
+  page.drawText('Documento firmato elettronicamente tramite V6 Sign', { x: M, y: H - 124, size: 9, font: helv, color: lib.rgb(0.85, 0.86, 0.95) });
+
+  /* scheda dati della firma */
+  let y = H - 178;
+  const row = (label, value, vs) => {
+    page.drawText(label, { x: M, y, size: 9, font: bold, color: indigo });
+    page.drawText(String(value), { x: M + 130, y, size: vs || 9, font: helv, color: ink });
+    y -= 22;
+  };
+  row('Documento', state.info.doc.name);
+  row('Firmatario', state.info.email);
+  row('Data e ora', new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC');
+  row('Validità invito', state.info.exp
+    ? 'fino al ' + new Date(state.info.exp).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
+    : '—');
+  row('Tipo di invito', 'monouso — token firmato con scadenza, consumato al termine dell\'invio');
+
+  /* impronta SHA-256: va a capo perché 64 caratteri non entrano su una riga */
+  page.drawText('Impronta SHA-256 del documento firmato', { x: M, y, size: 9, font: bold, color: indigo });
+  y -= 16;
+  for (let i = 0; i < signedSha.length; i += 48) {
+    page.drawText(signedSha.slice(i, i + 48), { x: M + 130, y, size: 7.5, font: helv, color: ink });
+    y -= 12;
+  }
+  y -= 14;
+
+  /* nota di metodo (riquadro bordato oro, stile enterprise V6) */
+  const noteLines = [
+    '• Il documento originale è stato verificato tramite impronta SHA-256',
+    '   all\'apertura dell\'invito: ogni modifica al file sarebbe rilevata.',
+    '• Il link di firma è monouso: il documento non viaggia mai come allegato',
+    '   email e è scaricabile solo tramite il token dell\'invitato.',
+    '• Sulle pagine firmate è impressa la riga di audit con l\'email del',
+    '   firmatario e la data UTC della firma.',
+    '• La firma è elettronica con tracciamento e impronta crittografica;',
+    '   non costituisce firma digitale qualificata (PAdES/CAdES).'
+  ];
+  const boxTop = y, boxH = 16 + noteLines.length * 13 + 10;
+  page.drawRectangle({ x: M, y: boxTop - boxH, width: W - M * 2, height: boxH,
+    borderColor: gold, borderWidth: 1.2, color: lib.rgb(0.99, 0.97, 0.92) });
+  page.drawText('Nota di metodo', { x: M + 12, y: boxTop - 20, size: 10, font: bold, color: ink });
+  let ny = boxTop - 38;
+  for (const line of noteLines) {
+    page.drawText(line, { x: M + 12, y: ny, size: 8, font: helv, color: ink });
+    ny -= 13;
+  }
+
+  /* footer */
+  page.drawText('www.v6impresa.it  ·  V6 Sign — firma elettronica V6 Impresa', { x: M, y: 42, size: 8, font: bold, color: indigo });
+  page.drawText('Pagina generata automaticamente da V6 Sign — non firmabile', { x: M, y: 30, size: 7, font: helv, color: muted });
+
+  return await doc.save();
+}
+
 async function finish() {
   const btn = $('btn-next');
   btn.disabled = true;
@@ -752,6 +845,11 @@ async function finish() {
       }
     } catch (_) { /* la riga di audit non deve mai bloccare la firma */ }
     state.finalBytes = await doc.save();
+    /* Certificato di firma: pagina finale allegata al firmato. Se qualcosa va
+     * storto (es. loghi non raggiungibili) la firma parte comunque senza. */
+    try {
+      state.finalBytes = await appendCertificatePdf(state.finalBytes);
+    } catch (certErr) { console.warn('Certificato di firma non allegato:', certErr); }
     /* Firmato in cache: anche se l'app si chiude qui, riaprendo il link si
      * ritenta l'invio senza rifare la firma. */
     await saveFinalRecord(false);
@@ -775,7 +873,8 @@ async function deliverSigned() {
     to: state.info.notifyTo || state.info.email,
     subject: 'Documento firmato — ' + state.info.doc.name,
     body: 'Documento firmato tramite V6 Sign.\nDocumento: ' + state.info.doc.name +
-      '\nFirmatario: ' + state.info.email + '\nData: ' + new Date().toLocaleString('it-IT'),
+      '\nFirmatario: ' + state.info.email + '\nData: ' + new Date().toLocaleString('it-IT') +
+      '\nAllegati: documento firmato + certificato di firma.',
     attachments: [{ filename: outName, content: bytesToB64(state.finalBytes) }]
   };
   let r = await post('/send', payload);
