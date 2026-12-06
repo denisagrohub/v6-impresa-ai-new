@@ -109,11 +109,35 @@ Prompt fase 2 (dopo la parte 1):
    stesso pattern OTS (env-driven, fail-open, sezione 3 del certificato con
    entrambe le ancore).
 
-### 5c. Debounce registrati (non urgenti)
+### 5c. Servizio verifica Partite IVA (deciso, da fare)
+
+**Decisione presa**: si implementa **prima nella PWA Gestione** (data core
+V6), NON in Odoo. Il modulo Odoo che oggi usa i crediti IAP a pagamento per
+le verifiche PIVA diventerà superfluo in fase 3, quando Odoo si sincronizzerà
+con l'anagrafica V6 già verificata — non lo "sostituiamo", lo rendiamo non
+necessario.
+
+Fasi concordate:
+1. **Fase gratuita (pronta a partire)**: check digit PIVA (algoritmo
+   Luhn-variante, offline, 20 righe JS) + route proxy Next.js
+   `/api/vat/check` verso **VIES** (API ufficiale UE, gratis, senza chiave;
+   proxy same-origin per il CORS, stesso pattern delle route OTS) +
+   indicatore verde/rosso nel campo PIVA dell'anagrafica
+   (`apps/impresa/public/app/gestione/`, Profilo Azienda/parti).
+2. **Fase a ricarica (quando c'è domanda)**: scheda azienda completa
+   (ragione sociale, sede, ATECO, stato) via broker pay-per-call
+   (es. OpenAPI.it, ~0,05-0,30 €/chiamata) — env-driven, fail-open, stesso
+   pattern del connettore identità; da vendere come ricarica/abbonamento V6
+   con margine (è il modello IAP di Odoo, ma il margine resta a V6).
+
+### 5d. Debounce registrati (non urgenti)
 7. **Odoo**: `erpv6_blockchain/models/blockchain_record.py:129`
    `action_verify_ots` non fa mai upgrade della proof dai calendar e non c'è
    cron → stato mai `confirmed`.
-8. **Server Render — dati certificato**: con gli eventi (PR #7) il client ha
+8. **Odoo verifica PIVA**: sostituire/aggirare l'IAP a pagamento in fase 3,
+   dopo che l'anagrafica V6 (con PIVA verificate) si sincronizza con Odoo;
+   eventuale piccolo modulo custom che chiama la route V6 (zero crediti).
+9. **Server Render — dati certificato**: con gli eventi (PR #7) il client ha
    già tutto; eventuali dati extra (ragione sociale del firmatario, note
    pratica) richiederebbero estensione payload — solo su richiesta.
 
