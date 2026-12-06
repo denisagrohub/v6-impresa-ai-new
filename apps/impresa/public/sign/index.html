@@ -81,6 +81,18 @@
   </header>
 
   <main>
+    <!-- Invito con obbligo di verifica d'identità: gate SPID/CIE -->
+    <section id="view-identity" class="hidden">
+      <div class="card">
+        <h2>🎛️ Verifica dell'identità richiesta</h2>
+        <p>Per questo documento, chi invia l'invito ha richiesto l'<b>identificazione con SPID o CIE</b> prima della firma: la firma resta una <b>firma elettronica avanzata</b>, ma l'identità del firmatario è certificata da uno schema pubblico (garanzia eIDAS "substantiale") e viene attestata nel certificato di firma.</p>
+        <p class="muted">Il documento non è ancora visibile: dopo l'autenticazione tornerai qui automaticamente e potrai compilarlo e firmarlo. I dati dell'identità digitale restano presso l'identità digitale del tuo fornitore: a noi arriva solo l'attestazione che hai autenticato (fornitore, livello e istante), <b>mai</b> il codice fiscale.</p>
+        <button id="btn-identity-go" class="btn btn-primary btn-wide">🎛️ Prosegui con SPID / CIE</button>
+        <div id="identity-status" class="status hidden"></div>
+        <p class="muted">Non hai SPID o la CIE? Chiedi a V6 Impresa un nuovo invito senza questo requisito.</p>
+      </div>
+    </section>
+
     <!-- Nessun token: pagina aperta senza invito -->
     <section id="view-gate" class="hidden">
       <div class="card">

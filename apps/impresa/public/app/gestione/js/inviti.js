@@ -18,9 +18,38 @@ const st = { doc: null, bytes: null, sigTargets: [], textFields: [] };
 
 /* ---------- rendering ---------- */
 
+/* Connettore identità (SPID/CIE): il server dichiara in /health se è attivo.
+ * Finché non lo è la casella resta disabilitata: creare inviti con obbligo di
+ * verifica senza connettore lascerebbe il firmatario davanti a un vicolo cieco. */
+async function refreshIdentityCheckbox() {
+  const box = $('inv-identity');
+  const hint = $('inv-identity-hint');
+  if (!box || !hint) return;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    const res = await fetch(apiBase() + '/health', { signal: ctrl.signal });
+    clearTimeout(t);
+    const data = await res.json().catch(() => ({}));
+    if (data && data.ok && data.identity) {
+      box.disabled = false;
+      hint.textContent = 'Connettore identità attivo: spuntando, il firmatario dovrà autenticarsi con SPID/CIE prima di firmare.';
+    } else {
+      box.disabled = true;
+      box.checked = false;
+      hint.textContent = 'Connettore identità (SPID/CIE) non ancora attivo sul server: l\'opzione sarà disponibile quando verrà configurato.';
+    }
+  } catch (_) {
+    box.disabled = true;
+    box.checked = false;
+    hint.textContent = 'Server non raggiungibile: stato del connettore identità sconosciuto.';
+  }
+}
+
 export async function renderInvito() {
   const sel = $('inv-doc');
   if (!sel) return;
+  void refreshIdentityCheckbox();
   /* Anagrafica nel campo email: si sceglie il cliente (con email salvata in
    * Profilo Azienda) invece di riscriverla a ogni invito. */
   const dl = $('dl-inv-emails');
@@ -177,7 +206,8 @@ export async function sendInvito() {
     days: parseInt($('inv-days').value, 10) || 5,
     pdfBase64: bytesToB64(st.bytes),
     note: $('inv-note').value.trim(),
-    company: $('inv-company').value.trim() || COMPANY_DEFAULT
+    company: $('inv-company').value.trim() || COMPANY_DEFAULT,
+    requireIdentity: !!($('inv-identity') && !$('inv-identity').disabled && $('inv-identity').checked)
   };
   const btn = $('btn-invito-send');
   btn.disabled = true;

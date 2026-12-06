@@ -37,7 +37,7 @@ function apiBase() {
 /* ---------- utilità ---------- */
 
 function show(id) {
-  for (const v of ['view-gate', 'view-loading', 'view-open', 'view-form', 'view-done']) {
+  for (const v of ['view-gate', 'view-identity', 'view-loading', 'view-open', 'view-form', 'view-done']) {
     $(v).classList.toggle('hidden', v !== id);
   }
   window.scrollTo(0, 0);
@@ -207,6 +207,7 @@ async function saveFinalRecord(sent) {
     info: prev.info || state.info,
     bytes: prev.bytes || state.bytes,
     progress: null,
+    ots: prev.ots || state.ots || null,
     final: { bytes: state.finalBytes, sent: !!sent }
   });
 }
@@ -418,6 +419,7 @@ async function boot() {
   if (cached && cached.final && cached.final.bytes) {
     state.info = cached.info || { email: cached.email, notifyTo: cached.email, doc: { name: cached.name, sha256: cached.docSha }, fields: [] };
     state.finalBytes = cached.final.bytes;
+    state.ots = cached.ots || null;
     $('done-to').textContent = state.info.notifyTo || state.info.email;
     show('view-done');
     if (cached.final.sent) {
@@ -455,6 +457,18 @@ async function boot() {
       return;
     }
     state.info = r.data;
+  }
+  /* Invito con obbligo di verifica d'identità (SPID/CIE): il requisito viaggia
+   * firmato nel token e lo applica il server (evento rifiutato senza
+   * attestazione). Se il connettore è attivo si prosegue con l'autenticazione;
+   * l'attestazione concessa dal server rende la verifica successiva superata. */
+  if (state.info.requireIdentity && !state.info.identityVerified) {
+    if (state.info.identityActive) {
+      show('view-identity');
+    } else {
+      showGate('Questo documento richiede la verifica dell\'identità tramite SPID/CIE prima della firma, ma il connettore di verifica non è ancora attivo: chiedi a V6 Impresa un nuovo invito senza questo requisito.');
+    }
+    return;
   }
   /* Documento scaricato dal server, legato al token — mai da un allegato email.
    * Se il server l'ha perso per un riavvio (404) ma la cache locale ce l'ha con
@@ -699,93 +713,389 @@ async function advance() {
 
 /* ---------- certificato di firma ---------- */
 
-/* Appende al PDF firmato una pagina di certificato enterprise: loghi V6,
- * dati della firma (firmatario, data UTC, impronta SHA-256 del documento
- * firmato PRIMA dell'append), validità e monouso dell'invito, nota di metodo.
- * Va a fianco della riga di audit gia' impressa sulle pagine firmate: e' la
- * "pagella" che accompagna il documento, come fanno i firmatori commerciali.
- * Fallimenti non bloccano mai la firma: il firmato parte comunque. */
+/* Certificato delle evidenze di firma (v2), fedele all'esempio enterprise:
+ * 1. Documento (nome, codice, pagine, hash SHA-256 del firmato),
+ * 2. Firmatari e hash degli eventi di firma (catena di hash),
+ * 3. Ancoraggio temporale OpenTimestamps (eseguito dall'app via /api/sign/ots),
+ * 4. Impronta radice del certificato,
+ * 5. Verifica (QR con numero certificato + hash radice).
+ * La catena parte da genesis = SHA-256(cid + hash documento); ogni evento e'
+ * SHA-256 della registrazione canonica concatenata con l'hash precedente.
+ * L'hash radice e' SHA-256 di: hash documento + ultimo hash + emissione + cid.
+ * Fallimenti (loghi, QR, rete) non bloccano mai la firma: la pagina esce
+ * comunque con cio' che e' calcolabile in locale. */
+
+const QRCODE_URL = 'https://unpkg.com/qrcode-generator@1.4.4/qrcode.js';
+
+function certCanonical(ev) {
+  const keys = Object.keys(ev).sort();
+  return keys.map((k) => '"' + k + '":' + JSON.stringify(ev[k] === undefined ? '' : ev[k])).join(',');
+}
+
+function certWrapHex(hex, cols) {
+  const rows = [];
+  for (let i = 0; i < hex.length; i += cols) rows.push(hex.slice(i, i + cols));
+  return rows;
+}
+
+async function loadQrGenerator() {
+  if (window.qrcode) return true;
+  try {
+    await loadScript(QRCODE_URL, 'generatore QR non raggiungibile');
+    return !!window.qrcode;
+  } catch (_) { return false; }
+}
+
+/* Ancoraggio temporale OpenTimestamps: dentro V6 Sign, fuori da Odoo.
+ * L'app stessa ancora l'hash del firmato via /api/sign/ots (proxy same-origin
+ * verso i calendar OTS); la prova .ots resta nel certificato, nella cache e
+ * come allegato email. Best-effort: senza ancoraggio la firma procede uguale. */
+async function anchorOts(shaHex) {
+  try {
+    const res = await fetch('/api/sign/ots/anchor', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: shaHex })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data && data.ok) ? data : null;
+  } catch (_) { return null; }
+}
+
+/* Evento di firma sul server V6: registra firmatario (email dall'invito),
+ * IP reale (dalla connessione), metodo e data, raggruppati per documento.
+ * La risposta porta la lista completa degli eventi del documento (tutti i
+ * firmatari in ordine), che entra nella catena del certificato. Fail-open:
+ * senza server il certificato esce con il solo evento locale. */
+async function reportSignatureEvent(signedSha) {
+  const event = {
+    signed_sha256: signedSha,
+    signed_at: new Date().toISOString(),
+    method: 'Firma elettronica avanzata - invito monouso con verifica hash (V6 Sign)'
+  };
+  try {
+    let r = await post('/app/invite/event', { token: state.token, event });
+    if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
+      const awake = await wakeServer();
+      if (awake) r = await post('/app/invite/event', { token: state.token, event });
+    }
+    if (r.ok && r.data && Array.isArray(r.data.events) && r.data.events.length) return r.data.events;
+  } catch (_) {}
+  return null;
+}
+
+function drawQrOnPage(page, qr, x, yTop, size, color) {
+  const count = qr.getModuleCount();
+  const cell = size / count;
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (!qr.isDark(r, c)) continue;
+      page.drawRectangle({ x: x + c * cell, y: yTop - (r + 1) * cell, width: cell, height: cell, color });
+    }
+  }
+}
+
 async function appendCertificatePdf(signedBytes) {
   const lib = window.PDFLib;
   const doc = await lib.PDFDocument.load(signedBytes, { ignoreEncryption: true });
   const signedSha = await sha256Hex(signedBytes);
-  const page = doc.addPage([595.28, 841.89]);
-  const W = 595.28, H = 841.89, M = 56;
+
+  /* dati del certificato: cid, emissione, documento, catena eventi, radice */
+  const rnd = [...crypto.getRandomValues(new Uint8Array(4))]
+    .map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const cid = 'V6S-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + rnd;
+  const issued = new Date().toISOString().replace('T', ' ').slice(0, 19) + 'Z';
+  const genesis = await sha256Hex(cid + signedSha);
+  const info = state.info || {};
+  const signerEmail = info.email || '';
+  const signedAt = new Date().toISOString();
+  const method = 'Firma elettronica avanzata - invito monouso con verifica hash (V6 Sign)';
+  /* Eventi del documento: se il server V6 risponde, la catena porta TUTTI i
+   * firmatari con IP e ordine; altrimenti solo l'evento locale (fall-open). */
+  const serverEvs = Array.isArray(state.serverEvents) && state.serverEvents.length
+    ? state.serverEvents : null;
+  const events = (serverEvs || [{}]).map((se, i) => ({
+    document_sha256: (se && se.signed_sha256) || signedSha,
+    email: (se && se.email) || signerEmail,
+    ip: (se && se.ip) || '',
+    kind: 'Firma del documento',
+    method: (se && se.method) || method,
+    n: (se && Number.isFinite(se.n)) ? se.n : i + 1,
+    name: (se && (se.name || se.email)) || signerEmail || 'Invitato V6 Sign',
+    signed_at: (se && se.signed_at) || signedAt,
+    auth: (se && se.auth) || undefined
+  }));
+  const prev = genesis;
+  const eventHashes = [];
+  let evHash = genesis;
+  for (const ev of events) {
+    evHash = await sha256Hex(certCanonical(ev) + evHash);
+    eventHashes.push(evHash);
+  }
+  const root = await sha256Hex(signedSha + evHash + issued + cid);
+  const pagesCount = doc.getPages().length;
+  const demo = !!info.demo;
+  const ots = state.ots || info.ots || null;
+
+  /* pagina A4 e stili */
+  const W = 595.28, H = 841.89, M = 48;
+  const NAVY = lib.rgb(0.051, 0.137, 0.278);
+  const GOLD = lib.rgb(0.788, 0.541, 0.235);
+  const INK = lib.rgb(0.106, 0.122, 0.114);
+  const MUTED = lib.rgb(0.42, 0.478, 0.451);
+  const LINE = lib.rgb(0.788, 0.827, 0.804);
+  const BOXBG = lib.rgb(0.957, 0.965, 0.961);
+  const GOLD_BG = lib.rgb(0.996, 0.973, 0.929);
+  const WHITE = lib.rgb(1, 1, 1);
   const helv = await doc.embedFont(lib.StandardFonts.Helvetica);
   const bold = await doc.embedFont(lib.StandardFonts.HelveticaBold);
-  const indigo = lib.rgb(0.192, 0.18, 0.506);
-  const gold = lib.rgb(0.83, 0.69, 0.22);
-  const ink = lib.rgb(0.11, 0.11, 0.31);
-  const muted = lib.rgb(0.42, 0.44, 0.5);
-  const white = lib.rgb(1, 1, 1);
+  const tw = (t, s, f) => (f || helv).widthOfTextAtSize(String(t), s);
 
-  /* fascia intestazione con i due loghi affiancati */
-  page.drawRectangle({ x: 0, y: H - 140, width: W, height: 140, color: indigo });
+  const mark = doc.addPage([W, H]);
+  let page = mark, y = H - M;
+  const pageList = [page];
+  const newPage = () => { page = doc.addPage([W, H]); pageList.push(page); y = H - M; };
+
+  /* intestazione: logo a sinistra, numero certificato a destra, filetto navy */
   try {
-    const [gRes, sRes] = await Promise.all([
-      fetch('/app/gestione/icons/icon-512.png'),
-      fetch('/sign/icons/mark-192.png')
-    ]);
-    if (gRes.ok && sRes.ok) {
-      const gImg = await doc.embedPng(new Uint8Array(await gRes.arrayBuffer()));
-      const sImg = await doc.embedPng(new Uint8Array(await sRes.arrayBuffer()));
-      page.drawImage(gImg, { x: M, y: H - 58, width: 44, height: 44 });
-      page.drawImage(sImg, { x: M + 96, y: H - 58, width: 44, height: 44 });
-      page.drawText('V6 IMPRESA', { x: M - 3, y: H - 72, size: 7.5, font: bold, color: white });
-      page.drawText('V6 SIGN', { x: M + 95, y: H - 72, size: 7.5, font: bold, color: white });
+    const res = await fetch('/sign/icons/mark-192.png');
+    if (res.ok) {
+      const img = await doc.embedPng(new Uint8Array(await res.arrayBuffer()));
+      page.drawImage(img, { x: M, y: y - 34, width: 34, height: 34 });
     }
-  } catch (_) { /* senza loghi la fascia resta pulita: non blocca */ }
-  page.drawText('CERTIFICATO DI FIRMA', { x: M, y: H - 104, size: 19, font: bold, color: white });
-  page.drawText('Documento firmato elettronicamente tramite V6 Sign', { x: M, y: H - 124, size: 9, font: helv, color: lib.rgb(0.85, 0.86, 0.95) });
+  } catch (_) { /* senza logo l'intestazione resta pulita */ }
+  page.drawText('CERTIFICATO N. ' + cid, { x: W - M - tw('CERTIFICATO N. ' + cid, 8, bold), y: y - 14, size: 8, font: bold, color: NAVY });
+  page.drawText('Emesso il ' + issued + ' (UTC)', { x: W - M - tw('Emesso il ' + issued + ' (UTC)', 7.5), y: y - 26, size: 7.5, color: MUTED });
+  y -= 42;
+  page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.2, color: NAVY });
+  y -= 20;
 
-  /* scheda dati della firma */
-  let y = H - 178;
-  const row = (label, value, vs) => {
-    page.drawText(label, { x: M, y, size: 9, font: bold, color: indigo });
-    page.drawText(String(value), { x: M + 130, y, size: vs || 9, font: helv, color: ink });
-    y -= 22;
-  };
-  row('Documento', state.info.doc.name);
-  row('Firmatario', state.info.email);
-  row('Data e ora', new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC');
-  row('Validità invito', state.info.exp
-    ? 'fino al ' + new Date(state.info.exp).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
-    : '—');
-  row('Tipo di invito', 'monouso — token firmato con scadenza, consumato al termine dell\'invio');
+  /* titolo */
+  page.drawText('Certificato delle evidenze di firma', { x: M, y, size: 16, font: bold, color: NAVY });
+  y -= 15;
+  page.drawText('Registrazione di integrita\u00e0 del documento e delle firme apposte tramite V6 Sign', { x: M, y, size: 8.5, color: MUTED });
+  y -= 17;
 
-  /* impronta SHA-256: va a capo perché 64 caratteri non entrano su una riga */
-  page.drawText('Impronta SHA-256 del documento firmato', { x: M, y, size: 9, font: bold, color: indigo });
-  y -= 16;
-  for (let i = 0; i < signedSha.length; i += 48) {
-    page.drawText(signedSha.slice(i, i + 48), { x: M + 130, y, size: 7.5, font: helv, color: ink });
+  /* intestazione di sezione */
+  const section = (title) => {
+    if (y < M + 90) newPage();
+    y -= 4;
+    page.drawText(title, { x: M, y, size: 8.5, font: bold, color: NAVY });
+    y -= 6;
+    page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINE });
     y -= 12;
-  }
-  y -= 14;
+  };
+  const kv = (label, value) => {
+    if (y < M + 60) newPage();
+    page.drawText(label, { x: M, y, size: 8, color: MUTED });
+    page.drawText(String(value), { x: M + 110, y, size: 8, font: bold, color: INK });
+    y -= 13;
+  };
 
-  /* nota di metodo (riquadro bordato oro, stile enterprise V6) */
-  const noteLines = [
-    '• Il documento originale è stato verificato tramite impronta SHA-256',
-    '   all\'apertura dell\'invito: ogni modifica al file sarebbe rilevata.',
-    '• Il link di firma è monouso: il documento non viaggia mai come allegato',
-    '   email e è scaricabile solo tramite il token dell\'invitato.',
-    '• Sulle pagine firmate è impressa la riga di audit con l\'email del',
-    '   firmatario e la data UTC della firma.',
-    '• La firma è elettronica con tracciamento e impronta crittografica;',
-    '   non costituisce firma digitale qualificata (PAdES/CAdES).'
+  /* 1. documento */
+  section('1. DOCUMENTO');
+  kv('Nome file', info.doc && info.doc.name ? info.doc.name : '-');
+  kv('Codice documento', (info.doc && info.doc.code) || '-');
+  kv('Pagine', String(pagesCount));
+  kv('Hash del documento (SHA-256)', '');
+  y += 5;
+  for (const rowTxt of certWrapHex(signedSha, 32)) {
+    page.drawText(rowTxt, { x: M + 110, y, size: 7.5, color: INK });
+    y -= 11;
+  }
+  y -= 6;
+
+  /* 2. firmatari e hash degli eventi */
+  section('2. FIRMATARI E HASH DEGLI EVENTI DI FIRMA');
+  const colX = [M, M + 18, M + 168, M + 318];
+  const colW = [18, 150, 150, W - M * 2 - 318];
+  const tableRow = (cells, opts) => {
+    if (y < M + 70) { newPage(); tableHead(); }
+    let cx = M;
+    for (let i = 0; i < cells.length; i++) {
+      page.drawText(cells[i], { x: cx + 3, y, size: 7.6, font: (opts && opts.bold) ? bold : helv, color: (opts && opts.white) ? WHITE : INK });
+      cx += colW[i];
+    }
+    y -= (opts && opts.tall) ? 12 : 15;
+  };
+  const tableHead = () => {
+    if (y < M + 70) newPage();
+    page.drawRectangle({ x: M, y: y - 4, width: W - M * 2, height: 16, color: NAVY });
+    tableRow(['#', 'Firmatario', 'Evento e metodo', 'Data e ora (UTC)'], { bold: true, white: true });
+    y += 4;
+  };
+  tableHead();
+  const tall = (txt, x, size, color, font) => {
+    const lines = [];
+    let cur = '';
+    for (const word of String(txt).split(' ')) {
+      const cand = cur ? cur + ' ' + word : word;
+      if (tw(cand, size, font) > colW[x] - 8) { lines.push(cur); cur = word; } else { cur = cand; }
+    }
+    lines.push(cur);
+    for (const ln of lines) { page.drawText(ln, { x, y, size, font: font || helv, color }); y -= 9.5; }
+  };
+  let chainPrev = genesis;
+  for (let ei = 0; ei < events.length; ei++) {
+    const ev = events[ei];
+    if (y < M + 70) newPage();
+    const evHash = eventHashes[ei];
+    y += 2;
+    page.drawText(String(ev.n), { x: colX[0] + 3, y, size: 7.6, font: bold, color: GOLD });
+    tall(ev.name || 'Invitato V6 Sign', colX[1], 7.6, INK, bold);
+    tall(ev.kind, colX[2], 7.6, INK);
+    page.drawText(String(ev.signed_at).replace('T', ' ').slice(0, 19) + ' UTC', { x: colX[3] + 3, y, size: 7.6, color: INK });
+    y -= 10;
+    page.drawText('metodo: ' + ev.method, { x: colX[2] + 3, y, size: 6.8, color: MUTED });
+    if (ev.ip) page.drawText('IP: ' + ev.ip, { x: colX[1] + 3, y, size: 6.8, color: MUTED });
+    if (ev.auth) {
+      y -= 9.5;
+      page.drawText('identità: ' + ev.auth.schema + ' livello ' + ev.auth.level + ' (' + ev.auth.idp + '), autenticato il ' + String(ev.auth.auth_at).slice(0, 19) + ' UTC', { x: colX[2] + 3, y, size: 6.8, color: MUTED });
+    }
+    y -= 14;
+    page.drawText('Hash evento ' + ev.n + ' (SHA-256) \u00b7 precedente: ' + chainPrev.slice(0, 12) + '\u2026', { x: M + 21, y, size: 7, color: MUTED });
+    y -= 11;
+    for (const rowTxt of certWrapHex(evHash, 32)) {
+      page.drawText(rowTxt, { x: M + 21, y, size: 7, color: INK });
+      y -= 9.5;
+    }
+    y -= 8;
+    chainPrev = evHash;
+  }
+
+  /* esito + nota di catena */
+  const esitoLines = serverEvs ? [
+    'Esito: ' + events.length + ' eventi di firma registrati per questo documento - catena completa',
+    'con firmatari, IP e ordine di firma forniti dal server V6.'
+  ] : [
+    'Esito: 1 evento di firma registrato su questo invito monouso - COMPLETO per l\'invitato corrente.',
+    'Il certificato completo della pratica, con tutti i firmatari e i relativi IP, e\' emesso dal',
+    'server V6 al completamento di tutte le firme.'
   ];
-  const boxTop = y, boxH = 16 + noteLines.length * 13 + 10;
-  page.drawRectangle({ x: M, y: boxTop - boxH, width: W - M * 2, height: boxH,
-    borderColor: gold, borderWidth: 1.2, color: lib.rgb(0.99, 0.97, 0.92) });
-  page.drawText('Nota di metodo', { x: M + 12, y: boxTop - 20, size: 10, font: bold, color: ink });
-  let ny = boxTop - 38;
-  for (const line of noteLines) {
-    page.drawText(line, { x: M + 12, y: ny, size: 8, font: helv, color: ink });
-    ny -= 13;
+  for (const ln of esitoLines) {
+    page.drawText(ln, { x: M, y, size: 7.4, color: INK });
+    y -= 9.5;
+  }
+  y -= 3;
+  const chainLines = [
+    'Ogni hash e\' lo SHA-256 della registrazione canonica dell\'evento (firmatario, metodo, data e hash',
+    'del documento) concatenata con l\'hash dell\'evento precedente. La catena parte da: ' + genesis.slice(0, 32) + '\u2026',
+    'Una modifica a qualunque evento cambia tutti gli hash successivi.'
+  ];
+  for (const ln of chainLines) {
+    page.drawText(ln, { x: M, y, size: 7, color: MUTED });
+    y -= 9;
+  }
+  y -= 6;
+
+  /* 3. ancoraggio temporale */
+  section('3. ANCORAGGIO TEMPORALE');
+  if (ots) {
+    kv('Tipo', ots.type || 'OpenTimestamps (Bitcoin)');
+    kv('Riferimento', (ots.calendar || ots.reference || 'calendar OpenTimestamps') +
+      (ots.submitted_at ? ' \u00b7 inviato il ' + String(ots.submitted_at).replace('T', ' ').slice(0, 19) + ' UTC' : ''));
+    kv('Stato', ots.status || 'In attesa di conferma nel blocco');
+  } else {
+    const otsLines = [
+      'Ancoraggio temporale non ancora emesso: il server V6 registra l\'ancoraggio (OpenTimestamps,',
+      'Bitcoin) al completamento della pratica. Finche\' non e\' riportato un ancoraggio verificabile,',
+      'la data ha valore indicativo e non di data certa.'
+    ];
+    for (const ln of otsLines) {
+      page.drawText(ln, { x: M, y, size: 7.6, color: MUTED });
+      y -= 11;
+    }
+  }
+  y -= 6;
+
+  /* 4. impronta del certificato */
+  section('4. IMPRONTA DEL CERTIFICATO');
+  const rootLabel = 'Hash radice del certificato (SHA-256 di: hash documento + ultimo hash firma + data di emissione + numero certificato)';
+  const labelLines = [];
+  {
+    let cur = '';
+    for (const word of rootLabel.split(' ')) {
+      const cand = cur ? cur + ' ' + word : word;
+      if (tw(cand, 7.4) > W - M * 2 - 20) { labelLines.push(cur); cur = word; } else { cur = cand; }
+    }
+    labelLines.push(cur);
+  }
+  const rootBoxH = 12 + labelLines.length * 9 + certWrapHex(root, 32).length * 9 + 8;
+  page.drawRectangle({ x: M, y: y - rootBoxH, width: W - M * 2, height: rootBoxH, borderColor: NAVY, borderWidth: 1, color: BOXBG });
+  let ry = y - 12;
+  for (const ln of labelLines) {
+    page.drawText(ln, { x: M + 10, y: ry, size: 7.4, color: MUTED });
+    ry -= 9;
+  }
+  for (const rowTxt of certWrapHex(root, 32)) {
+    page.drawText(rowTxt, { x: M + 10, y: ry, size: 7.6, font: bold, color: NAVY });
+    ry -= 9;
+  }
+  y = y - rootBoxH - 10;
+
+  /* 5. verifica */
+  section('5. VERIFICA');
+  const qrPayload = 'V6SIGN|' + cid + '|' + root;
+  let qrDrawn = false;
+  try {
+    if (await loadQrGenerator()) {
+      const qr = window.qrcode(0, 'L');
+      qr.addData(qrPayload);
+      qr.make();
+      const qrSize = 74;
+      drawQrOnPage(page, qr, M, y, qrSize, INK);
+      qrDrawn = true;
+    }
+  } catch (_) { /* senza QR restano le istruzioni testuali */ }
+  const verifySteps = [
+    'Il codice QR contiene numero certificato e hash radice. Per verificare in autonomia:',
+    '1. calcola lo SHA-256 del file PDF firmato e confrontalo con l\'hash del punto 1;',
+    '2. verifica la prova .ots allegata con il client OpenTimestamps per la conferma nel blocco;',
+    '3. confronta l\'hash radice con quello del QR.'
+  ];
+  const vx = qrDrawn ? M + 84 + 14 : M;
+  let vy = y - 2;
+  for (let i = 0; i < verifySteps.length; i++) {
+    page.drawText(verifySteps[i], { x: vx, y: vy, size: 7.6, font: i === 0 ? bold : helv, color: i === 0 ? INK : MUTED });
+    vy -= 10;
+  }
+  y = Math.min(y - 74 - 8, vy - 8);
+
+  /* nota giuridica */
+  const legalLines = [
+    'Il presente certificato riporta le registrazioni del sistema V6 Sign. La qualificazione giuridica',
+    'della firma dipende dal metodo indicato per ciascun firmatario; la data ha valore di data certa',
+    'soltanto se e\' riportato un ancoraggio temporale qualificato o verificabile (es. marca temporale',
+    'qualificata, OpenTimestamps).'
+  ];
+  if (y < M + legalLines.length * 10 + 26) newPage();
+  page.drawRectangle({ x: M, y: y - legalLines.length * 10 - 8, width: W - M * 2, height: legalLines.length * 10 + 8, borderColor: GOLD, borderWidth: 1, color: GOLD_BG });
+  let ly = y - 12;
+  for (const ln of legalLines) {
+    page.drawText(ln, { x: M + 8, y: ly, size: 7.2, color: INK });
+    ly -= 10;
   }
 
-  /* footer */
-  page.drawText('www.v6impresa.it  ·  V6 Sign — firma elettronica V6 Impresa', { x: M, y: 42, size: 8, font: bold, color: indigo });
-  page.drawText('Pagina generata automaticamente da V6 Sign — non firmabile', { x: M, y: 30, size: 7, font: helv, color: muted });
+  /* watermark dimostrativo sui dati demo */
+  if (demo) {
+    for (const p of pageList) {
+      p.drawText('ESEMPIO - DATI DIMOSTRATIVI', {
+        x: 40, y: 300, size: 34, font: bold, color: GOLD,
+        opacity: 0.16, rotate: lib.degrees(-24)
+      });
+    }
+  }
+
+  /* footer su tutte le pagine */
+  const n = pageList.length;
+  for (let i = 0; i < n; i++) {
+    const p = pageList[i];
+    p.drawLine({ start: { x: M, y: M - 14 }, end: { x: W - M, y: M - 14 }, thickness: 0.5, color: LINE });
+    p.drawText('V6 Sign \u00b7 V6 Impresa di Denis D\'Este \u00b7 Certificato ' + cid, { x: M, y: M - 26, size: 7, color: MUTED });
+    const pg = 'Pag. ' + (i + 1) + ' di ' + n;
+    p.drawText(pg, { x: W - M - tw(pg, 7), y: M - 26, size: 7, color: MUTED });
+  }
 
   return await doc.save();
 }
@@ -845,6 +1155,17 @@ async function finish() {
       }
     } catch (_) { /* la riga di audit non deve mai bloccare la firma */ }
     state.finalBytes = await doc.save();
+    /* Ancoraggio temporale OTS sull'hash del firmato (prima dell'append del
+     * certificato, cosi' l'hash ancorato e' quello riportato nel certificato). */
+    try {
+      state.ots = await anchorOts(await sha256Hex(state.finalBytes));
+    } catch (_) { state.ots = null; }
+    /* Evento di firma sul server: porta IP e ordine di tutti i firmatari del
+     * documento per il certificato multi-firmatario. Senza server resta il
+     * certificato con il solo evento locale (fail-open). */
+    try {
+      state.serverEvents = await reportSignatureEvent(await sha256Hex(state.finalBytes));
+    } catch (_) { state.serverEvents = null; }
     /* Certificato di firma: pagina finale allegata al firmato. Se qualcosa va
      * storto (es. loghi non raggiungibili) la firma parte comunque senza. */
     try {
@@ -874,8 +1195,12 @@ async function deliverSigned() {
     subject: 'Documento firmato — ' + state.info.doc.name,
     body: 'Documento firmato tramite V6 Sign.\nDocumento: ' + state.info.doc.name +
       '\nFirmatario: ' + state.info.email + '\nData: ' + new Date().toLocaleString('it-IT') +
-      '\nAllegati: documento firmato + certificato di firma.',
+      '\nAllegati: documento firmato + certificato di firma' +
+      (state.ots && state.ots.proof ? ' + prova OpenTimestamps (.ots).' : '.'),
     attachments: [{ filename: outName, content: bytesToB64(state.finalBytes) }]
+      .concat(state.ots && state.ots.proof
+        ? [{ filename: base + '-firmato.ots', content: state.ots.proof }]
+        : [])
   };
   let r = await post('/send', payload);
   if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
@@ -929,6 +1254,32 @@ function downloadSigned() {
   status('done-status', '✅ Copia salvata sul dispositivo.', 'ok');
 }
 
+/* Autenticazione SPID/CIE: si chiede al server l'URL di autorizzazione OIDC
+ * (state e nonce sono legati all'invito lato server) e si segue il redirect.
+ * Il callback del server riporta qui con #invito=<token>: la verifica
+ * successiva passa da sola perché l'attestazione è stata concessa. */
+async function startIdentity() {
+  const btn = $('btn-identity-go');
+  btn.disabled = true;
+  status('identity-status', 'Collego il servizio di verifica dell\'identità…', 'info');
+  try {
+    let r = await post('/app/invite/auth/start', { token: state.token });
+    if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
+      const awake = await wakeServer();
+      if (awake) r = await post('/app/invite/auth/start', { token: state.token });
+    }
+    if (r.ok && r.data && r.data.authorization_url) {
+      window.location.href = r.data.authorization_url;
+      return;
+    }
+    status('identity-status', (r.data && r.data.error) || 'Verifica non disponibile al momento: riprova più tardi.', 'err');
+    btn.disabled = false;
+  } catch (_) {
+    status('identity-status', 'Rete non disponibile: controlla la connessione e riprova.', 'err');
+    btn.disabled = false;
+  }
+}
+
 /* ---------- installazione PWA ---------- */
 
 let installEvt = null;
@@ -940,6 +1291,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 /* ---------- avvio ---------- */
 
+$('btn-identity-go').addEventListener('click', startIdentity);
 $('btn-next').addEventListener('click', advance);
 $('btn-start').addEventListener('click', startSigning);
 $('btn-download').addEventListener('click', downloadSigned);
