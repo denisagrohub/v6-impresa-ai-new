@@ -4,7 +4,7 @@
  * documenti gestito dall'app, allineato al Registro_Documenti_V6_interno.xlsx.
  */
 
-import { status } from './core.js';
+import { state, status } from './core.js';
 import { ctrGet, ctrPut, regAdd, regAll, regDelete } from './db.js';
 
 /* ---------- catalogo moduli (fonte: cartella Drive, dicembre 2026) ---------- */
@@ -109,7 +109,8 @@ export function makeCodeAssigner() {
       emesso: new Date().toISOString().slice(0, 10),
       firmato: '',
       stato: 'Bozza',
-      collegato: '',
+      filone: base,
+      collegato: state.praticaCode || '',
       hash: '',
       note: note || 'Codice assegnato dal Compilatore',
       auto: true
@@ -214,7 +215,9 @@ export async function renderRegistry() {
     const meta = document.createElement('div');
     meta.className = 'lib-modulo-meta';
     meta.textContent = r.doc + (r.parti ? ' \u00b7 ' + r.parti : '') +
-      (r.emesso ? ' \u00b7 ' + r.emesso : '') + ' \u00b7 ' + r.stato + (r.note ? ' \u00b7 ' + r.note : '');
+      (r.emesso ? ' \u00b7 ' + r.emesso : '') + ' \u00b7 ' + r.stato +
+      (r.filone && r.filone !== r.code ? ' \u00b7 \ud83d\udd17 filone ' + r.filone : '') +
+      (r.collegato ? ' \u00b7 \ud83d\udcc1 ' + r.collegato : '') + (r.note ? ' \u00b7 ' + r.note : '');
     info.appendChild(code);
     info.appendChild(meta);
     const actions = document.createElement('div');
@@ -257,7 +260,8 @@ export async function assignLibCode() {
     emesso: new Date().toISOString().slice(0, 10),
     firmato: '',
     stato: 'Bozza',
-    collegato: '',
+    filone: code,
+    collegato: state.praticaCode || '',
     hash: '',
     note: 'Assegnato dalla Libreria Moduli'
   });
@@ -271,10 +275,10 @@ export async function assignLibCode() {
 export async function exportRegistryCsv() {
   const rows = (await regAll()).sort((a, b) => a.code.localeCompare(b.code));
   const esc = (v) => '"' + String(v || '').replace(/"/g, '""') + '"';
-  const head = ['Codice', 'Documento', 'Parti / soggetto', 'Emesso', 'Firmato', 'Stato', 'Collegato a', 'Hash / OTS', 'Note'];
+  const head = ['Codice', 'Documento', 'Parti / soggetto', 'Emesso', 'Firmato', 'Stato', 'Filone', 'Collegato a', 'Hash / OTS', 'Note'];
   const lines = [head.join(';')];
   for (const r of rows) {
-    lines.push([r.code, r.doc, r.parti, r.emesso, r.firmato, r.stato, r.collegato, r.hash, r.note].map(esc).join(';'));
+    lines.push([r.code, r.doc, r.parti, r.emesso, r.firmato, r.stato, r.filone || '', r.collegato, r.hash, r.note].map(esc).join(';'));
   }
   const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');

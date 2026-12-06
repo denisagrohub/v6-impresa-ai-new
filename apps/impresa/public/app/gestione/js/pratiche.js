@@ -8,10 +8,20 @@
  * Schema completo in docs/FASE-PRATICHE.md. */
 
 import { state } from './core.js';
-import { coGet, coPut, partAll, praAll, praDelete, praPut } from './db.js';
+import { coGet, coPut, ctrGet, ctrPut, partAll, praAll, praDelete, praPut } from './db.js';
 import { profileGet } from './profile.js';
 
 const ACTIVE_KEY = 'pratica-attiva';
+const CODE_CTR_KEY = 'pratica-codice';
+
+/* Codice esterno della pratica: PRAT-<anno>-<n> progressivo (contatore propio,
+ * separato dai contatori per serie del registro V6-<SERIE>-<ANNO>-<n>). */
+async function nextPraticaCode() {
+  const ctr = (await ctrGet(CODE_CTR_KEY)) || { key: CODE_CTR_KEY, last: 0 };
+  const n = (ctr.last || 0) + 1;
+  await ctrPut({ ...ctr, key: CODE_CTR_KEY, last: n });
+  return 'PRAT-' + new Date().getFullYear() + '-' + String(n).padStart(3, '0');
+}
 
 /* ---------- store ---------- */
 
@@ -23,6 +33,7 @@ async function createPratica(party, titolo) {
   const id = 'pr-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const rec = {
     id,
+    codice: await nextPraticaCode(),
     titolo: titolo || party.name,
     partyId: party.id,
     cliente: { name: party.name, piva: party.piva || '', email: party.email || '', address: party.address || '' },
@@ -101,6 +112,7 @@ const GUESS_RULES = [
 
 async function refreshGuesses() {
   const pratica = await activePratica();
+  state.praticaCode = (pratica && pratica.codice) || '';
   if (!pratica) { state.praticaGuesses = []; return; }
   const d = await datasetOf(pratica);
   state.praticaGuesses = GUESS_RULES
@@ -108,4 +120,4 @@ async function refreshGuesses() {
     .filter((g) => g.value);
 }
 
-export { ACTIVE_KEY, activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, refreshGuesses, setActive };
+export { ACTIVE_KEY, activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, nextPraticaCode, refreshGuesses, setActive };

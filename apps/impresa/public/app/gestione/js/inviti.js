@@ -280,7 +280,7 @@ async function refreshPraticaHint() {
   }
   const d = await datasetOf(act);
   const parts = [d.azienda.ragioneSociale, d.azienda.piva ? 'P.IVA ' + d.azienda.piva : '', d.azienda.sede].filter(Boolean);
-  hint.textContent = '📁 Pratica attiva: ' + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + '. I nuovi documenti compilati prenderanno questi dati da soli.';
+  hint.textContent = '📁 Pratica attiva: ' + (act.codice ? act.codice + ' · ' : '') + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + '. I nuovi documenti compilati prenderanno questi dati da soli e finiranno nel registro con 🔗 filone e 📁 ' + (act.codice || 'pratica') + '.';
 }
 
 export async function renderPratiche() {
@@ -295,7 +295,7 @@ export async function renderPratiche() {
   for (const p of rows) {
     const o = document.createElement('option');
     o.value = p.id;
-    o.textContent = p.titolo;
+    o.textContent = (p.codice ? p.codice + ' · ' : '') + p.titolo;
     sel.appendChild(o);
   }
   sel.value = act || '';
@@ -321,7 +321,7 @@ export async function onPraticaNew() {
   const rec = await createPratica(party);
   await setActive(rec.id);
   await renderPratiche();
-  say('📁 Pratica aperta per ' + party.name + ': ora è attiva, i documenti compilati prenderanno i suoi dati da soli.', 'ok');
+  say('📁 Pratica ' + rec.codice + ' aperta per ' + party.name + ': ora è attiva, i documenti compilati prenderanno i suoi dati da soli.', 'ok');
 }
 
 export async function onPraticaDelete() {
