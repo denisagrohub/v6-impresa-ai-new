@@ -37,7 +37,7 @@ function apiBase() {
 /* ---------- utilità ---------- */
 
 function show(id) {
-  for (const v of ['view-gate', 'view-loading', 'view-open', 'view-form', 'view-done']) {
+  for (const v of ['view-gate', 'view-identity', 'view-loading', 'view-open', 'view-form', 'view-done']) {
     $(v).classList.toggle('hidden', v !== id);
   }
   window.scrollTo(0, 0);
@@ -460,12 +460,14 @@ async function boot() {
   }
   /* Invito con obbligo di verifica d'identità (SPID/CIE): il requisito viaggia
    * firmato nel token e lo applica il server (evento rifiutato senza
-   * attestazione); qui il gate è solo informativo e onesto. */
-  if (state.info.requireIdentity) {
-    showGate('Questo documento richiede la verifica dell\'identità tramite SPID/CIE prima della firma.' +
-      (state.info.identityActive
-        ? ' Il connettore è attivo: al prossimo aggiornamento dell\'app comparirà il pulsante "Prosegui con SPID/CIE". Se non puoi attendere, chiedi un nuovo invito senza questo requisito.'
-        : ' Il connettore di verifica non è ancora attivo: chiedi a V6 Impresa un nuovo invito senza questo requisito.'));
+   * attestazione). Se il connettore è attivo si prosegue con l'autenticazione;
+   * l'attestazione concessa dal server rende la verifica successiva superata. */
+  if (state.info.requireIdentity && !state.info.identityVerified) {
+    if (state.info.identityActive) {
+      show('view-identity');
+    } else {
+      showGate('Questo documento richiede la verifica dell\'identità tramite SPID/CIE prima della firma, ma il connettore di verifica non è ancora attivo: chiedi a V6 Impresa un nuovo invito senza questo requisito.');
+    }
     return;
   }
   /* Documento scaricato dal server, legato al token — mai da un allegato email.
@@ -1252,6 +1254,32 @@ function downloadSigned() {
   status('done-status', '✅ Copia salvata sul dispositivo.', 'ok');
 }
 
+/* Autenticazione SPID/CIE: si chiede al server l'URL di autorizzazione OIDC
+ * (state e nonce sono legati all'invito lato server) e si segue il redirect.
+ * Il callback del server riporta qui con #invito=<token>: la verifica
+ * successiva passa da sola perché l'attestazione è stata concessa. */
+async function startIdentity() {
+  const btn = $('btn-identity-go');
+  btn.disabled = true;
+  status('identity-status', 'Collego il servizio di verifica dell\'identità…', 'info');
+  try {
+    let r = await post('/app/invite/auth/start', { token: state.token });
+    if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
+      const awake = await wakeServer();
+      if (awake) r = await post('/app/invite/auth/start', { token: state.token });
+    }
+    if (r.ok && r.data && r.data.authorization_url) {
+      window.location.href = r.data.authorization_url;
+      return;
+    }
+    status('identity-status', (r.data && r.data.error) || 'Verifica non disponibile al momento: riprova più tardi.', 'err');
+    btn.disabled = false;
+  } catch (_) {
+    status('identity-status', 'Rete non disponibile: controlla la connessione e riprova.', 'err');
+    btn.disabled = false;
+  }
+}
+
 /* ---------- installazione PWA ---------- */
 
 let installEvt = null;
@@ -1263,6 +1291,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 /* ---------- avvio ---------- */
 
+$('btn-identity-go').addEventListener('click', startIdentity);
 $('btn-next').addEventListener('click', advance);
 $('btn-start').addEventListener('click', startSigning);
 $('btn-download').addEventListener('click', downloadSigned);
