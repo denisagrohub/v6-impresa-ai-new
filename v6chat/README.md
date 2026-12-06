@@ -1,6 +1,6 @@
 # V6 Chat
 
-Messaggistica interna V6 basata su Matrix: homeserver Synapse + **PWA custom** (`apps/v6chat`) + client Element Web di cortesia.
+Messaggistica interna V6 basata su Matrix: homeserver Synapse + **PWA custom** (`apps/impresa`, route `/chat`) + client Element Web di cortesia.
 
 ## La PWA (dentro apps/impresa, route /chat)
 

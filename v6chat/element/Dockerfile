@@ -1,7 +1,10 @@
+# syntax=docker.io/docker/dockerfile:1
 FROM vectorim/element-web:v1.12.36
 
-COPY config.template.json /config.template.json
-COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-
-ENTRYPOINT ["/entrypoint.sh"]
+# L'immagine base e' unprivileged (USER nginx): niente chmod a build time e
+# niente scrittura in /app a runtime. La config viene servita da
+# /tmp/element-web-config (meccanismo nativo dell'immagine) e la porta si
+# allinea a $PORT di Render tramite gli script in /docker-entrypoint.d/.
+COPY --chmod=0755 docker-entrypoint.d/15-v6chat-port.sh /docker-entrypoint.d/15-v6chat-port.sh
+COPY --chmod=0755 docker-entrypoint.d/20-v6chat-config.sh /docker-entrypoint.d/20-v6chat-config.sh
+COPY config.template.json /tmp/v6chat-config.template.json
