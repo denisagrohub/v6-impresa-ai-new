@@ -1,13 +1,26 @@
 # V6 Chat
 
-Messaggistica interna V6 basata su Matrix: homeserver Synapse + client Element Web con branding "V6 Chat".
+Messaggistica interna V6 basata su Matrix: homeserver Synapse + **PWA custom** (`apps/v6chat`) + client Element Web di cortesia.
 
-## Deploy su Render
+## La PWA (apps/v6chat)
+
+La vera interfaccia di V6 Chat è la PWA nel workspace `apps/v6chat` (Next.js, nessuna dipendenza client oltre React/Next: client Matrix via REST):
+
+- Login con credenziali V6 verso l'homeserver (`NEXT_PUBLIC_V6CHAT_HOMESERVER`, default `https://v6chat-synapse.onrender.com`).
+- Vista **Tavoli**: gli spazi privati in cui l'utente è stato invitato; chi non è invitato non vede l'esistenza del tavolo.
+- Dentro un tavolo: chat di lavoro (room) con titolo-lavoro e creazione di nuove chat ("Nuova chat di lavoro").
+- Chat real-time via long-polling `/sync`, invio messaggi, raggruppamento, date in italiano.
+- PWA installabile (manifest, service worker, icone, standalone), mobile-first con sidebar drawer.
+- Le room cifrate vengono segnalate ma non decodificate: creare le chat da V6 Chat (non cifrate) o da Element disattivando la cifratura.
+
+Deploy: come gli altri frontend del monorepo (Vercel al push), env var `NEXT_PUBLIC_V6CHAT_HOMESERVER` = URL dell'homeserver Render.
+
+## Deploy homeserver su Render
 
 Il blueprint `render.yaml` nella root crea due servizi:
 
 1. **v6chat-synapse** (Web Service Docker, piano Starter): homeserver Matrix con disco persistente su `/data` (database, media, chiavi).
-2. **v6chat-web** (Web Service Docker, piano Starter): client Element Web con branding V6 Chat.
+2. **v6chat-web** (Web Service Docker, piano Starter): client Element Web con branding V6 Chat (client di cortesia per admin e supporto).
 
 ### Passi
 
