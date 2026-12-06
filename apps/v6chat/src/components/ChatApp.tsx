@@ -15,7 +15,7 @@ import {
   type TimelineEvent,
 } from '@/lib/matrix';
 import LoginScreen from './LoginScreen';
-import { enablePush, pushConfigured } from '@/lib/push';
+import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/push';
 
 interface Props {
   initialSession: Session | null;
@@ -178,6 +178,7 @@ export default function ChatApp({ initialSession }: Props) {
 
   async function handleSend(body: string) {
     if (view.kind !== 'chat' || !clientRef.current || !body.trim()) return;
+    keepGatewayAwake();
     const roomId = view.roomId;
     const pending: ChatMessage = {
       id: `pending-${Date.now()}`,
@@ -228,6 +229,20 @@ export default function ChatApp({ initialSession }: Props) {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!session || !pushConfigured()) return;
+    keepGatewayAwake();
+    const interval = window.setInterval(keepGatewayAwake, 10 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') keepGatewayAwake();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [session]);
 
   async function handleEnablePush() {
     if (!clientRef.current) return;

@@ -17,6 +17,12 @@ export function urlBase64ToUint8Array(base64: string): Uint8Array {
   return output;
 }
 
+export function keepGatewayAwake(): void {
+  const gateway = process.env.NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY;
+  if (!gateway || typeof window === 'undefined') return;
+  fetch(`${gateway}/health`, { mode: 'no-cors' }).catch(() => undefined);
+}
+
 export async function enablePush(
   registerPusher: (subscriptionJson: string, gatewayUrl: string) => Promise<void>,
 ): Promise<'granted' | 'denied' | 'unsupported'> {

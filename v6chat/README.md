@@ -78,6 +78,8 @@ Le notifiche a PWA chiusa passano da tre pezzi che funzionano insieme:
 2. **Gateway** (`v6chat/push-gateway`, terzo servizio Render del blueprint): riceve le notifiche da Synapse sul protocollo push di Matrix e le inoltra via web-push al browser dell'agente. iOS richiede la PWA installata in home screen (iOS 16.4+).
 3. **Service worker**: mostra la notifica; il tap sulla notifica apre la PWA direttamente sulla chat del messaggio.
 
+**Catena di risveglio**: la PWA tiene sveglio il gateway finché c'è almeno un utente con l'app aperta (ping a `/health` all'apertura, al ritorno in primo piano, ogni 10 minuti e a ogni invio). Poiché per inviare un messaggio l'app è per forza aperta, il gateway è sempre sveglio nel momento in cui Synapse gli invia una notifica. Con entrambi i servizi su Starter la catena è superflua; diventa rilevante solo se si scende al piano free, dove il primo invio dopo una pausa lunga può comunque incontrare il cold start.
+
 Setup una tantum:
 
 - Genera le chiavi VAPID: `npx web-push generate-vapid-keys` (usarle una sola volta e custodirle: se cambiano, tutte le sottoscrizioni vanno rifatte).
