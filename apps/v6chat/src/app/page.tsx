@@ -1,5 +1,6 @@
 import dynamic from 'next/dynamic';
-import { loadSession } from '@/lib/matrix';
+import { defaultHomeserver, loadSession } from '@/lib/matrix';
+import WarmupGate from '@/components/WarmupGate';
 
 const ChatApp = dynamic(() => import('@/components/ChatApp'), {
   ssr: false,
@@ -11,5 +12,9 @@ const ChatApp = dynamic(() => import('@/components/ChatApp'), {
 });
 
 export default function Page() {
-  return <ChatApp initialSession={loadSession()} />;
+  return (
+    <WarmupGate homeserver={defaultHomeserver()}>
+      <ChatApp initialSession={loadSession()} />
+    </WarmupGate>
+  );
 }
