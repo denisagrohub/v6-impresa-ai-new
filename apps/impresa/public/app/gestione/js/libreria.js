@@ -92,20 +92,26 @@ export function makeCodeAssigner() {
   let base = null;
   let suffix = 0;        // ultimo suffisso /A usato nel filone corrente
   let plainUsed = false; // il codice base nudo e' gia' stato assegnato
+  let filoneId = '';     // identita' del filone: uguale per tutte le righe
   return async function assign(docName, note) {
     if (base === null) {
       const filone = state.praticaFilone || '';
+      filoneId = filone;
       if (filone) {
-        /* Filone in corso (pratica attiva): i nuovi documenti portano lo
-         * stesso numero finale del filone, col prossimo suffisso /A libero.
-         * Il filone attraversa le serie: NDA, quadro e schede lo condividono. */
-        base = filone;
-        plainUsed = true;
+        /* Filone in corso (pratica attiva): il documento porta il numero
+         * finale del filone con la PROPRIA serie (NDA e quadro hanno quindi
+         * lo stesso 390 ma codici diversi V6-NC-... e V6-QC-...). Se quel
+         * codice esiste gia' nel filone (es. le schede: una per ogni contatto
+         * introdotto), prende il prossimo suffisso /A libero: /A1, /A2, ... */
+        const num = filone.split('-').pop();
+        const serie = serieForDoc(docName);
+        const ctr = await serieCounter(serie);
+        base = buildCode(ctr, serie, num);
         const rows = await regAll();
+        plainUsed = rows.some((r) => r.code === base);
         suffix = 0;
         for (const r of rows) {
-          if (r.code === base) plainUsed = true;
-          else if (r.code.startsWith(base + '/A')) {
+          if (r.code.startsWith(base + '/A')) {
             const m = parseInt(r.code.slice((base + '/A').length), 10);
             if (Number.isFinite(m) && m > suffix) suffix = m;
           }
@@ -120,6 +126,7 @@ export function makeCodeAssigner() {
         suffix = 0;
         /* Nuovo filone: se c'e' una pratica attiva glielo leghiamo (no-op
          * altrimenti), cosi' i prossimi documenti della pratica lo continuano. */
+        filoneId = base;
         await attachFilone(base);
       }
     }
@@ -138,7 +145,7 @@ export function makeCodeAssigner() {
       emesso: new Date().toISOString().slice(0, 10),
       firmato: '',
       stato: 'Bozza',
-      filone: base,
+      filone: filoneId,
       collegato: state.praticaCode || '',
       hash: '',
       note: note || 'Codice assegnato dal Compilatore',

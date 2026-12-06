@@ -11,7 +11,7 @@ import { applyLogo, applyTheme, applyThemeFromInputs, loadSettings, normalizeLog
 import { refreshGuesses } from './pratiche.js';
 import { dbDelete, dbPut } from './db.js';
 import { assignLibCode, exportRegistryCsv } from './libreria.js';
-import { onInvitoDocChange, onPraticaChange, onPraticaDelete, onPraticaNew, sendInvito } from './inviti.js';
+import { onFiloneChange, onInvitoDocChange, onPraticaChange, onPraticaDelete, onPraticaNew, sendInvito } from './inviti.js';
 import { addPdfFiles, applySettingsFromForm, renderHome, renderServices, renderSettings, testApi } from './services.js';
 import { addParty, profileSave } from './profile.js';
 import { initLucchetto } from './lucchetto.js';
@@ -131,6 +131,7 @@ function bind() {
   $('btn-invito-send').addEventListener('click', sendInvito);
   $('inv-doc').addEventListener('change', onInvitoDocChange);
   $('inv-pratica').addEventListener('change', onPraticaChange);
+  $('inv-filone').addEventListener('change', onFiloneChange);
   $('btn-pratica-new').addEventListener('click', onPraticaNew);
   $('btn-pratica-del').addEventListener('click', onPraticaDelete);
   $('btn-prof-save').addEventListener('click', profileSave);

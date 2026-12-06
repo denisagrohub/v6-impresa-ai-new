@@ -10,7 +10,7 @@ import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, load
 import { archiveAll, partAll, regAdd } from './db.js';
 import { lucchettoToken } from './lucchetto.js';
 import { renderRegistry } from './libreria.js';
-import { activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, setActive } from './pratiche.js';
+import { activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, setActive, setFiloneAttivo } from './pratiche.js';
 
 const COMPANY_DEFAULT = 'V6 Impresa';
 
@@ -280,8 +280,10 @@ async function refreshPraticaHint() {
   }
   const d = await datasetOf(act);
   const parts = [d.azienda.ragioneSociale, d.azienda.piva ? 'P.IVA ' + d.azienda.piva : '', d.azienda.sede].filter(Boolean);
-  const filone = act.filoneAttivo ? ' · 🔗 filone ' + act.filoneAttivo : '';
-  hint.textContent = '📁 Pratica attiva: ' + (act.codice ? act.codice + ' · ' : '') + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + filone + '. I nuovi documenti compilati prenderanno questi dati da soli, continueranno il filone e finiranno nel registro con 📁 ' + (act.codice || 'pratica') + '.';
+  const filone = act.filoneAttivo
+    ? ' · 🔗 filone ' + act.filoneAttivo + ' (i prossimi documenti lo continuano)'
+    : ' · 🔗 il prossimo documento aprià un filone nuovo';
+  hint.textContent = '📁 Pratica attiva: ' + (act.codice ? act.codice + ' · ' : '') + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + filone + '. I documenti compilati prenderanno questi dati da soli e finiranno nel registro con 📁 ' + (act.codice || 'pratica') + '.';
 }
 
 export async function renderPratiche() {
@@ -300,11 +302,49 @@ export async function renderPratiche() {
     sel.appendChild(o);
   }
   sel.value = act || '';
+  await renderFiloni(act);
+  await refreshPraticaHint();
+}
+
+/* Selettore del filone in corso: i filoni della pratica + la scelta di aprirne
+ * uno nuovo col prossimo documento (il 400 per un secondo lavoro, per es.). */
+export async function renderFiloni(praticaId) {
+  const sel = $('inv-filone');
+  if (!sel) return;
+  const act = praticaId ? (await listPratiche()).find((p) => p.id === praticaId) : null;
+  sel.disabled = !act;
+  sel.innerHTML = '';
+  const filoni = act && Array.isArray(act.filoni) ? act.filoni : [];
+  if (act) {
+    for (const f of filoni) {
+      const o = document.createElement('option');
+      o.value = f;
+      o.textContent = '🔗 ' + f + ' (continua)';
+      sel.appendChild(o);
+    }
+    const nuovo = document.createElement('option');
+    nuovo.value = '__nuovo__';
+    nuovo.textContent = '🆕 Nuovo filone al prossimo documento';
+    sel.appendChild(nuovo);
+    sel.value = act.filoneAttivo || '__nuovo__';
+  } else {
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = '— attiva una pratica —';
+    sel.appendChild(none);
+  }
+}
+
+export async function onFiloneChange() {
+  const v = $('inv-filone').value;
+  await setFiloneAttivo(v === '__nuovo__' ? '' : v);
+  await renderFiloni(await activeId());
   await refreshPraticaHint();
 }
 
 export async function onPraticaChange() {
   await setActive($('inv-pratica').value || '');
+  await renderFiloni(await activeId());
   await refreshPraticaHint();
 }
 

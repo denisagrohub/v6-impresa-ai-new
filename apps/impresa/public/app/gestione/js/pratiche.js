@@ -135,4 +135,15 @@ async function attachFilone(code) {
   state.praticaFilone = code;
 }
 
-export { ACTIVE_KEY, activeId, activePratica, attachFilone, createPratica, datasetOf, deletePratica, listPratiche, nextPraticaCode, refreshGuesses, setActive };
+/* Sceglie il filone in corso della pratica attiva: un codice esistente
+ * (i prossimi documenti lo continuano) o '' (il prossimo documento apre un
+ * filone nuovo). Persistito sulla pratica, cosi' la scelta resta al reload. */
+async function setFiloneAttivo(code) {
+  const pratica = await activePratica();
+  if (!pratica) return;
+  pratica.filoneAttivo = code || '';
+  await praPut(pratica);
+  await refreshGuesses();
+}
+
+export { ACTIVE_KEY, activeId, activePratica, attachFilone, createPratica, datasetOf, deletePratica, listPratiche, nextPraticaCode, refreshGuesses, setActive, setFiloneAttivo };
