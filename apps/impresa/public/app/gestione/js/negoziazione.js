@@ -7,9 +7,10 @@
  * restano congelate nel registro della pratica col loro hash SHA-256.
  * Tutto client-first: i dati vivono nella pratica (IndexedDB). */
 
-import { $, loadScript, show, status } from './core.js';
+import { $, apiBase, loadScript, show, status } from './core.js';
 import { archiveAll } from './db.js';
-import { activePratica, cambiaStatoDoc, commenta, documentiPratica, risolviCommento, rispondiCommento } from './pratiche.js';
+import { lucchettoToken } from './lucchetto.js';
+import { activePratica, cambiaStatoDoc, commenta, documentiPratica, importaCommenti, risolviCommento, rispondiCommento } from './pratiche.js';
 
 const PDFJS_URL = 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js';
 const PDFJS_WORKER_URL = 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
@@ -85,6 +86,34 @@ export async function renderNegoziazione() {
   await renderRail(pratica, doc);
   await renderViewer(doc);
   renderThread(doc);
+  void sincronizzaCommenti(doc);
+}
+
+/* Fase 3: porta nel thread i commenti arrivati dal server V6 (richieste
+ * della controparte scritte in V6 Sign col token del loro invito). Fail-open:
+ * senza server o senza binding il thread resta quello locale. */
+async function sincronizzaCommenti(doc) {
+  const token = lucchettoToken();
+  const v = (doc.versioni || []).slice(-1)[0];
+  if (!token || !v || !v.pdfSha256) return;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(apiBase() + '/app/pratica/comments?sha256=' + v.pdfSha256, {
+      headers: { Authorization: 'Bearer ' + token },
+      signal: ctrl.signal
+    });
+    clearTimeout(t);
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    if (data && data.ok && Array.isArray(data.comments) && data.comments.length) {
+      const aggiunti = await importaCommenti(doc.id, data.comments);
+      if (aggiunti) {
+        say('\ud83e\uddcd ' + aggiunti + (aggiunti === 1 ? ' richiesta della controparte arrivata dal server: aggiunta al thread.' : ' richieste della controparte arrivate dal server: aggiunte al thread.'), 'ok');
+        await renderNegoziazione();
+      }
+    }
+  } catch (_) { /* fail-open */ }
 }
 
 /* ---------- header ---------- */

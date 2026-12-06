@@ -260,6 +260,47 @@ async function risolviCommento(docId, commentoId) {
   return cm;
 }
 
+/* Importa i commenti arrivati dal server V6 (richieste della controparte
+ * scritte in V6 Sign col token del loro invito): li fonde nel thread locale
+ * senza duplicare quelli gia' presenti (match per id 'pc-...'). Con la
+ * contrattazione attiva una richiesta della controparte su un documento in
+ * firma lo riporta in negoziazione, come per i commenti locali. La fonte di
+ * verita' resta la pratica: una volta importati, i commenti vivono qui. */
+async function importaCommenti(docId, lista) {
+  const pratica = await activePratica();
+  if (!pratica || !Array.isArray(lista) || !lista.length) return 0;
+  const doc = (pratica.documenti || []).find((d) => d.id === docId);
+  if (!doc) return 0;
+  doc.commenti = Array.isArray(doc.commenti) ? doc.commenti : [];
+  const noti = new Set(doc.commenti.map((c) => c.id));
+  let aggiunti = 0;
+  for (const cm of lista) {
+    if (!cm || !cm.id || !String(cm.testo || '').trim() || noti.has(cm.id)) continue;
+    doc.commenti.push({
+      id: String(cm.id).slice(0, 60),
+      autore: cm.autore === 'v6' ? 'v6' : 'controparte',
+      testo: String(cm.testo || '').slice(0, 1000),
+      richiesta: ['modifica', 'aggiunta', 'sistemazione', 'annotazione'].includes(cm.richiesta) ? cm.richiesta : 'annotazione',
+      email: cm.email || '',
+      pag: null,
+      x: null,
+      y: null,
+      versione: Number.isInteger(cm.versione) && cm.versione >= 1 ? cm.versione : (doc.versioni || []).length,
+      risolta: false,
+      risoltaIn: 0,
+      risposte: [],
+      createdAt: cm.at || new Date().toISOString()
+    });
+    noti.add(cm.id);
+    aggiunti++;
+  }
+  if (aggiunti) {
+    if (doc.stato === 'in_firma' && doc.negoziazione !== false) doc.stato = 'in_negoziazione';
+    await praPut(pratica);
+  }
+  return aggiunti;
+}
+
 /* Cambia stato a un documento della pratica attiva, validato sui soli stati
  * del ciclo di vita (il passaggio chiave e' approvato -> in_firma: e' la
  * decisione di V6 che chiude la negoziazione). */
@@ -280,4 +321,4 @@ async function documentiPratica() {
   return pratica && Array.isArray(pratica.documenti) ? pratica.documenti : [];
 }
 
-export { ACTIVE_KEY, STATI_DOC, activeId, activePratica, attachFilone, cambiaStatoDoc, commenta, createPratica, datasetOf, deletePratica, documentiPratica, listPratiche, nextPraticaCode, registraInvito, risolviCommento, rispondiCommento, refreshGuesses, setActive, setFiloneAttivo };
+export { ACTIVE_KEY, STATI_DOC, activeId, activePratica, attachFilone, cambiaStatoDoc, commenta, createPratica, datasetOf, deletePratica, documentiPratica, importaCommenti, listPratiche, nextPraticaCode, registraInvito, risolviCommento, rispondiCommento, refreshGuesses, setActive, setFiloneAttivo };

@@ -160,6 +160,36 @@ function fieldCheck(name, checked) {
 
 /* ---------- invio ---------- */
 
+/* Fase 3: lega la versione inviata alla pratica sul server V6, così la
+ * controparte (col token del suo invito) vede la pratica e scrive le
+ * richieste di modifica, e il certificato porta la riga pratica. Fail-open:
+ * il server è il ponte, la fonte di verità resta la pratica in locale. */
+async function bindPraticaServer(body, doc, email) {
+  const token = lucchettoToken();
+  const pratica = await activePratica();
+  if (!token || !pratica || !doc || !(doc.versioni || []).length) return;
+  const v = doc.versioni[doc.versioni.length - 1];
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    await fetch(apiBase() + '/app/pratica/bind', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({
+        pdfSha256: body.pdfSha256,
+        praticaId: pratica.id,
+        docId: doc.id,
+        versioneN: v.n,
+        nome: st.doc,
+        email
+      }),
+      signal: ctrl.signal
+    });
+  } catch (_) { /* il bind non deve mai bloccare l'invito */ } finally {
+    clearTimeout(t);
+  }
+}
+
 async function postInvite(token, body) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60000);
@@ -256,6 +286,7 @@ export async function sendInvito() {
         if (doc && doc.versioni) {
           const v = doc.versioni[doc.versioni.length - 1];
           praticaInfo = ' · 📁 ' + (state.praticaCode || 'pratica') + ' · versione ' + v.n + ' · ' + doc.stato.replace('_', ' ');
+          await bindPraticaServer(body, doc, email);
         }
       } catch (_) { /* la pratica non deve mai bloccare l'invito */ }
       $('inv-email').value = '';

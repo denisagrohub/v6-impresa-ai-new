@@ -369,7 +369,9 @@ const state = {
   qIndex: 0,
   answers: new Map(),  // fieldName -> value
   signatures: new Map(), // targetName -> png bytes
-  finalBytes: null
+  finalBytes: null,
+  pratica: null,       // pratica V6 legata a questa versione (dal server, fail-open)
+  mieRichieste: []     // richieste di modifica gia' inviate dal firmatario
 };
 
 function buildQuestions(allowed) {
@@ -508,6 +510,7 @@ async function boot() {
   $('inv-exp').textContent = fmtDate(new Date(state.info.exp).toISOString());
   $('inv-nfields').textContent = state.info.fields.length + (state.info.fields.length === 1 ? ' campo da completare' : ' campi da completare');
   show('view-open');
+  void caricaNegoziazione();
   if (offline || state._fromCache) {
     status('open-status', offline
       ? '↻ Server non raggiungibile: pratica ripresa dalla memoria del dispositivo (offline). Per l’invio finale servirà la rete.'
@@ -763,6 +766,91 @@ async function anchorOts(shaHex) {
   } catch (_) { return null; }
 }
 
+/* ---------- richiesta di modifica (contrattazione, minimal) ----------
+ * Il firmatario, col token del suo invito, chiede una modifica sulla versione
+ * che deve firmare: la richiesta finisce nella pratica V6 (server) e da lì
+ * nella schermata di negoziazione di V6 Impresa. Solo testo, senza pin: la
+ * posizione sul documento resta privilegio di V6. Fail-open: senza server la
+ * sezione non compare e si firma come sempre. */
+
+async function caricaNegoziazione() {
+  const box = $('neg-box');
+  if (!box || !state.info || !state.info.doc || !state.info.doc.sha256) return;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(apiBase() + '/app/pratica/comments?sha256=' + state.info.doc.sha256 + '&token=' + encodeURIComponent(state.token), { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) { box.classList.add('hidden'); return; }
+    const data = await res.json();
+    if (!data || !data.ok) { box.classList.add('hidden'); return; }
+    state.mieRichieste = (data.comments || []).filter((c) => c.autore === 'controparte');
+    box.classList.remove('hidden');
+    renderMieRichieste();
+  } catch (_) {
+    box.classList.add('hidden');
+  }
+}
+
+function renderMieRichieste() {
+  const wrap = $('neg-mie');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  for (const c of state.mieRichieste.slice(-5)) {
+    const div = document.createElement('div');
+    div.className = 'neg-mia';
+    const tipo = document.createElement('b');
+    tipo.textContent = (c.richiesta || 'annotazione') + ' · v' + (c.versione || 1) + ' · ';
+    div.appendChild(tipo);
+    div.appendChild(document.createTextNode(c.testo || ''));
+    wrap.appendChild(div);
+  }
+}
+
+async function inviaRichiestaModifica() {
+  const box = 'neg-status';
+  const testo = $('neg-testo').value.trim();
+  if (!testo) {
+    status(box, 'Scrivi la modifica che stai chiedendo.', 'err');
+    return;
+  }
+  const btn = $('btn-neg-send');
+  btn.disabled = true;
+  try {
+    let r = await post('/app/pratica/comment', { token: state.token, testo, richiesta: $('neg-tipo').value });
+    if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
+      const awake = await wakeServer();
+      if (awake) r = await post('/app/pratica/comment', { token: state.token, testo, richiesta: $('neg-tipo').value });
+    }
+    if (r.ok && r.data && r.data.comment) {
+      state.mieRichieste.push(r.data.comment);
+      $('neg-testo').value = '';
+      renderMieRichieste();
+      status(box, '✅ Richiesta inviata a V6 Impresa: riceverai il documento aggiornato o una risposta nella pratica.', 'ok');
+    } else {
+      status(box, 'Richiesta non inviata (' + (r.status || 'rete') + '): riprova tra poco o avvisa V6 Impresa.', 'err');
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* Pratica V6 legata alla versione firmata: entra nel certificato (sezione 1).
+ * Fail-open: senza binding la riga non compare. */
+async function fetchPratica(docSha) {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(apiBase() + '/app/pratica/resolve?sha256=' + docSha + '&token=' + encodeURIComponent(state.token), { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data && data.ok && data.pratica) ? data.pratica : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /* Evento di firma sul server V6: registra firmatario (email dall'invito),
  * IP reale (dalla connessione), metodo e data, raggruppati per documento.
  * La risposta porta la lista completa degli eventi del documento (tutti i
@@ -897,6 +985,9 @@ async function appendCertificatePdf(signedBytes) {
   section('1. DOCUMENTO');
   kv('Nome file', info.doc && info.doc.name ? info.doc.name : '-');
   kv('Codice documento', (info.doc && info.doc.code) || '-');
+  if (state.pratica) {
+    kv('Pratica V6', state.pratica.praticaId + ' \u00b7 documento ' + state.pratica.docId + ' \u00b7 versione ' + state.pratica.versioneN + (state.pratica.nome ? ' (' + state.pratica.nome + ')' : ''));
+  }
   kv('Pagine', String(pagesCount));
   kv('Hash del documento (SHA-256)', '');
   y += 5;
@@ -1166,6 +1257,11 @@ async function finish() {
     try {
       state.serverEvents = await reportSignatureEvent(await sha256Hex(state.finalBytes));
     } catch (_) { state.serverEvents = null; }
+    /* Pratica V6 per il certificato: la versione firmata e' quella registrata
+     * dal binding alla creazione dell'invito. Fail-open come gli altri. */
+    try {
+      state.pratica = await fetchPratica(await sha256Hex(state.finalBytes));
+    } catch (_) { state.pratica = null; }
     /* Certificato di firma: pagina finale allegata al firmato. Se qualcosa va
      * storto (es. loghi non raggiungibili) la firma parte comunque senza. */
     try {
@@ -1294,6 +1390,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 $('btn-identity-go').addEventListener('click', startIdentity);
 $('btn-next').addEventListener('click', advance);
 $('btn-start').addEventListener('click', startSigning);
+$('btn-neg-send').addEventListener('click', inviaRichiestaModifica);
 $('btn-download').addEventListener('click', downloadSigned);
 $('btn-install').addEventListener('click', async () => {
   if (!installEvt) return;
