@@ -1,0 +1,95 @@
+# V6 Chat
+
+Messaggistica interna V6 basata su Matrix: homeserver Synapse + **PWA custom** (`apps/v6chat`) + client Element Web di cortesia.
+
+## La PWA (apps/v6chat)
+
+La vera interfaccia di V6 Chat è la PWA nel workspace `apps/v6chat` (Next.js, nessuna dipendenza client oltre React/Next: client Matrix via REST):
+
+- Login con credenziali V6 verso l'homeserver (`NEXT_PUBLIC_V6CHAT_HOMESERVER`, default `https://v6chat-synapse.onrender.com`).
+- Vista **Tavoli**: gli spazi privati in cui l'utente è stato invitato; chi non è invitato non vede l'esistenza del tavolo.
+- Dentro un tavolo: chat di lavoro (room) con titolo-lavoro e creazione di nuove chat ("Nuova chat di lavoro").
+- Chat real-time via long-polling `/sync`, invio messaggi, raggruppamento, date in italiano.
+- PWA installabile (manifest, service worker, icone, standalone), mobile-first con sidebar drawer.
+- Le room cifrate vengono segnalate ma non decodificate: creare le chat da V6 Chat (non cifrate) o da Element disattivando la cifratura.
+
+Deploy: come gli altri frontend del monorepo (Vercel al push), env var `NEXT_PUBLIC_V6CHAT_HOMESERVER` = URL dell'homeserver Render.
+
+## Deploy homeserver su Render
+
+Il blueprint `render.yaml` nella root crea due servizi:
+
+1. **v6chat-synapse** (Web Service Docker, piano Starter): homeserver Matrix con disco persistente su `/data` (database, media, chiavi).
+2. **v6chat-web** (Web Service Docker, piano Starter): client Element Web con branding V6 Chat (client di cortesia per admin e supporto).
+
+### Passi
+
+1. Render Dashboard → New → Blueprint → seleziona il repo. Conferma i nomi dei due servizi (es. `v6chat-synapse`, `v6chat-web`): i domini temporanei sono `https://<nome>.onrender.com`.
+2. Alla prima creazione ti chiede gli env var `sync: false`:
+   - `v6chat-synapse` → `SYNAPSE_SERVER_NAME` = dominio temporaneo del servizio, es. `v6chat-synapse.onrender.com` (senza `https://`).
+   - `v6chat-web` → `V6CHAT_HOMESERVER_URL` = `https://v6chat-synapse.onrender.com`, `V6CHAT_SERVER_NAME` = `v6chat-synapse.onrender.com`.
+3. Deploy. La prima esecuzione di Synapse genera `homeserver.yaml` (registrazione chiusa) e le chiavi sul disco persistente.
+
+**Importante**: `SYNAPSE_SERVER_NAME` definisce gli ID utente (`@nome:server`) e non si può cambiare dopo: se in futuro passi a un dominio vero (es. `chat.tuodominio.it`), per cambiare server_name serve reiscrivere gli account. Per la prova coi domini temporanei va bene così.
+
+## Creare gli account
+
+La registrazione pubblica è chiusa: gli account si creano via shared secret. Recupera `registration_shared_secret` dal file `/data/homeserver.yaml` (Render Shell → `cat /data/homeserver.yaml`), poi da qualsiasi macchina:
+
+```bash
+v6chat/scripts/create_user.sh https://v6chat-synapse.onrender.com <shared_secret> tony <password> admin
+```
+
+L'ultimo argomento è `admin` o `notadmin`.
+
+## Invitare gli agenti ai tavoli
+
+Da Element Web (loggati come admin):
+
+1. Nuovo spazio (il "tavolo") → privacy **privato, solo su invito**.
+2. Dentro lo spazio crea le room di lavoro (es. "accessondata room").
+3. Impostazioni spazio → Persone → Invita → `@tony:v6chat-synapse.onrender.com`.
+
+Chi non è invitato non vede l'esistenza del tavolo.
+
+## App-first: uso da telefono
+
+I consulenti installano **Element X** (Android/iOS) e al login scelgono l'opzione "altro server" indicando `https://v6chat-synapse.onrender.com`. Le notifiche push passano dal gateway ospitato di Element e funzionano senza configurazioni extra: per il pilot è sufficiente. Quando il sistema diventa produzione, la via enterprise è un push gateway self-hosted (Sygnal) con credenziali Firebase/APNs proprie.
+
+## SSO (OIDC)
+
+Facoltativo. L'IdP previsto è il futuro **Login V6** (Odoo come provider OIDC): la specifica di riferimento è [docs/LOGIN-V6-IDP-OIDC-SPEC.md](../docs/LOGIN-V6-IDP-OIDC-SPEC.md). Per attivare il login SSO si aggiungono tre env var al servizio `v6chat-synapse` nella dashboard Render e si riavvia:
+
+- `V6CHAT_OIDC_ISSUER` — es. `https://<provider>/realms/v6`
+- `V6CHAT_OIDC_CLIENT_ID`
+- `V6CHAT_OIDC_CLIENT_SECRET`
+
+Con SSO attivo la schermata di login mostra il pulsante "V6 SSO" accanto a password; gli account vengono provisionati al primo login. Finché le var non sono impostate, resta solo l'accesso con password.
+
+## Retention messaggi
+
+Attiva di default: i messaggi più vecchi di **365 giorni** vengono eliminati con job di purge automatici. Si cambia con l'env var `V6CHAT_RETENTION_DAYS` sul servizio `v6chat-synapse` (minimo gestito dal server: 7 giorni, massimo 730). Le room possono avere retention proprie più strette, mai più larghe del massimo.
+
+## Notifiche push
+
+Le notifiche a PWA chiusa passano da tre pezzi che funzionano insieme:
+
+1. **PWA** (`apps/v6chat`): il bottone "Attiva le notifiche" nella sidebar chiede il permesso al browser, si iscrive al push con la chiave VAPID (`NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY`) e registra il pusher su Synapse verso il gateway (`NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY`).
+2. **Gateway** (`v6chat/push-gateway`, terzo servizio Render del blueprint): riceve le notifiche da Synapse sul protocollo push di Matrix e le inoltra via web-push al browser dell'agente. iOS richiede la PWA installata in home screen (iOS 16.4+).
+3. **Service worker**: mostra la notifica; il tap sulla notifica apre la PWA direttamente sulla chat del messaggio.
+
+**Catena di risveglio**: la PWA tiene sveglio il gateway finché c'è almeno un utente con l'app aperta (ping a `/health` all'apertura, al ritorno in primo piano, ogni 10 minuti e a ogni invio). Poiché per inviare un messaggio l'app è per forza aperta, il gateway è sempre sveglio nel momento in cui Synapse gli invia una notifica. Con entrambi i servizi su Starter la catena è superflua; diventa rilevante solo se si scende al piano free, dove il primo invio dopo una pausa lunga può comunque incontrare il cold start.
+
+Setup una tantum:
+
+- Genera le chiavi VAPID: `npx web-push generate-vapid-keys` (usarle una sola volta e custodirle: se cambiano, tutte le sottoscrizioni vanno rifatte).
+- Sul servizio Render `v6chat-push-gateway`: `V6CHAT_VAPID_PUBLIC_KEY`, `V6CHAT_VAPID_PRIVATE_KEY`, `V6CHAT_VAPID_SUBJECT` (formato `mailto:...`).
+- Sulla PWA (Vercel o ambiente di deploy): `NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY` (la pubblica) e `NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY` = URL del gateway Render (senza path finale).
+- Se le env var non sono impostate, la PWA nasconde il bottone e funziona senza notifiche.
+
+## Note operative
+
+- Piano Starter obbligatorio per Synapse: il piano free va in sleep e la chat risulterebbe lenta al risveglio.
+- Nessuna federazione: `trusted_key_servers: []`, il server è privato.
+- Le immagini Docker sono pinnate a versione (Synapse `v1.166.0`, Element Web `v1.12.36`): gli upgrade sono deliberati, non automatici.
+- Il cambio di dominio/domini custom si fa dopo, dal menu Settings → Custom Domains di Render, aggiornando `SYNAPSE_SERVER_NAME` solo se accetti di rigenerare gli account.

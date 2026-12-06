@@ -1,0 +1,13 @@
+{
+  "default_server_name": "__SERVER_NAME__",
+  "default_hs_url": "__HOMESERVER_URL__",
+  "brand": "V6 Chat",
+  "default_country_code": "IT",
+  "show_labs_settings": false,
+  "room_directory": {
+    "servers": ["__SERVER_NAME__"]
+  },
+  "setting_defaults": {
+    "url_previews_enabled": false
+  }
+}
