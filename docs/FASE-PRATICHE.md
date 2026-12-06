@@ -70,11 +70,17 @@ ciclo di contrattazione precede la firma.
   verifica `POST /api/vat/check`, ragione sociale, ecc.).
 - **Il filone attraversa gli invii**: il primo documento compilato con la
   pratica attiva apre il filone (nuovo numero `V6-<SERIE>-<ANNO>-<n>` dal
-  contatore di serie) e lo lega alla pratica; i documenti successivi della
-  STESSA pratica continuano lo stesso numero finale col prossimo suffisso
-  `/A` libero (calcolato dal registro), qualunque sia la serie: NDA, quadro
-  e schede condividono il filone. I documenti compilati senza pratica attiva
-  restano col comportamento attuale (numero nuovo per serie).
+  contatore di serie) e lo lega alla pratica. I documenti successivi della
+  STESSA pratica portano lo stesso numero finale, ciascuno con la propria
+  serie: la NDA prende `V6-NC-2026-390` e il quadro `V6-QC-2026-390` (390
+  pieno per entrambi). I suffissi `/A1, /A2, ...` spettano solo alle istanze
+  successive della STESSA serie (es. le schede: una per ogni contatto
+  introdotto). L'identita' del filone nel registro e' unica per tutte le
+  righe. Un secondo lavoro per lo stesso cliente = un filone nuovo (selezion
+  o "Nuovo filone" nella card Invito): prende il prossimo numero del
+  contatore di serie (400 dopo il 399) e resta nella stessa pratica. I
+  documenti compilati senza pratica attiva restano col comportamento attuale
+  (numero nuovo per serie).
 - **Snapshot all'invio**: quando un documento passa a `in_firma` si crea la
   `praticaVersione` corrente con `dati` congelati e `pdfSha256`. L'invito V6
   Sign viene emesso **su quella versione** (il token invito porta l'hash
