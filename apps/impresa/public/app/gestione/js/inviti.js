@@ -6,11 +6,11 @@
  * legato al token dell'invito — si può vedere e firmare solo dentro V6 Sign.
  * L'autorizzazione a coniare inviti è il token del lucchetto (accesso admin). */
 
-import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, loadPdfLib, sha256Hex, showLoader, hideLoader, status, wakeServer } from './core.js';
+import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, loadPdfLib, sha256Hex, showLoader, hideLoader, state, status, wakeServer } from './core.js';
 import { archiveAll, partAll, regAdd } from './db.js';
 import { lucchettoToken } from './lucchetto.js';
 import { renderRegistry } from './libreria.js';
-import { activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, setActive, setFiloneAttivo } from './pratiche.js';
+import { activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, registraInvito, setActive, setFiloneAttivo } from './pratiche.js';
 
 const COMPANY_DEFAULT = 'V6 Impresa';
 
@@ -223,7 +223,6 @@ export async function sendInvito() {
     }
     if (r.ok) {
       const exp = r.data && r.data.expiresAt ? new Date(r.data.expiresAt).toLocaleString('it-IT') : '';
-      say('✅ Invito inviato a ' + email + ' per “' + st.doc + '”' + (exp ? ' · scade il ' + exp : '') + '. Il firmatario aprirà il link e firmerà dentro V6 Sign.', 'ok');
       /* Traccia l'invito nel Registro documenti: se il firmatario segnala che il
        * documento non era più disponibile (riavvio server) o l'invito è scaduto,
        * qui si vede subito quale riga rigenerare. */
@@ -241,8 +240,28 @@ export async function sendInvito() {
         });
         renderRegistry();
       } catch (_) { /* il registro non deve mai bloccare l'invito */ }
+      /* Pratiche (fase 2): congela la versione del documento nella pratica
+       * attiva (hash del PDF + dati al momento dell'invio). Con la
+       * contrattazione attiva il documento va in in_negoziazione: le richieste
+       * della controparte partiranno da qui. Fail-open come il registro. */
+      let praticaInfo = '';
+      try {
+        const negBox = $('inv-negoziazione');
+        const doc = await registraInvito({
+          nome: st.doc,
+          sha256: body.pdfSha256,
+          negoziazione: !(negBox && !negBox.checked),
+          email
+        });
+        if (doc && doc.versioni) {
+          const v = doc.versioni[doc.versioni.length - 1];
+          praticaInfo = ' · 📁 ' + (state.praticaCode || 'pratica') + ' · versione ' + v.n + ' · ' + doc.stato.replace('_', ' ');
+        }
+      } catch (_) { /* la pratica non deve mai bloccare l'invito */ }
       $('inv-email').value = '';
       $('inv-note').value = '';
+      say('✅ Invito inviato a ' + email + ' per “' + st.doc + '”' + praticaInfo + (exp ? ' · scade il ' + exp : '') + '. Il firmatario aprirà il link e firmerà dentro V6 Sign.', 'ok');
+      void refreshPraticaHint();
       return;
     }
     if (r.status === 401) {
@@ -283,7 +302,11 @@ async function refreshPraticaHint() {
   const filone = act.filoneAttivo
     ? ' · 🔗 filone ' + act.filoneAttivo + ' (i prossimi documenti lo continuano)'
     : ' · 🔗 il prossimo documento aprià un filone nuovo';
-  hint.textContent = '📁 Pratica attiva: ' + (act.codice ? act.codice + ' · ' : '') + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + filone + '. I documenti compilati prenderanno questi dati da soli e finiranno nel registro con 📁 ' + (act.codice || 'pratica') + '.';
+  const docs = Array.isArray(act.documenti) ? act.documenti : [];
+  const docsInfo = docs.length
+    ? ' · 📄 ' + docs.map((dd) => dd.nome + ' (' + (dd.stato || 'bozza') + (dd.versioni && dd.versioni.length > 1 ? ' · v' + dd.versioni.length : '') + ')').join(', ')
+    : '';
+  hint.textContent = '📁 Pratica attiva: ' + (act.codice ? act.codice + ' · ' : '') + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + filone + docsInfo + '. I documenti compilati prenderanno questi dati da soli e finiranno nel registro con 📁 ' + (act.codice || 'pratica') + '.';
 }
 
 export async function renderPratiche() {

@@ -1,10 +1,14 @@
-/* PWA V6 — Pratiche: dossier documentale per cliente (fase 1: dataset + prefill)
- * Una pratica raggruppa i documenti di un progetto per una azienda specifica
- * (es. Formanext: NDA -> contratto quadro -> schede). Il dataset della pratica
- * unisce i dati V6 (Profilo) e quelli del cliente (Anagrafica): quando la
- * pratica e' attiva, il Compilatore precompila da solo ragione sociale, P.IVA
- * e sede del cliente nei nuovi documenti, senza ricompilarli a ogni invio.
- * Fonte di verita' resta IndexedDB; nessuna persistenza lato server in fase 1.
+/* PWA V6 — Pratiche: dossier documentale per cliente
+ * Fase 1 (dataset + prefill): una pratica raggruppa i documenti di un progetto
+ * per una azienda specifica (es. Formanext: NDA -> contratto quadro -> schede);
+ * il dataset unisce i dati V6 (Profilo) e quelli del cliente (Anagrafica) e il
+ * Compilatore precompila da solo ragione sociale, P.IVA e sede del cliente.
+ * Fase 2 (versioni + contrattazione): ogni invio registra nella pratica una
+ * versione immutabile del documento (hash SHA-256 del PDF, snapshot dei dati
+ * al momento dell'invio). Con la contrattazione attiva il documento va in
+ * in_negoziazione: le richieste della controparte (commenti) lo riportano in
+ * negoziazione a ogni nuovo giro, finche' V6 non lo approva per la firma.
+ * Fonte di verita' resta IndexedDB; nessuna persistenza lato server in fase 2.
  * Schema completo in docs/FASE-PRATICHE.md. */
 
 import { state } from './core.js';
@@ -146,4 +150,90 @@ async function setFiloneAttivo(code) {
   await refreshGuesses();
 }
 
-export { ACTIVE_KEY, activeId, activePratica, attachFilone, createPratica, datasetOf, deletePratica, listPratiche, nextPraticaCode, refreshGuesses, setActive, setFiloneAttivo };
+/* ---------- fase 2: versioni, stati, contrattazione ---------- */
+
+const STATI_DOC = ['bozza', 'in_negoziazione', 'approvato', 'in_firma', 'firmato'];
+
+/* Registra un invio nella pratica attiva: la prima volta crea il documento
+ * della pratica, poi aggiunge una versione immutabile (hash del PDF al momento
+ * dell'invio, email del firmatario, snapshot dei dati con cui e' stato
+ * compilato). Il dataset e' vivo finche' si compila: qui si congela.
+ * Con la contrattazione disattivata (flag a livello di documento) il documento
+ * salta la negoziazione e va dritto in_firma. */
+async function registraInvito({ nome, sha256, negoziazione, email, dati }) {
+  const pratica = await activePratica();
+  if (!pratica || !sha256) return null;
+  const documenti = Array.isArray(pratica.documenti) ? pratica.documenti : [];
+  let doc = documenti.find((d) => d.nome === nome);
+  if (!doc) {
+    doc = {
+      id: 'pd-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      nome,
+      negoziazione: negoziazione !== false,
+      stato: 'bozza',
+      versioni: [],
+      commenti: [],
+      createdAt: new Date().toISOString()
+    };
+    documenti.push(doc);
+  }
+  doc.versioni = Array.isArray(doc.versioni) ? doc.versioni : [];
+  doc.versioni.push({
+    n: doc.versioni.length + 1,
+    pdfSha256: sha256,
+    email: email || '',
+    dati: dati || null,
+    createdAt: new Date().toISOString(),
+    origine: doc.versioni.length ? 'modifica-v6' : 'creazione'
+  });
+  doc.stato = doc.negoziazione === false ? 'in_firma' : 'in_negoziazione';
+  pratica.documenti = documenti;
+  await praPut(pratica);
+  return doc;
+}
+
+/* Commento su un documento (V6 o controparte): una richiesta di modifica della
+ * controparte su un documento in firma riporta la pratica-negoziazione in moto
+ * (torna in_negoziazione), cosi' il ciclo versione -> richiesta -> nuova
+ * versione e' tracciato dentro la pratica. */
+async function commenta(docId, { autore, testo, richiesta }) {
+  const pratica = await activePratica();
+  if (!pratica) return null;
+  const doc = (pratica.documenti || []).find((d) => d.id === docId);
+  if (!doc) return null;
+  doc.commenti = Array.isArray(doc.commenti) ? doc.commenti : [];
+  doc.commenti.push({
+    autore: autore === 'controparte' ? 'controparte' : 'v6',
+    testo: testo || '',
+    richiesta: richiesta || 'annotazione',
+    versione: (doc.versioni || []).length,
+    createdAt: new Date().toISOString()
+  });
+  if (autore === 'controparte' && doc.stato === 'in_firma' && doc.negoziazione !== false) {
+    doc.stato = 'in_negoziazione';
+  }
+  await praPut(pratica);
+  return doc;
+}
+
+/* Cambia stato a un documento della pratica attiva, validato sui soli stati
+ * del ciclo di vita (il passaggio chiave e' approvato -> in_firma: e' la
+ * decisione di V6 che chiude la negoziazione). */
+async function cambiaStatoDoc(docId, stato) {
+  if (!STATI_DOC.includes(stato)) throw new Error('Stato non valido: ' + stato);
+  const pratica = await activePratica();
+  if (!pratica) return null;
+  const doc = (pratica.documenti || []).find((d) => d.id === docId);
+  if (!doc) return null;
+  doc.stato = stato;
+  await praPut(pratica);
+  return doc;
+}
+
+/* Documenti della pratica attiva (per la futura schermata di negoziazione). */
+async function documentiPratica() {
+  const pratica = await activePratica();
+  return pratica && Array.isArray(pratica.documenti) ? pratica.documenti : [];
+}
+
+export { ACTIVE_KEY, STATI_DOC, activeId, activePratica, attachFilone, cambiaStatoDoc, commenta, createPratica, datasetOf, deletePratica, documentiPratica, listPratiche, nextPraticaCode, registraInvito, refreshGuesses, setActive, setFiloneAttivo };
