@@ -45,7 +45,7 @@ I consulenti installano **Element X** (Android/iOS) e al login scelgono l'opzion
 
 ## SSO (OIDC)
 
-Facoltativo. Per attivare il login SSO si aggiungono tre env var al servizio `v6chat-synapse` nella dashboard Render e si riavvia:
+Facoltativo. L'IdP previsto è il futuro **Login V6** (Odoo come provider OIDC): la specifica di riferimento è [docs/LOGIN-V6-IDP-OIDC-SPEC.md](../docs/LOGIN-V6-IDP-OIDC-SPEC.md). Per attivare il login SSO si aggiungono tre env var al servizio `v6chat-synapse` nella dashboard Render e si riavvia:
 
 - `V6CHAT_OIDC_ISSUER` — es. `https://<provider>/realms/v6`
 - `V6CHAT_OIDC_CLIENT_ID`
