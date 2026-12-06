@@ -3,21 +3,21 @@
   "short_name": "V6 Chat",
   "description": "Messaggistica enterprise del gruppo V6: tavoli e chat di lavoro.",
   "lang": "it",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "/chat",
+  "scope": "/chat",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#131c33",
   "theme_color": "#1a2744",
   "icons": [
     {
-      "src": "/icons/icon.svg",
+      "src": "/chat/icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable.svg",
+      "src": "/chat/icons/icon-maskable.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"

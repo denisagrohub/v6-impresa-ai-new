@@ -13,9 +13,9 @@ import {
   type RoomInfo,
   type Session,
   type TimelineEvent,
-} from '@/lib/matrix';
+} from '@/lib/chat/matrix';
 import LoginScreen from './LoginScreen';
-import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/push';
+import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
 
 interface Props {
   initialSession: Session | null;
@@ -221,7 +221,7 @@ export default function ChatApp({ initialSession }: Props) {
 
   useEffect(() => {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      navigator.serviceWorker.register('/chat/sw.js').catch(() => undefined);
       if ('PushManager' in window && 'Notification' in window) {
         setPushState(Notification.permission === 'granted' ? 'on' : 'off');
       } else {
@@ -572,7 +572,7 @@ interface ChatViewProps {
   messages: ChatMessage[];
   loading: boolean;
   currentUserId: string;
-  bottomRef: React.RefObject<HTMLDivElement>;
+  bottomRef: React.RefObject<HTMLDivElement | null>;
   onOpenSidebar: () => void;
   onSend: (body: string) => Promise<void>;
 }

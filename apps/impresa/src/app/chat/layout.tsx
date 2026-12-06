@@ -1,18 +1,21 @@
 import type { Metadata, Viewport } from 'next';
-import './globals.css';
 
 export const metadata: Metadata = {
   title: 'V6 Chat',
   description: 'Messaggistica enterprise V6: tavoli e chat di lavoro per i team V6.',
-  manifest: '/manifest.webmanifest',
+  manifest: '/chat/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
     title: 'V6 Chat',
   },
   icons: {
-    icon: '/icons/icon.svg',
-    apple: '/icons/icon-192.png',
+    icon: '/chat/icons/icon.svg',
+    apple: '/chat/icons/icon.svg',
+  },
+  robots: {
+    index: false,
+    follow: false,
   },
 };
 
@@ -24,10 +27,6 @@ export const viewport: Viewport = {
   userScalable: false,
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="it">
-      <body className="antialiased bg-brand-sand text-brand-text font-sans">{children}</body>
-    </html>
-  );
+export default function ChatLayout({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
 }

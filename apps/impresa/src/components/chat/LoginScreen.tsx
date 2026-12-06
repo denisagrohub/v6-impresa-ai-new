@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { defaultHomeserver, login, saveSession, type Session } from '@/lib/matrix';
+import { defaultHomeserver, login, saveSession, type Session } from '@/lib/chat/matrix';
 
 interface Props {
   onLoggedIn: (session: Session) => void;

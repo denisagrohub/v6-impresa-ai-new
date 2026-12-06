@@ -181,6 +181,11 @@ const PUBLIC_PATHS = [
   // email (#invito=...), verificato dal server V6 (repo pwa-v6-document).
   // Il token stesso è il segreto, stesso principio di /report/[token] e /c/*.
   '/sign',
+  // V6 Chat (route Next.js /chat + assets PWA in public/chat/): messaggistica
+  // interna del gruppo. Autenticazione propria verso l'homeserver Matrix
+  // (credenziali chat, separate dalla sessione impresa), stessa logica di
+  // /sign e /app: l'app gestisce da sé i propri accessi.
+  '/chat',
   // 05/12/2026: ancoraggio temporale OpenTimestamps dentro V6 Sign, fuori da
   // Odoo. Chiamate dalla PWA di firma a fine pratica, same-origin, senza
   // sessione (l'invitato è anonimo con il token); non c'è stato da leggere:
