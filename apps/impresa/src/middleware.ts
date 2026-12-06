@@ -191,6 +191,12 @@ const PUBLIC_PATHS = [
   // Same-origin dalla PWA Gestione; template e dataset passano nel body,
   // nessun segreto e nessuna persistenza, payload limitato (100.000 caratteri).
   '/api/pratiche',
+  // 06/12/2026: verifica Partite IVA (fase gratuita) per l'anagrafica della
+  // PWA Gestione. Chiamata same-origin dal browser dell'admin (non c'e'
+  // segreto: l'endpoint e' un proxy pubblico verso VIES, API ufficiale
+  // gratuita della Commissione Europea); payload validato (max 20 caratteri,
+  // check digit italiano calcolato lato route) e nessuna persistenza.
+  '/api/vat',
 ];
 
 export async function middleware(request: NextRequest) {
