@@ -117,6 +117,18 @@ Prompt fase 2 (dopo la parte 1):
    già tutto; eventuali dati extra (ragione sociale del firmatario, note
    pratica) richiederebbero estensione payload — solo su richiesta.
 
+### 5d. Verifica Partite IVA gratuita (fase 1, fatto in PR separata)
+9. **Fatto**: `POST /api/vat/check` (proxy same-origin, nessuna chiave):
+   check digit italiano offline (algoritmo ufficiale) + esistenza/stato da
+   VIES (`POST rest-api/check-vat-number`, endpoint ufficiale gratuito della
+   Commissione Europea; il GET `/ms/...` NON esiste più). Fail-open: se VIES
+   non risponde il salvataggio in anagrafica NON è mai bloccato. Risposta con
+   `requestId` VIES quando fornito (evidenza della consultazione).
+10. **Fatto**: campo P.IVA nella PWA gestione (profilo) con verifica live
+    `vatParse`/`vatValidIT` allineate al server; cache SW bumpata.
+11. **Da fare (fase 2, su decisione)**: cache locale dei risultati VIES per
+    quota/ridondanza; eventuale verifica ragione sociale vs anagrafica.
+
 ## 6. File toccati (mappa rapida)
 
 - Monorepo: `apps/impresa/public/sign/js/app.js` (certificato, OTS, eventi,
@@ -127,4 +139,5 @@ Prompt fase 2 (dopo la parte 1):
 - Server: `server/app-invite.js`, `server/server.js`, `tests/run-tests.js`,
   `.env.example`, `docs/FASE2-IDENTITA.md`.
 - Smoke test (fuori repo): `/tmp/v6/smoke.js` (Node + pdf-lib + pypdfium2 per
-  il render PNG).
+  il render PNG); verifica P.IVA: `/tmp/v6piva/smoke.mjs` (estrae le funzioni
+  pure dal route reale e da profile.js e testa allineamento + esempi noti).

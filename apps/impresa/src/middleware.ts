@@ -187,6 +187,12 @@ const PUBLIC_PATHS = [
   // la route inoltra l'hash ai calendar OTS e restituisce la prova, senza
   // persistenza. Nessun segreto in gioco, payload validato (SHA-256 esadecimale).
   '/api/sign/ots',
+  // 06/12/2026: verifica Partite IVA (fase gratuita) per l'anagrafica della
+  // PWA Gestione. Chiamata same-origin dal browser dell'admin (non c'e'
+  // segreto: l'endpoint e' un proxy pubblico verso VIES, API ufficiale
+  // gratuita della Commissione Europea); payload validato (max 20 caratteri,
+  // check digit italiano calcolato lato route) e nessuna persistenza.
+  '/api/vat',
 ];
 
 export async function middleware(request: NextRequest) {
