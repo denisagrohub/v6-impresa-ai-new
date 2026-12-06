@@ -68,6 +68,13 @@ ciclo di contrattazione precede la firma.
 - Il **dataset di pratica è vivo**: finché la pratica non è in `in_firma`, i
   documenti si rigenerano con i valori correnti di anagrafica (P.IVA dalla
   verifica `POST /api/vat/check`, ragione sociale, ecc.).
+- **Il filone attraversa gli invii**: il primo documento compilato con la
+  pratica attiva apre il filone (nuovo numero `V6-<SERIE>-<ANNO>-<n>` dal
+  contatore di serie) e lo lega alla pratica; i documenti successivi della
+  STESSA pratica continuano lo stesso numero finale col prossimo suffisso
+  `/A` libero (calcolato dal registro), qualunque sia la serie: NDA, quadro
+  e schede condividono il filone. I documenti compilati senza pratica attiva
+  restano col comportamento attuale (numero nuovo per serie).
 - **Snapshot all'invio**: quando un documento passa a `in_firma` si crea la
   `praticaVersione` corrente con `dati` congelati e `pdfSha256`. L'invito V6
   Sign viene emesso **su quella versione** (il token invito porta l'hash
