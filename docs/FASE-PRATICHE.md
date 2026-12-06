@@ -148,8 +148,18 @@ l'invito parte direttamente sulla versione corrente (snapshot alla scelta
    compilazione: i documenti dello stesso invio condividono il numero finale,
    i moduli aggiuntivi hanno i suffissi /A) e `collegato` con il codice
    pratica — visibili nel registro e nell'export CSV.
-2. **Fase 2 — versioni e negoziazione**: cronologia versioni immutabili con
-   hash, commenti, stati documento, snapshot all'invio.
+2. **Fase 2 — versioni e negoziazione** (motore in consegna): ogni invio
+   dalla card Invito registra nella pratica attiva una versione immutabile
+   (hash SHA-256 del PDF, email del firmatario, origine
+   creazione/modifica-v6) congelando il dataset al momento dell'invio; flag
+   "Contrattazione prima della firma" per invito (attivo di default): con la
+   contrattazione il documento va in `in_negoziazione`, senza va dritto in
+   `in_firma`; motore in `js/pratiche.js` — `STATI_DOC`, `registraInvito`,
+   `commenta` (le richieste della controparte su un documento in firma lo
+   riportano in negoziazione, tracciate con la versione di riferimento),
+   `cambiaStatoDoc`, `documentiPratica`. Fail-open: né il registro né la
+   pratica bloccano un invito. La schermata di negoziazione (viewer + thread)
+   si progetta dopo il motore.
 3. **Fase 3 — binding server + certificato**: `app-pratiche.js` sul server
    Render, riga di negoziazione nel certificato v2 (sezione 3, accanto a
    OTS/identità).
