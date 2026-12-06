@@ -30,6 +30,49 @@ body {
   }
 }
 
+.v6-letter {
+  opacity: 0;
+  animation: v6-letter-in 2.4s ease forwards infinite;
+}
+
+@keyframes v6-letter-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  25%,
+  85% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0.2;
+    transform: translateY(0);
+  }
+}
+
+.v6-bar {
+  width: 0;
+  animation: v6-bar 2.4s ease-in-out infinite;
+}
+
+@keyframes v6-bar {
+  0% {
+    width: 0;
+  }
+  60% {
+    width: 100%;
+  }
+  90% {
+    width: 100%;
+    opacity: 1;
+  }
+  100% {
+    width: 100%;
+    opacity: 0;
+  }
+}
+
 @layer utilities {
   .scrollbar-thin {
     scrollbar-width: thin;

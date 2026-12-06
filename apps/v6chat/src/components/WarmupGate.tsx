@@ -44,19 +44,29 @@ export default function WarmupGate({ homeserver, children }: Props) {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-brand-navy via-brand-navyDeep to-[#0d1526] px-4">
-      <div className="card-surface flex flex-col items-center gap-5 px-10 py-9">
-        <svg className="h-10 w-10 animate-spin text-brand-orange" viewBox="0 0 24 24" fill="none">
-          <circle className="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
-          <path className="opacity-90" d="M12 2a10 10 0 019.54 7" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-        </svg>
-        <div className="text-center">
-          <div className="text-base font-semibold text-brand-navy">V6 Chat si sta svegliando</div>
-          <p className="mt-1 text-sm text-brand-muted">
-            {slow
-              ? 'Un attimo ancora: ci sta mettendo più del solito, il server si sta riprendendo.'
-              : 'Il server si sta avviando: appena è pronto puoi scrivere subito.'}
-          </p>
+      <div className="flex flex-col items-center gap-7">
+        <div className="flex items-baseline select-none" aria-label="V6 Chat">
+          <span className="v6-letter text-6xl font-black tracking-tight text-white">V</span>
+          <span className="v6-letter text-6xl font-black tracking-tight text-white" style={{ animationDelay: '0.3s' }}>
+            6
+          </span>
+          <span
+            className="v6-letter ml-3 text-4xl font-bold tracking-tight text-brand-orange"
+            style={{ animationDelay: '0.6s' }}
+          >
+            Chat
+          </span>
         </div>
+
+        <div className="h-1 w-44 overflow-hidden rounded-full bg-white/10">
+          <div className="v6-bar h-full rounded-full bg-brand-orange" />
+        </div>
+
+        <p className="max-w-xs text-center text-sm text-white/50">
+          {slow
+            ? 'Un attimo ancora: ci sta mettendo più del solito, il server si sta riprendendo.'
+            : 'Il server si sta avviando: appena è pronto puoi scrivere subito.'}
+        </p>
       </div>
     </div>
   );
