@@ -37,6 +37,7 @@ ciclo di contrattazione precede la firma.
 | `tipo` | enum | `nda` / `contratto-quadro` / `scheda` / `custom` |
 | `template` | string | id del template con placeholder `{{...}}` |
 | `progressivo` | number | ordine nella pratica; codice esterno `PRAT-<anno>-<nPratica>/doc-<n>` |
+| `negoziazione` | boolean | flag per documento, a decisione di V6 (default `true`): abilita il ciclo di contrattazione prima della firma (v. §3) |
 | `versioni` | `praticaVersione[]` | cronologia immutabile |
 | `stato` | enum | `bozza` / `in_negoziazione` / `approvato` / `in_firma` / `firmato` |
 
@@ -78,12 +79,22 @@ ciclo di contrattazione precede la firma.
 
 Pratica: `bozza → attiva → (tutti i doc firmati) → completata → archiviata`.
 
-Documento: `bozza → in_negoziazione ⇄ (nuove versioni) → approvato →
-in_firma → firmato`. La transizione `approvato → in_firma` è l'unico punto in
-cui si fa lo snapshot e si genera l'invito.
+Documento con `negoziazione: true` (default):
+`bozza → in_negoziazione ⇄ (nuove versioni) → approvato → in_firma → firmato`.
+La transizione `approvato → in_firma` è l'unico punto in cui si fa lo
+snapshot e si genera l'invito.
+
+Documento con `negoziazione: false` (deciso da V6 per quel documento):
+`bozza → in_firma → firmato`, nessuna riga di negoziazione nel certificato —
+l'invito parte direttamente sulla versione corrente (snapshot alla scelta
+`in_firma`, identico agli altri).
 
 ## 4. Contrattazione (requisito nativo V6 Sign)
 
+- Il flag `negoziazione` è per SINGOLO documento, scelto da V6 al momento
+  dell'aggiunta (modificabile finché il documento è in `bozza`): la NDA può
+  girare in contrattazione e il contratto quadro partire dritto in firma, o
+  viceversa.
 - In `in_negoziazione` la controparte NON firma: può commentare (punto su
   punto) e richiedere modifiche.
 - V6 carica la nuova versione (o accetta/rifiuta una proposta controparte);
