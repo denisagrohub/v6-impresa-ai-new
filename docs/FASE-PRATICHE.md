@@ -76,8 +76,8 @@ ciclo di contrattazione precede la firma.
   pieno per entrambi). I suffissi `/A1, /A2, ...` spettano solo alle istanze
   successive della STESSA serie (es. le schede: una per ogni contatto
   introdotto). L'identita' del filone nel registro e' unica per tutte le
-  righe. Un secondo lavoro per lo stesso cliente = un filone nuovo (selezion
-  o "Nuovo filone" nella card Invito): prende il prossimo numero del
+  righe. Un secondo lavoro per lo stesso cliente = un filone nuovo (con
+  "Nuovo filone" nella card Invito): prende il prossimo numero del
   contatore di serie (400 dopo il 399) e resta nella stessa pratica. I
   documenti compilati senza pratica attiva restano col comportamento attuale
   (numero nuovo per serie).
