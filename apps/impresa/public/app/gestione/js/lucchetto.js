@@ -13,8 +13,17 @@ import { $, apiBase } from './core.js';
 
 const LOCK_KEY = 'v6-lucchetto';
 const TOKEN_KEY = 'v6-lucchetto-token';
+const METHOD_KEY = 'v6-lucchetto-metodo';
 const REMEMBER_DAYS = 30;
 const LOGIN_TIMEOUT_MS = 8000;
+
+/* Metodi di accesso (fase 4): 'code' e' il codice statico storico (con
+ * fallback locale), 'totp' e' l'app authenticator, 'email' il codice
+ * monouso inviato all'indirizzo di amministrazione. I due nuovi metodi
+ * esistono SOLO se il server li espone (GET /api/health: flags totp /
+ * emaillogin): senza server non hanno fallback, quindi il codice resta
+ * sempre disponibile come rete di sicurezza. */
+const METODI = ['code', 'totp', 'email'];
 
 /* SHA-256 del codice d'accesso corrente, normalizzato in maiuscolo.
  * Usato SOLO come fallback quando il server non e' raggiungibile/configurato:
@@ -70,14 +79,14 @@ export function lucchettoToken() {
 /* Login server-side. Ritorna:
  *  - { ok, mode }  esito definitivo (200 ok, 401 codice errato, 429 rate limit)
  *  - null          server non configurato (503) o irraggiungibile -> fallback */
-async function serverLogin(normalized) {
+async function serverLogin(body) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), LOGIN_TIMEOUT_MS);
   try {
     const res = await fetch(appApiUrl('/app/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: normalized }),
+      body: JSON.stringify(body),
       signal: ctrl.signal
     });
     if (res.status === 200) {
@@ -88,11 +97,32 @@ async function serverLogin(normalized) {
       }
       return { ok: false, mode: 'server' };
     }
-    if (res.status === 503) return null;              // auth non configurata su Render
+    if (res.status === 503) return null;              // metodo non configurato su Render
     if (res.status === 429) return { ok: false, mode: 'rate' };
     return { ok: false, mode: 'server' };             // 401: il server fa da autorita'
   } catch (_) {
     return null;                                       // offline / timeout / cold start
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* Richiesta del codice di accesso via email (POST /api/app/login/email):
+ * il codice NON torna nella risposta, parte via SMTP all'indirizzo admin.
+ * Ritorna { status, data } oppure null se il server e' irraggiungibile. */
+export async function requestEmailCode(email) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), LOGIN_TIMEOUT_MS);
+  try {
+    const res = await fetch(appApiUrl('/app/login/email'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: String(email || '').trim() }),
+      signal: ctrl.signal
+    });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  } catch (_) {
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -106,10 +136,35 @@ async function serverLogin(normalized) {
 export async function verifyCode(code) {
   const normalized = String(code || '').trim().toUpperCase();
   if (!normalized) return { ok: false, mode: 'vuoto' };
-  const server = await serverLogin(normalized);
+  const server = await serverLogin({ code: normalized, method: 'code' });
   if (server) return server;
   const local = await sha256Hex(normalized);
   return { ok: CODE_HASHES.includes(local), mode: 'locale' };
+}
+
+/* Verifica con uno dei metodi alternativi (totp/email): qui NON c'e'
+ * fallback locale (il segreto vive sul server), quindi se il server non
+ * risponde si segnala esplicitamente di usare il codice d'accesso. */
+export async function verifyMethod(method, code) {
+  const value = String(code || '').trim();
+  if (!value) return { ok: false, mode: 'vuoto' };
+  const server = await serverLogin({ code: value, method });
+  if (server) return server;
+  return { ok: false, mode: 'servergiu' };
+}
+
+/* Ultimo metodo usato (solo la SCELTA, mai credenziali): resta selezionato
+ * alla prossima apertura se il server lo espone ancora. */
+export function ultimoMetodo() {
+  try {
+    const m = localStorage.getItem(METHOD_KEY);
+    return METODI.includes(m) ? m : 'code';
+  } catch (_) { return 'code'; }
+}
+
+export function setUltimoMetodo(m) {
+  if (!METODI.includes(m)) return;
+  try { localStorage.setItem(METHOD_KEY, m); } catch (_) {}
 }
 
 export function unlockRemember() {
@@ -150,20 +205,99 @@ export async function initLucchetto() {
   const msg = $('lucchetto-msg');
   const chk = $('lucchetto-remember');
   const btn = form ? form.querySelector('button[type="submit"]') : null;
+
+  /* Scelta del metodo: tab visibili solo se il server espone il flag
+   * corrispondente (health in background, fail-open: se non risponde
+   * restano tutti i tab, il server dira' 503 e l'utente usa il codice). */
+  const tabs = Array.from(document.querySelectorAll('.luc-tab'));
+  const emailRow = $('lucchetto-email-row');
+  const emailInput = $('lucchetto-email');
+  const btnEmail = $('btn-lucchetto-email');
+  const PLACEHOLDER = { code: "Codice d'accesso", totp: 'Codice a 6 cifre dell\'app', email: 'Codice ricevuto via email' };
+  let metodo = 'code';
+
+  function mostraMetodo(m) {
+    metodo = m;
+    setUltimoMetodo(m);
+    for (const tb of tabs) tb.classList.toggle('attiva', tb.dataset.metodo === m);
+    if (emailRow) emailRow.classList.toggle('hidden', m !== 'email');
+    input.placeholder = PLACEHOLDER[m] || PLACEHOLDER.code;
+    msg.classList.add('hidden');
+  }
+  for (const tb of tabs) {
+    tb.addEventListener('click', () => mostraMetodo(tb.dataset.metodo));
+  }
+
+  /* Health in background: non blocca il lucchetto (il cold start di Render
+   * puo' durare ~90s), aggiusta solo i tab quando arriva. */
+  fetch(appApiUrl('/health'), { signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((h) => {
+      if (!h) return;
+      for (const tb of tabs) {
+        if (tb.dataset.metodo === 'totp' && h.totp === false) tb.hidden = true;
+        if (tb.dataset.metodo === 'email' && h.emaillogin === false) tb.hidden = true;
+      }
+      if ((metodo === 'totp' && !h.totp) || (metodo === 'email' && !h.emaillogin)) mostraMetodo('code');
+    })
+    .catch(() => { /* server giu': tab visibili, il submit gestira' il 503 */ });
+
+  /* Riprende l'ultimo metodo usato, se il suo tab e' visibile. */
+  const ultimo = ultimoMetodo();
+  const tabUltimo = tabs.find((tb) => tb.dataset.metodo === ultimo && !tb.hidden);
+  mostraMetodo(tabUltimo ? ultimo : 'code');
+
+  if (btnEmail && emailInput) {
+    btnEmail.addEventListener('click', async () => {
+      const email = emailInput.value;
+      msg.classList.add('hidden');
+      if (!email.trim()) {
+        msg.textContent = '\u2709️ Inserisci prima la tua email.';
+        msg.classList.remove('hidden');
+        emailInput.focus();
+        return;
+      }
+      btnEmail.disabled = true;
+      btnEmail.textContent = 'Invio\u2026';
+      const esito = await requestEmailCode(email);
+      btnEmail.disabled = false;
+      btnEmail.textContent = '\u2709️ Ricevi il codice';
+      if (!esito) {
+        msg.textContent = '\u26a0\ufe0f Server non raggiungibile: riprova o usa il codice d\'accesso.';
+      } else if (esito.status === 200) {
+        msg.textContent = '\u2705 Codice inviato: controlla la posta' +
+          (esito.data && esito.data.expiresInMinutes ? ' (vale ' + esito.data.expiresInMinutes + ' minuti)' : '') + '.';
+        input.value = '';
+        input.focus();
+      } else if (esito.status === 403) {
+        msg.textContent = '\u274c Email non autorizzata.';
+      } else if (esito.status === 429) {
+        msg.textContent = '\u23f3 Troppe richieste: riprova piu\u2019 tardi.';
+      } else if (esito.status === 503) {
+        msg.textContent = '\u26a0\ufe0f Metodo email non attivo sul server.';
+      } else {
+        msg.textContent = '\u26a0\ufe0f Invio non riuscito: riprova.';
+      }
+      msg.classList.remove('hidden');
+    });
+  }
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     msg.classList.add('hidden');
     if (btn) { btn.disabled = true; btn.textContent = 'Verifica\u2026'; }
     let esito;
     try {
-      esito = await verifyCode(input.value);
+      esito = metodo === 'code' ? await verifyCode(input.value) : await verifyMethod(metodo, input.value);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = 'Sblocca'; }
     }
     if (!esito || !esito.ok) {
       msg.textContent = esito && esito.mode === 'rate'
         ? '\u23f3 Troppi tentativi falliti. Riprova tra qualche minuto.'
-        : '\u274c Codice non valido.';
+        : esito && esito.mode === 'servergiu'
+          ? '\u26a0\ufe0f Server non raggiungibile: i metodi Authenticator ed Email richiedono il server. Usa il codice d\'accesso.'
+          : '\u274c Codice non valido.';
       msg.classList.remove('hidden');
       input.value = '';
       input.focus();
