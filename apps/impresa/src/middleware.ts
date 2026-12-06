@@ -187,6 +187,10 @@ const PUBLIC_PATHS = [
   // la route inoltra l'hash ai calendar OTS e restituisce la prova, senza
   // persistenza. Nessun segreto in gioco, payload validato (SHA-256 esadecimale).
   '/api/sign/ots',
+  // 06/12/2026: risolutore puro di placeholder per le pratiche (fase 1).
+  // Same-origin dalla PWA Gestione; template e dataset passano nel body,
+  // nessun segreto e nessuna persistenza, payload limitato (100.000 caratteri).
+  '/api/pratiche',
 ];
 
 export async function middleware(request: NextRequest) {

@@ -56,6 +56,7 @@ const state = {
   signQueueIndex: 0,
   signResults: {},
   signatureDone: false,
+  praticaGuesses: [],   // [{ key, value }] dalla pratica attiva (js/pratiche.js)
   analisi: null,
   bp: null,
   contab: null,
@@ -119,6 +120,17 @@ function profileGuess(label) {
   for (const p of PROFILE_KEYS) {
     const v = state.settings.profile[p.key];
     if (v && norm.includes(p.key)) return v;
+  }
+  return '';
+}
+
+/* Pratica attiva (js/pratiche.js): dati del cliente del dossier corrente come
+ * seconda scelta dopo i dati V6, cosi' i documenti della pratica si compilano
+ * da soli. refreshGuesses() tiene aggiornato state.praticaGuesses. */
+function praticaGuess(label) {
+  const norm = label.toLowerCase().replace(/[^a-z]/g, '');
+  for (const g of state.praticaGuesses) {
+    if (g.value && norm.includes(g.key)) return g.value;
   }
   return '';
 }
@@ -287,7 +299,7 @@ async function extractQuestions(bytes) {
     if (!info) continue;
     const label = prettify(info.name);
     if (info.kind === 'text' && !info.value.trim()) {
-      out.push({ field: info, label, type: 'text', prefill: profileGuess(label) });
+      out.push({ field: info, label, type: 'text', prefill: profileGuess(label) || praticaGuess(label) });
     } else if (info.kind === 'checkbox' && !info.value) {
       out.push({ field: info, label, type: 'yesno', prefill: '' });
     } else if (info.kind === 'choice' && (!info.value || !info.options.includes(info.value))) {

@@ -8,9 +8,10 @@ import { addContabEvent, contabRegisterImportRows, downloadContabIcs, downloadEx
 import { addContabMovement, contabDownloadSeries, contabRequestForecast, contabSaveSettings, contabSeries, contabSettings, downloadContabReport, fillContabCats, handleContabFile, handleContabPhoto, renderContabForecast, sendContab } from './contab.js';
 import { addMagDdtRow, addMagItem, addMagMovement, addMagReservation, addMagWarehouse, applyMagScan, createDdt, downloadDdt, downloadMagForecast, downloadMargins, generateLabelsPdf, handleMagAttach, handleMagInvoiceImport, magSaveSettings, registerInvoiceLines, renderMagForecast, renderMagMovType, renderMagazzino, sendDdt, sendMargins, setMagWarehouse, startMagScan, stopMagScan } from './magazzino.js';
 import { applyLogo, applyTheme, applyThemeFromInputs, loadSettings, normalizeLogo, show, status, updatePwaManifest } from './core.js';
+import { refreshGuesses } from './pratiche.js';
 import { dbDelete, dbPut } from './db.js';
 import { assignLibCode, exportRegistryCsv } from './libreria.js';
-import { onInvitoDocChange, sendInvito } from './inviti.js';
+import { onInvitoDocChange, onPraticaChange, onPraticaDelete, onPraticaNew, sendInvito } from './inviti.js';
 import { addPdfFiles, applySettingsFromForm, renderHome, renderServices, renderSettings, testApi } from './services.js';
 import { addParty, profileSave } from './profile.js';
 import { initLucchetto } from './lucchetto.js';
@@ -129,6 +130,9 @@ function bind() {
   $('btn-lib-csv').addEventListener('click', exportRegistryCsv);
   $('btn-invito-send').addEventListener('click', sendInvito);
   $('inv-doc').addEventListener('change', onInvitoDocChange);
+  $('inv-pratica').addEventListener('change', onPraticaChange);
+  $('btn-pratica-new').addEventListener('click', onPraticaNew);
+  $('btn-pratica-del').addEventListener('click', onPraticaDelete);
   $('btn-prof-save').addEventListener('click', profileSave);
   $('btn-prof-party-add').addEventListener('click', addParty);
   $('btn-backup-export').addEventListener('click', exportBackup);
@@ -195,6 +199,7 @@ if ('serviceWorker' in navigator) {
 }
 
 loadSettings();
+refreshGuesses();
 applyTheme();
 bind();
 applyLogo();

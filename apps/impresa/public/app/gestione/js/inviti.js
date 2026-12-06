@@ -10,6 +10,7 @@ import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, load
 import { archiveAll, partAll, regAdd } from './db.js';
 import { lucchettoToken } from './lucchetto.js';
 import { renderRegistry } from './libreria.js';
+import { activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, setActive } from './pratiche.js';
 
 const COMPANY_DEFAULT = 'V6 Impresa';
 
@@ -50,6 +51,7 @@ export async function renderInvito() {
   const sel = $('inv-doc');
   if (!sel) return;
   void refreshIdentityCheckbox();
+  void renderPratiche();
   /* Anagrafica nel campo email: si sceglie il cliente (con email salvata in
    * Profilo Azienda) invece di riscriverla a ogni invito. */
   const dl = $('dl-inv-emails');
@@ -260,3 +262,75 @@ export async function sendInvito() {
 function say(text, kind) { status($('inv-status'), text, kind); }
 
 function hideStatus() { const el = $('inv-status'); if (el) el.className = 'status hidden'; }
+
+/* ---------- pratiche (fase 1: dataset + prefill) ---------- */
+
+/* Selettore della pratica attiva nella card Invito: attivandola, il Compilatore
+ * precompila da solo i dati del cliente nei nuovi documenti. La creazione parte
+ * dal cliente scelto per l'invito (email in anagrafica) o dal cliente corrente
+ * del Profilo. */
+
+async function refreshPraticaHint() {
+  const hint = $('inv-pratica-hint');
+  if (!hint) return;
+  const act = await activePratica();
+  if (!act) {
+    hint.textContent = 'Senza pratica il precompilato usa solo i tuoi dati. Attivane una per portare nei documenti anche i dati del cliente (ragione sociale, P.IVA, sede).';
+    return;
+  }
+  const d = await datasetOf(act);
+  const parts = [d.azienda.ragioneSociale, d.azienda.piva ? 'P.IVA ' + d.azienda.piva : '', d.azienda.sede].filter(Boolean);
+  hint.textContent = '📁 Pratica attiva: ' + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + '. I nuovi documenti compilati prenderanno questi dati da soli.';
+}
+
+export async function renderPratiche() {
+  const sel = $('inv-pratica');
+  if (!sel) return;
+  const [rows, act] = await Promise.all([listPratiche(), activeId()]);
+  sel.innerHTML = '';
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = '— nessuna pratica attiva —';
+  sel.appendChild(none);
+  for (const p of rows) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = p.titolo;
+    sel.appendChild(o);
+  }
+  sel.value = act || '';
+  await refreshPraticaHint();
+}
+
+export async function onPraticaChange() {
+  await setActive($('inv-pratica').value || '');
+  await refreshPraticaHint();
+}
+
+export async function onPraticaNew() {
+  const email = $('inv-email').value.trim().toLowerCase();
+  const parties = await partAll();
+  let party = email ? parties.find((p) => (p.email || '').toLowerCase() === email) : null;
+  if (!party) {
+    party = parties.find((p) => p.kind === 'cliente');
+  }
+  if (!party) {
+    say('Per aprire una pratica serve un cliente in anagrafica (Profilo → clienti).', 'err');
+    return;
+  }
+  const rec = await createPratica(party);
+  await setActive(rec.id);
+  await renderPratiche();
+  say('📁 Pratica aperta per ' + party.name + ': ora è attiva, i documenti compilati prenderanno i suoi dati da soli.', 'ok');
+}
+
+export async function onPraticaDelete() {
+  const id = $('inv-pratica').value;
+  if (!id) {
+    say('Nessuna pratica selezionata.', 'err');
+    return;
+  }
+  await deletePratica(id);
+  await renderPratiche();
+  say('Pratica eliminata.', 'ok');
+}

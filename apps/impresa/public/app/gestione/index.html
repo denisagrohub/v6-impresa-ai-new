@@ -860,6 +860,18 @@
             <input id="inv-email" type="email" list="dl-inv-emails" placeholder="firmatario@azienda.it">
           </label>
         </div>
+        <div class="row">
+          <label>Pratica attiva (dossier per cliente)
+            <select id="inv-pratica"><option value="">— nessuna pratica attiva —</option></select>
+          </label>
+          <label>&nbsp;
+            <div class="row">
+              <button id="btn-pratica-new" class="btn">➕ Nuova dal cliente</button>
+              <button id="btn-pratica-del" class="btn">🗑️ Elimina</button>
+            </div>
+          </label>
+        </div>
+        <p class="hint" id="inv-pratica-hint"></p>
         <div id="inv-fields" class="inv-fields hidden"></div>
         <div class="row">
           <label>Validità
