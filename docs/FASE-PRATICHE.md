@@ -23,6 +23,7 @@ ciclo di contrattazione precede la firma.
 | Campo | Tipo | Note |
 |---|---|---|
 | `id` | string | `pratica` +ULID, generato client |
+| `codice` | string | `PRAT-<anno>-<n>` progressivo (contatore dedicato `pratica-codice`), assegnato alla creazione e immutabile |
 | `azienda` | object | ragione sociale, P.IVA (da anagrafica PWA gestione), sede, legale rapppresentante |
 | `v6` | object | consulente, divisione, riferimenti V6 |
 | `titolo` | string | es. "Onboarding Formanext 2026" |
@@ -127,9 +128,13 @@ l'invito parte direttamente sulla versione corrente (snapshot alla scelta
 
 ## 6. Fasi di consegna
 
-1. **Fase 1 — dataset + prefill**: `pratica`/`dataset` client (IndexedDB),
-   `POST /api/pratiche/resolve`, prefill NDA/quadro/schede dall'anagrafica
-   PWA gestione.
+1. **Fase 1 — dataset + prefill** (in consegna): `pratica`/`dataset` client
+   (IndexedDB), `POST /api/pratiche/resolve`, prefill NDA/quadro/schede
+   dall'anagrafica PWA gestione; codice pratica `PRAT-<anno>-<n>`; nel
+   registro documenti ogni riga porta `filone` (codice base della run di
+   compilazione: i documenti dello stesso invio condividono il numero finale,
+   i moduli aggiuntivi hanno i suffissi /A) e `collegato` con il codice
+   pratica — visibili nel registro e nell'export CSV.
 2. **Fase 2 — versioni e negoziazione**: cronologia versioni immutabili con
    hash, commenti, stati documento, snapshot all'invio.
 3. **Fase 3 — binding server + certificato**: `app-pratiche.js` sul server
