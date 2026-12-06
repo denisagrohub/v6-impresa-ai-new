@@ -4,7 +4,8 @@
  * documenti gestito dall'app, allineato al Registro_Documenti_V6_interno.xlsx.
  */
 
-import { status } from './core.js';
+import { state, status } from './core.js';
+import { attachFilone } from './pratiche.js';
 import { ctrGet, ctrPut, regAdd, regAll, regDelete } from './db.js';
 
 /* ---------- catalogo moduli (fonte: cartella Drive, dicembre 2026) ---------- */
@@ -89,19 +90,54 @@ export async function ensureSerieCounters() {
 
 export function makeCodeAssigner() {
   let base = null;
-  let suffix = 0;
+  let suffix = 0;        // ultimo suffisso /A usato nel filone corrente
+  let plainUsed = false; // il codice base nudo e' gia' stato assegnato
+  let filoneId = '';     // identita' del filone: uguale per tutte le righe
   return async function assign(docName, note) {
     if (base === null) {
-      const serie = serieForDoc(docName);
-      const ctr = await serieCounter(serie);
-      const n = nextPratica(ctr);
-      base = buildCode(ctr, serie, n);
-      await ctrPut({ ...ctr, last: n });
-      suffix = 0;
+      const filone = state.praticaFilone || '';
+      filoneId = filone;
+      if (filone) {
+        /* Filone in corso (pratica attiva): il documento porta il numero
+         * finale del filone con la PROPRIA serie (NDA e quadro hanno quindi
+         * lo stesso 390 ma codici diversi V6-NC-... e V6-QC-...). Se quel
+         * codice esiste gia' nel filone (es. le schede: una per ogni contatto
+         * introdotto), prende il prossimo suffisso /A libero: /A1, /A2, ... */
+        const num = filone.split('-').pop();
+        const serie = serieForDoc(docName);
+        const ctr = await serieCounter(serie);
+        base = buildCode(ctr, serie, num);
+        const rows = await regAll();
+        plainUsed = rows.some((r) => r.code === base);
+        suffix = 0;
+        for (const r of rows) {
+          if (r.code.startsWith(base + '/A')) {
+            const m = parseInt(r.code.slice((base + '/A').length), 10);
+            if (Number.isFinite(m) && m > suffix) suffix = m;
+          }
+        }
+      } else {
+        const serie = serieForDoc(docName);
+        const ctr = await serieCounter(serie);
+        const n = nextPratica(ctr);
+        base = buildCode(ctr, serie, n);
+        await ctrPut({ ...ctr, last: n });
+        plainUsed = false;
+        suffix = 0;
+        /* Nuovo filone: se c'e' una pratica attiva glielo leghiamo (no-op
+         * altrimenti), cosi' i prossimi documenti della pratica lo continuano. */
+        filoneId = base;
+        await attachFilone(base);
+      }
+    }
+    let code;
+    if (!plainUsed) {
+      code = base;
+      plainUsed = true;
     } else {
       suffix += 1;
+      code = base + '/A' + suffix;
     }
-    const code = suffix === 0 ? base : base + '/A' + suffix;
     await regAdd({
       code,
       doc: docName || 'Documento V6',
@@ -109,7 +145,8 @@ export function makeCodeAssigner() {
       emesso: new Date().toISOString().slice(0, 10),
       firmato: '',
       stato: 'Bozza',
-      collegato: '',
+      filone: filoneId,
+      collegato: state.praticaCode || '',
       hash: '',
       note: note || 'Codice assegnato dal Compilatore',
       auto: true
@@ -214,7 +251,9 @@ export async function renderRegistry() {
     const meta = document.createElement('div');
     meta.className = 'lib-modulo-meta';
     meta.textContent = r.doc + (r.parti ? ' \u00b7 ' + r.parti : '') +
-      (r.emesso ? ' \u00b7 ' + r.emesso : '') + ' \u00b7 ' + r.stato + (r.note ? ' \u00b7 ' + r.note : '');
+      (r.emesso ? ' \u00b7 ' + r.emesso : '') + ' \u00b7 ' + r.stato +
+      (r.filone && r.filone !== r.code ? ' \u00b7 \ud83d\udd17 filone ' + r.filone : '') +
+      (r.collegato ? ' \u00b7 \ud83d\udcc1 ' + r.collegato : '') + (r.note ? ' \u00b7 ' + r.note : '');
     info.appendChild(code);
     info.appendChild(meta);
     const actions = document.createElement('div');
@@ -257,7 +296,8 @@ export async function assignLibCode() {
     emesso: new Date().toISOString().slice(0, 10),
     firmato: '',
     stato: 'Bozza',
-    collegato: '',
+    filone: code,
+    collegato: state.praticaCode || '',
     hash: '',
     note: 'Assegnato dalla Libreria Moduli'
   });
@@ -271,10 +311,10 @@ export async function assignLibCode() {
 export async function exportRegistryCsv() {
   const rows = (await regAll()).sort((a, b) => a.code.localeCompare(b.code));
   const esc = (v) => '"' + String(v || '').replace(/"/g, '""') + '"';
-  const head = ['Codice', 'Documento', 'Parti / soggetto', 'Emesso', 'Firmato', 'Stato', 'Collegato a', 'Hash / OTS', 'Note'];
+  const head = ['Codice', 'Documento', 'Parti / soggetto', 'Emesso', 'Firmato', 'Stato', 'Filone', 'Collegato a', 'Hash / OTS', 'Note'];
   const lines = [head.join(';')];
   for (const r of rows) {
-    lines.push([r.code, r.doc, r.parti, r.emesso, r.firmato, r.stato, r.collegato, r.hash, r.note].map(esc).join(';'));
+    lines.push([r.code, r.doc, r.parti, r.emesso, r.firmato, r.stato, r.filone || '', r.collegato, r.hash, r.note].map(esc).join(';'));
   }
   const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');

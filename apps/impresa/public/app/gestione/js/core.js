@@ -56,6 +56,9 @@ const state = {
   signQueueIndex: 0,
   signResults: {},
   signatureDone: false,
+  praticaGuesses: [],   // [{ key, value }] dalla pratica attiva (js/pratiche.js)
+  praticaCode: '',      // codice esterno della pratica attiva (PRAT-<anno>-<n>)
+  praticaFilone: '',    // codice base del filone in corso nella pratica attiva
   analisi: null,
   bp: null,
   contab: null,
@@ -71,7 +74,7 @@ const $ = (id) => document.getElementById(id);
 function show(screen) {
   for (const s of document.querySelectorAll('.screen')) s.classList.add('hidden');
   $('screen-' + screen).classList.remove('hidden');
-  const titles = { home: 'Gestione V6', quiz: 'Compilazione', sign: 'Firma', email: 'Email di invio', settings: 'Impostazioni', analisi: 'Analisi Aziendale', 'analisi-quiz': 'Intervista', 'analisi-result': 'Matrice di Kairos', bp: 'Business Plan', 'bp-quiz': 'Dati del piano', 'bp-result': 'Sostenibilità', contab: 'Contabilità & Previsionale', 'contab-forecast': 'Previsionale 12 mesi', magazzino: 'Magazzino & DDT', libreria: 'Libreria Moduli & Registro', profile: 'Profilo Azienda' };
+  const titles = { home: 'Gestione V6', quiz: 'Compilazione', sign: 'Firma', email: 'Email di invio', settings: 'Impostazioni', analisi: 'Analisi Aziendale', 'analisi-quiz': 'Intervista', 'analisi-result': 'Matrice di Kairos', bp: 'Business Plan', 'bp-quiz': 'Dati del piano', 'bp-result': 'Sostenibilità', contab: 'Contabilità & Previsionale', 'contab-forecast': 'Previsionale 12 mesi', magazzino: 'Magazzino & DDT', libreria: 'Libreria Moduli & Registro', negoziazione: 'Negoziazione pratiche', profile: 'Profilo Azienda' };
   const titleText = $('title-text');
   if (titleText) titleText.textContent = titles[screen] || '';
   const homeBtn = $('btn-home');
@@ -119,6 +122,17 @@ function profileGuess(label) {
   for (const p of PROFILE_KEYS) {
     const v = state.settings.profile[p.key];
     if (v && norm.includes(p.key)) return v;
+  }
+  return '';
+}
+
+/* Pratica attiva (js/pratiche.js): dati del cliente del dossier corrente come
+ * seconda scelta dopo i dati V6, cosi' i documenti della pratica si compilano
+ * da soli. refreshGuesses() tiene aggiornato state.praticaGuesses. */
+function praticaGuess(label) {
+  const norm = label.toLowerCase().replace(/[^a-z]/g, '');
+  for (const g of state.praticaGuesses) {
+    if (g.value && norm.includes(g.key)) return g.value;
   }
   return '';
 }
@@ -287,7 +301,7 @@ async function extractQuestions(bytes) {
     if (!info) continue;
     const label = prettify(info.name);
     if (info.kind === 'text' && !info.value.trim()) {
-      out.push({ field: info, label, type: 'text', prefill: profileGuess(label) });
+      out.push({ field: info, label, type: 'text', prefill: profileGuess(label) || praticaGuess(label) });
     } else if (info.kind === 'checkbox' && !info.value) {
       out.push({ field: info, label, type: 'yesno', prefill: '' });
     } else if (info.kind === 'choice' && (!info.value || !info.options.includes(info.value))) {

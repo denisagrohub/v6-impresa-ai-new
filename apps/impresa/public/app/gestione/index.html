@@ -860,6 +860,22 @@
             <input id="inv-email" type="email" list="dl-inv-emails" placeholder="firmatario@azienda.it">
           </label>
         </div>
+        <div class="row">
+          <label>Pratica attiva (dossier per cliente)
+            <select id="inv-pratica"><option value="">— nessuna pratica attiva —</option></select>
+          </label>
+          <label>Filone in corso
+            <select id="inv-filone" disabled><option value="">— attiva una pratica —</option></select>
+          </label>
+          <label>&nbsp;
+            <div class="row">
+              <button id="btn-pratica-neg" class="btn">⚖️ Negoziazione</button>
+              <button id="btn-pratica-new" class="btn">➕ Nuova dal cliente</button>
+              <button id="btn-pratica-del" class="btn">🗑️ Elimina</button>
+            </div>
+          </label>
+        </div>
+        <p class="hint" id="inv-pratica-hint"></p>
         <div id="inv-fields" class="inv-fields hidden"></div>
         <div class="row">
           <label>Validità
@@ -882,8 +898,29 @@
           <span>🪪 Obbligo verifica identità (SPID/CIE) — firma avanzata con identità certificata</span>
         </label>
         <p id="inv-identity-hint" class="hint">Stato del connettore identità: in verifica…</p>
+        <label class="check-row" title="La controparte potra' chiedere modifiche al documento prima di firmarlo">
+          <input id="inv-negoziazione" type="checkbox" checked>
+          <span>💬 Contrattazione prima della firma — la controparte può richiedere modifiche (fase di negoziazione in V6 Sign)</span>
+        </label>
         <button id="btn-invito-send" class="btn btn-primary btn-wide">✉️ Invia l'invito</button>
         <div id="inv-status" class="status hidden"></div>
+      </div>
+    </section>
+
+    <!-- NEGOZIAZIONE (contrattazione pratiche) -->
+    <section id="screen-negoziazione" class="screen hidden">
+
+      <div class="card neg-card">
+        <div class="row neg-head-row">
+          <button id="btn-neg-back" class="btn">← Libreria</button>
+          <div id="neg-head" class="neg-head"></div>
+        </div>
+        <div class="neg-grid">
+          <aside id="neg-versioni" class="neg-rail"></aside>
+          <div id="neg-viewer" class="neg-viewer"></div>
+          <aside id="neg-thread" class="neg-thread-panel"></aside>
+        </div>
+        <div id="neg-status" class="status hidden"></div>
       </div>
     </section>
 

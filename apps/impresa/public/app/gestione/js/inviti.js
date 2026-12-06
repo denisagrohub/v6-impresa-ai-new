@@ -6,10 +6,11 @@
  * legato al token dell'invito — si può vedere e firmare solo dentro V6 Sign.
  * L'autorizzazione a coniare inviti è il token del lucchetto (accesso admin). */
 
-import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, loadPdfLib, sha256Hex, showLoader, hideLoader, status, wakeServer } from './core.js';
+import { $, apiBase, bytesToB64, extractQuestions, extractSignatureTargets, loadPdfLib, sha256Hex, showLoader, hideLoader, state, status, wakeServer } from './core.js';
 import { archiveAll, partAll, regAdd } from './db.js';
 import { lucchettoToken } from './lucchetto.js';
 import { renderRegistry } from './libreria.js';
+import { activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, registraInvito, setActive, setFiloneAttivo } from './pratiche.js';
 
 const COMPANY_DEFAULT = 'V6 Impresa';
 
@@ -50,6 +51,7 @@ export async function renderInvito() {
   const sel = $('inv-doc');
   if (!sel) return;
   void refreshIdentityCheckbox();
+  void renderPratiche();
   /* Anagrafica nel campo email: si sceglie il cliente (con email salvata in
    * Profilo Azienda) invece di riscriverla a ogni invito. */
   const dl = $('dl-inv-emails');
@@ -158,6 +160,36 @@ function fieldCheck(name, checked) {
 
 /* ---------- invio ---------- */
 
+/* Fase 3: lega la versione inviata alla pratica sul server V6, così la
+ * controparte (col token del suo invito) vede la pratica e scrive le
+ * richieste di modifica, e il certificato porta la riga pratica. Fail-open:
+ * il server è il ponte, la fonte di verità resta la pratica in locale. */
+async function bindPraticaServer(body, doc, email) {
+  const token = lucchettoToken();
+  const pratica = await activePratica();
+  if (!token || !pratica || !doc || !(doc.versioni || []).length) return;
+  const v = doc.versioni[doc.versioni.length - 1];
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    await fetch(apiBase() + '/app/pratica/bind', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({
+        pdfSha256: body.pdfSha256,
+        praticaId: pratica.id,
+        docId: doc.id,
+        versioneN: v.n,
+        nome: st.doc,
+        email
+      }),
+      signal: ctrl.signal
+    });
+  } catch (_) { /* il bind non deve mai bloccare l'invito */ } finally {
+    clearTimeout(t);
+  }
+}
+
 async function postInvite(token, body) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60000);
@@ -221,7 +253,6 @@ export async function sendInvito() {
     }
     if (r.ok) {
       const exp = r.data && r.data.expiresAt ? new Date(r.data.expiresAt).toLocaleString('it-IT') : '';
-      say('✅ Invito inviato a ' + email + ' per “' + st.doc + '”' + (exp ? ' · scade il ' + exp : '') + '. Il firmatario aprirà il link e firmerà dentro V6 Sign.', 'ok');
       /* Traccia l'invito nel Registro documenti: se il firmatario segnala che il
        * documento non era più disponibile (riavvio server) o l'invito è scaduto,
        * qui si vede subito quale riga rigenerare. */
@@ -239,8 +270,29 @@ export async function sendInvito() {
         });
         renderRegistry();
       } catch (_) { /* il registro non deve mai bloccare l'invito */ }
+      /* Pratiche (fase 2): congela la versione del documento nella pratica
+       * attiva (hash del PDF + dati al momento dell'invio). Con la
+       * contrattazione attiva il documento va in in_negoziazione: le richieste
+       * della controparte partiranno da qui. Fail-open come il registro. */
+      let praticaInfo = '';
+      try {
+        const negBox = $('inv-negoziazione');
+        const doc = await registraInvito({
+          nome: st.doc,
+          sha256: body.pdfSha256,
+          negoziazione: !(negBox && !negBox.checked),
+          email
+        });
+        if (doc && doc.versioni) {
+          const v = doc.versioni[doc.versioni.length - 1];
+          praticaInfo = ' · 📁 ' + (state.praticaCode || 'pratica') + ' · versione ' + v.n + ' · ' + doc.stato.replace('_', ' ');
+          await bindPraticaServer(body, doc, email);
+        }
+      } catch (_) { /* la pratica non deve mai bloccare l'invito */ }
       $('inv-email').value = '';
       $('inv-note').value = '';
+      say('✅ Invito inviato a ' + email + ' per “' + st.doc + '”' + praticaInfo + (exp ? ' · scade il ' + exp : '') + '. Il firmatario aprirà il link e firmerà dentro V6 Sign.', 'ok');
+      void refreshPraticaHint();
       return;
     }
     if (r.status === 401) {
@@ -260,3 +312,120 @@ export async function sendInvito() {
 function say(text, kind) { status($('inv-status'), text, kind); }
 
 function hideStatus() { const el = $('inv-status'); if (el) el.className = 'status hidden'; }
+
+/* ---------- pratiche (fase 1: dataset + prefill) ---------- */
+
+/* Selettore della pratica attiva nella card Invito: attivandola, il Compilatore
+ * precompila da solo i dati del cliente nei nuovi documenti. La creazione parte
+ * dal cliente scelto per l'invito (email in anagrafica) o dal cliente corrente
+ * del Profilo. */
+
+async function refreshPraticaHint() {
+  const hint = $('inv-pratica-hint');
+  if (!hint) return;
+  const act = await activePratica();
+  if (!act) {
+    hint.textContent = 'Senza pratica il precompilato usa solo i tuoi dati. Attivane una per portare nei documenti anche i dati del cliente (ragione sociale, P.IVA, sede).';
+    return;
+  }
+  const d = await datasetOf(act);
+  const parts = [d.azienda.ragioneSociale, d.azienda.piva ? 'P.IVA ' + d.azienda.piva : '', d.azienda.sede].filter(Boolean);
+  const filone = act.filoneAttivo
+    ? ' · 🔗 filone ' + act.filoneAttivo + ' (i prossimi documenti lo continuano)'
+    : ' · 🔗 il prossimo documento aprià un filone nuovo';
+  const docs = Array.isArray(act.documenti) ? act.documenti : [];
+  const docsInfo = docs.length
+    ? ' · 📄 ' + docs.map((dd) => dd.nome + ' (' + (dd.stato || 'bozza') + (dd.versioni && dd.versioni.length > 1 ? ' · v' + dd.versioni.length : '') + ')').join(', ')
+    : '';
+  hint.textContent = '📁 Pratica attiva: ' + (act.codice ? act.codice + ' · ' : '') + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + filone + docsInfo + '. I documenti compilati prenderanno questi dati da soli e finiranno nel registro con 📁 ' + (act.codice || 'pratica') + '.';
+}
+
+export async function renderPratiche() {
+  const sel = $('inv-pratica');
+  if (!sel) return;
+  const [rows, act] = await Promise.all([listPratiche(), activeId()]);
+  sel.innerHTML = '';
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = '— nessuna pratica attiva —';
+  sel.appendChild(none);
+  for (const p of rows) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = (p.codice ? p.codice + ' · ' : '') + p.titolo;
+    sel.appendChild(o);
+  }
+  sel.value = act || '';
+  await renderFiloni(act);
+  await refreshPraticaHint();
+}
+
+/* Selettore del filone in corso: i filoni della pratica + la scelta di aprirne
+ * uno nuovo col prossimo documento (il 400 per un secondo lavoro, per es.). */
+export async function renderFiloni(praticaId) {
+  const sel = $('inv-filone');
+  if (!sel) return;
+  const act = praticaId ? (await listPratiche()).find((p) => p.id === praticaId) : null;
+  sel.disabled = !act;
+  sel.innerHTML = '';
+  const filoni = act && Array.isArray(act.filoni) ? act.filoni : [];
+  if (act) {
+    for (const f of filoni) {
+      const o = document.createElement('option');
+      o.value = f;
+      o.textContent = '🔗 ' + f + ' (continua)';
+      sel.appendChild(o);
+    }
+    const nuovo = document.createElement('option');
+    nuovo.value = '__nuovo__';
+    nuovo.textContent = '🆕 Nuovo filone al prossimo documento';
+    sel.appendChild(nuovo);
+    sel.value = act.filoneAttivo || '__nuovo__';
+  } else {
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = '— attiva una pratica —';
+    sel.appendChild(none);
+  }
+}
+
+export async function onFiloneChange() {
+  const v = $('inv-filone').value;
+  await setFiloneAttivo(v === '__nuovo__' ? '' : v);
+  await renderFiloni(await activeId());
+  await refreshPraticaHint();
+}
+
+export async function onPraticaChange() {
+  await setActive($('inv-pratica').value || '');
+  await renderFiloni(await activeId());
+  await refreshPraticaHint();
+}
+
+export async function onPraticaNew() {
+  const email = $('inv-email').value.trim().toLowerCase();
+  const parties = await partAll();
+  let party = email ? parties.find((p) => (p.email || '').toLowerCase() === email) : null;
+  if (!party) {
+    party = parties.find((p) => p.kind === 'cliente');
+  }
+  if (!party) {
+    say('Per aprire una pratica serve un cliente in anagrafica (Profilo → clienti).', 'err');
+    return;
+  }
+  const rec = await createPratica(party);
+  await setActive(rec.id);
+  await renderPratiche();
+  say('📁 Pratica ' + rec.codice + ' aperta per ' + party.name + ': ora è attiva, i documenti compilati prenderanno i suoi dati da soli.', 'ok');
+}
+
+export async function onPraticaDelete() {
+  const id = $('inv-pratica').value;
+  if (!id) {
+    say('Nessuna pratica selezionata.', 'err');
+    return;
+  }
+  await deletePratica(id);
+  await renderPratiche();
+  say('Pratica eliminata.', 'ok');
+}

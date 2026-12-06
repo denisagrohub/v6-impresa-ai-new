@@ -70,6 +70,13 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     .pill { display: inline-block; background: #e0e7ff; color: var(--indigo-dark); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; }
     .note { font-size: 12.5px; color: #7a7aa8; margin-top: 10px; }
+    #neg-box { border: 1px solid #e3e3f2; border-radius: 12px; padding: 10px 12px; margin-top: 12px; background: #fafaff; }
+    #neg-box summary { cursor: pointer; font-weight: 600; font-size: 14.5px; color: var(--indigo-dark); }
+    #neg-box textarea { width: 100%; padding: 12px; border: 1px solid #cfcfe8; border-radius: 10px; font-size: 15px; margin-top: 6px; font-family: inherit; box-sizing: border-box; }
+    #neg-box label { display: block; margin-top: 10px; font-size: 13.5px; color: #444; }
+    #neg-mie:empty { display: none; }
+    .neg-mia { border-left: 3px solid var(--gold); background: #fff; border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-size: 13.5px; }
+    .neg-mia b { color: var(--indigo-dark); }
     footer { text-align: center; font-size: 12px; color: #9a9ac2; padding: 14px 0 26px; }
   </style>
 </head>
@@ -125,6 +132,23 @@
         <p class="meta">Destinatario: <b id="inv-email"></b></p>
         <p class="meta">Scadenza: <b id="inv-exp"></b></p>
         <p class="muted">In questo invito sono previsti <b id="inv-nfields"></b>. L'impronta del documento corrisponde all'invito: nessun altro file può sostituirlo. Il documento è visibile e firmabile <b>solo qui</b>, dentro V6 Sign.</p>
+        <details id="neg-box" class="hidden">
+          <summary>✍️ Chiedi una modifica prima di firmare</summary>
+          <p class="muted">La richiesta arriva a V6 Impresa dentro la pratica del documento, con la versione a cui si riferisce. Puoi comunque firmare quando vuoi: la firma resta tua decisione.</p>
+          <label>Tipo di richiesta
+            <select id="neg-tipo">
+              <option value="modifica">Modifica</option>
+              <option value="aggiunta">Aggiunta</option>
+              <option value="sistemazione">Sistemazione</option>
+            </select>
+          </label>
+          <label>Testo
+            <textarea id="neg-testo" rows="3" placeholder="Es. aggiungere la clausola di riservatezza a 3 anni…"></textarea>
+          </label>
+          <button id="btn-neg-send" class="btn">Invia la richiesta</button>
+          <div id="neg-mie"></div>
+          <div id="neg-status" class="status hidden"></div>
+        </details>
         <button id="btn-start" class="btn">▶️ Inizia</button>
         <div id="open-status" class="status hidden"></div>
       </div>
