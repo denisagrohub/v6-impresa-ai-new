@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: v6chat-synapse
+    runtime: docker
+    dockerfilePath: ./v6chat/synapse/Dockerfile
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: v6chat-synapse-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: SYNAPSE_SERVER_NAME
+        sync: false
+
+  - type: web
+    name: v6chat-web
+    runtime: docker
+    dockerfilePath: ./v6chat/element/Dockerfile
+    plan: starter
+    envVars:
+      - key: V6CHAT_HOMESERVER_URL
+        sync: false
+      - key: V6CHAT_SERVER_NAME
+        sync: false
