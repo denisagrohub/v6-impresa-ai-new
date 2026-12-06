@@ -1046,6 +1046,63 @@ body.lucchetto-locked > :not(#lucchetto-overlay) {
 
 #lucchetto-form { display: flex; flex-direction: column; gap: 12px; }
 
+/* Metodi di accesso (fase 4): codice / authenticator / email */
+.lucchetto-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.luc-tab {
+  flex: 1;
+  padding: 8px 4px;
+  font-size: 0.78rem;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.luc-tab:hover { border-color: var(--primary); color: var(--text); }
+
+.luc-tab.attiva {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+#lucchetto-email-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#lucchetto-email-row.hidden { display: none; }
+
+#lucchetto-email {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 0.95rem;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+
+#lucchetto-email:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.lucchetto-email-btn {
+  font-size: 0.85rem;
+  padding: 8px 10px;
+}
+
 #lucchetto-code {
   width: 100%;
   padding: 12px 14px;

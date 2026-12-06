@@ -22,7 +22,16 @@
         <h2>Gestione V6</h2>
         <p>Area protetta &mdash; inserisci il codice d'accesso</p>
       </div>
+      <div id="lucchetto-tabs" class="lucchetto-tabs">
+        <button type="button" class="luc-tab" data-metodo="code">🔑 Codice</button>
+        <button type="button" class="luc-tab" data-metodo="totp" hidden>📱 Authenticator</button>
+        <button type="button" class="luc-tab" data-metodo="email" hidden>✉️ Email</button>
+      </div>
       <form id="lucchetto-form" autocomplete="off">
+        <div id="lucchetto-email-row" class="hidden">
+          <input id="lucchetto-email" type="email" placeholder="Email di amministrazione">
+          <button type="button" id="btn-lucchetto-email" class="btn lucchetto-email-btn">✉️ Ricevi il codice</button>
+        </div>
         <input id="lucchetto-code" type="password" inputmode="text" placeholder="Codice d'accesso"
                autocomplete="off" autocapitalize="characters" spellcheck="false" required>
         <label class="lucchetto-remember">
