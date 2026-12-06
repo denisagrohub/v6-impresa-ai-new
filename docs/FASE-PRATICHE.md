@@ -158,8 +158,17 @@ l'invito parte direttamente sulla versione corrente (snapshot alla scelta
    `commenta` (le richieste della controparte su un documento in firma lo
    riportano in negoziazione, tracciate con la versione di riferimento),
    `cambiaStatoDoc`, `documentiPratica`. Fail-open: né il registro né la
-   pratica bloccano un invito. La schermata di negoziazione (viewer + thread)
-   si progetta dopo il motore.
+   pratica bloccano un invito.
+
+   Schermata di negoziazione (opzione A, viewer con annotazioni ancorate):
+   tre pannelli — rail delle versioni immutabili (origine, data, hash
+   SHA-256), viewer PDF con pdf.js e pin punto-su-punto (coordinate
+   frazionari 0..1 della pagina, incrocio highlight pin↔thread), thread
+   delle richieste (modifica/aggiunta/sistemazione/approvazione) con
+   risposte inline e risoluzione ("risolta in vN"); badge di stato e
+   "Approva e chiudi la negoziazione" (in_firma). Il PDF corrente è
+   l'ultimo inviato; le versioni precedenti restano congelate col loro
+   hash nel registro della pratica.
 3. **Fase 3 — binding server + certificato**: `app-pratiche.js` sul server
    Render, riga di negoziazione nel certificato v2 (sezione 3, accanto a
    OTS/identità).
