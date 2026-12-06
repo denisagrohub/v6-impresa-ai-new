@@ -458,6 +458,16 @@ async function boot() {
     }
     state.info = r.data;
   }
+  /* Invito con obbligo di verifica d'identità (SPID/CIE): il requisito viaggia
+   * firmato nel token e lo applica il server (evento rifiutato senza
+   * attestazione); qui il gate è solo informativo e onesto. */
+  if (state.info.requireIdentity) {
+    showGate('Questo documento richiede la verifica dell\'identità tramite SPID/CIE prima della firma.' +
+      (state.info.identityActive
+        ? ' Il connettore è attivo: al prossimo aggiornamento dell\'app comparirà il pulsante "Prosegui con SPID/CIE". Se non puoi attendere, chiedi un nuovo invito senza questo requisito.'
+        : ' Il connettore di verifica non è ancora attivo: chiedi a V6 Impresa un nuovo invito senza questo requisito.'));
+    return;
+  }
   /* Documento scaricato dal server, legato al token — mai da un allegato email.
    * Se il server l'ha perso per un riavvio (404) ma la cache locale ce l'ha con
    * l'impronta giusta, si riprende da lì. */
@@ -811,7 +821,8 @@ async function appendCertificatePdf(signedBytes) {
     method: (se && se.method) || method,
     n: (se && Number.isFinite(se.n)) ? se.n : i + 1,
     name: (se && (se.name || se.email)) || signerEmail || 'Invitato V6 Sign',
-    signed_at: (se && se.signed_at) || signedAt
+    signed_at: (se && se.signed_at) || signedAt,
+    auth: (se && se.auth) || undefined
   }));
   const prev = genesis;
   const eventHashes = [];
@@ -936,6 +947,10 @@ async function appendCertificatePdf(signedBytes) {
     y -= 10;
     page.drawText('metodo: ' + ev.method, { x: colX[2] + 3, y, size: 6.8, color: MUTED });
     if (ev.ip) page.drawText('IP: ' + ev.ip, { x: colX[1] + 3, y, size: 6.8, color: MUTED });
+    if (ev.auth) {
+      y -= 9.5;
+      page.drawText('identità: ' + ev.auth.schema + ' livello ' + ev.auth.level + ' (' + ev.auth.idp + '), autenticato il ' + String(ev.auth.auth_at).slice(0, 19) + ' UTC', { x: colX[2] + 3, y, size: 6.8, color: MUTED });
+    }
     y -= 14;
     page.drawText('Hash evento ' + ev.n + ' (SHA-256) \u00b7 precedente: ' + chainPrev.slice(0, 12) + '\u2026', { x: M + 21, y, size: 7, color: MUTED });
     y -= 11;
