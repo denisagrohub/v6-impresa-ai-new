@@ -125,6 +125,90 @@ function renderParties(parties) {
   }
 }
 
+/* ---------- verifica P.IVA (fase gratuita) ---------- */
+
+/* Il check digit italiano e' calcolato offline (istantaneo); l'esistenza e
+ * lo stato attivo arrivano da VIES tramite la route same-origin /api/vat/check
+ * (proxy Next.js, serve il dominio Vercel: se l'app e' aperta da un altro
+ * host la verifica remota si dichiara non disponibile, il formato resta
+ * sempre verificato). Fail-open: non blocca MAI il salvataggio. */
+
+function vatParse(raw) {
+  const clean = String(raw || '').toUpperCase().replace(/[\s.\-]/g, '');
+  const itMatch = /^(IT)?(\d{11})$/.exec(clean);
+  if (itMatch) return { country: 'IT', number: itMatch[2] };
+  const euMatch = /^([A-Z]{2})([A-Z0-9]{2,12})$/.exec(clean);
+  if (euMatch && euMatch[1] !== 'IT' && /\d/.test(euMatch[2])) return { country: euMatch[1], number: euMatch[2] };
+  return null;
+}
+
+function vatValidIT(number) {
+  if (!/^\d{11}$/.test(number) || /^0+$/.test(number)) return false;
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    const d = Number(number[i]);
+    sum += i % 2 === 0 ? d : (d * 2 > 9 ? d * 2 - 9 : d * 2);
+  }
+  return (10 - (sum % 10)) % 10 === Number(number[10]);
+}
+
+function vatHintSet(hint, text, keepVisible) {
+  if (!hint) return;
+  if (!text) { hint.textContent = ''; hint.classList.add('hidden'); return; }
+  hint.textContent = text;
+  if (keepVisible !== false) hint.classList.remove('hidden');
+}
+
+async function vatHintUpdate(input, hint) {
+  const raw = input.value.trim();
+  if (!raw) { vatHintSet(hint, '', false); return; }
+  const parsed = vatParse(raw);
+  if (!parsed) {
+    vatHintSet(hint, '⚠️ Formato non riconosciuto: per l\'Italia 11 cifre (es. IT01234567890), per l\'estero prefisso paese + numero (es. DE123456789).');
+    return;
+  }
+  if (parsed.country === 'IT' && !vatValidIT(parsed.number)) {
+    vatHintSet(hint, '⚠️ Cifra di controllo errata: le 11 cifre non tornano, questa P.IVA non esiste in questo formato.');
+    return;
+  }
+  vatHintSet(hint, '⟳ Verifico la partita IVA su VIES…');
+  try {
+    const res = await fetch('/api/vat/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vat: raw })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) { vatHintSet(hint, '✅ Formato valido · verifica VIES non disponibile adesso.'); return; }
+    if (data.format === 'invalid') { vatHintSet(hint, '⚠️ ' + (data.reason || 'Formato non valido.')); return; }
+    if (data.exists === true) {
+      vatHintSet(hint, '✅ P.IVA valida e attiva su VIES' + (data.name ? ' — ' + data.name : '') + '.');
+    } else if (data.exists === false) {
+      vatHintSet(hint, '⚠️ Formato valido ma NON risulta attiva su VIES: ricontrolla con la controparte prima di fatturare.');
+    } else {
+      vatHintSet(hint, '✅ Formato valido · stato su VIES non verificabile ora' + (data.note ? ' (' + data.note + ')' : '') + '.');
+    }
+  } catch (_) {
+    vatHintSet(hint, '✅ Formato valido · verifica VIES non disponibile (richiede il dominio Vercel e la rete).');
+  }
+}
+
+function attachVatCheck(inputId, hintId) {
+  const input = $(inputId);
+  const hint = $(hintId);
+  if (!input || !hint) return;
+  let timer = 0;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    if (!input.value.trim()) { vatHintSet(hint, '', false); return; }
+    timer = setTimeout(() => { void vatHintUpdate(input, hint); }, 600);
+  });
+  input.addEventListener('blur', () => { clearTimeout(timer); void vatHintUpdate(input, hint); });
+}
+
+attachVatCheck('prof-piva', 'prof-piva-hint');
+attachVatCheck('prof-party-piva', 'prof-party-piva-hint');
+
 /* ---------- prefill cross-servizio ---------- */
 
 async function fillPartyDatalists() {
@@ -179,6 +263,8 @@ async function renderProfile() {
   $('prof-phone').value = prof.phone || '';
   $('prof-recipient').value = prof.recipient || state.settings.recipient || '';
   const parties = await partAll();
+  void vatHintUpdate($('prof-piva'), $('prof-piva-hint'));
+  void vatHintUpdate($('prof-party-piva'), $('prof-party-piva-hint'));
   const clients = parties.filter((p) => p.kind === 'cliente');
   const curSel = $('prof-current-client');
   const prev = curSel.value;
