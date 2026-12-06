@@ -280,7 +280,8 @@ async function refreshPraticaHint() {
   }
   const d = await datasetOf(act);
   const parts = [d.azienda.ragioneSociale, d.azienda.piva ? 'P.IVA ' + d.azienda.piva : '', d.azienda.sede].filter(Boolean);
-  hint.textContent = '📁 Pratica attiva: ' + (act.codice ? act.codice + ' · ' : '') + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + '. I nuovi documenti compilati prenderanno questi dati da soli e finiranno nel registro con 🔗 filone e 📁 ' + (act.codice || 'pratica') + '.';
+  const filone = act.filoneAttivo ? ' · 🔗 filone ' + act.filoneAttivo : '';
+  hint.textContent = '📁 Pratica attiva: ' + (act.codice ? act.codice + ' · ' : '') + act.titolo + (parts.length ? ' — ' + parts.join(' · ') : '') + filone + '. I nuovi documenti compilati prenderanno questi dati da soli, continueranno il filone e finiranno nel registro con 📁 ' + (act.codice || 'pratica') + '.';
 }
 
 export async function renderPratiche() {

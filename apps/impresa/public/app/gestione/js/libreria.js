@@ -5,6 +5,7 @@
  */
 
 import { state, status } from './core.js';
+import { attachFilone } from './pratiche.js';
 import { ctrGet, ctrPut, regAdd, regAll, regDelete } from './db.js';
 
 /* ---------- catalogo moduli (fonte: cartella Drive, dicembre 2026) ---------- */
@@ -89,19 +90,47 @@ export async function ensureSerieCounters() {
 
 export function makeCodeAssigner() {
   let base = null;
-  let suffix = 0;
+  let suffix = 0;        // ultimo suffisso /A usato nel filone corrente
+  let plainUsed = false; // il codice base nudo e' gia' stato assegnato
   return async function assign(docName, note) {
     if (base === null) {
-      const serie = serieForDoc(docName);
-      const ctr = await serieCounter(serie);
-      const n = nextPratica(ctr);
-      base = buildCode(ctr, serie, n);
-      await ctrPut({ ...ctr, last: n });
-      suffix = 0;
+      const filone = state.praticaFilone || '';
+      if (filone) {
+        /* Filone in corso (pratica attiva): i nuovi documenti portano lo
+         * stesso numero finale del filone, col prossimo suffisso /A libero.
+         * Il filone attraversa le serie: NDA, quadro e schede lo condividono. */
+        base = filone;
+        plainUsed = true;
+        const rows = await regAll();
+        suffix = 0;
+        for (const r of rows) {
+          if (r.code === base) plainUsed = true;
+          else if (r.code.startsWith(base + '/A')) {
+            const m = parseInt(r.code.slice((base + '/A').length), 10);
+            if (Number.isFinite(m) && m > suffix) suffix = m;
+          }
+        }
+      } else {
+        const serie = serieForDoc(docName);
+        const ctr = await serieCounter(serie);
+        const n = nextPratica(ctr);
+        base = buildCode(ctr, serie, n);
+        await ctrPut({ ...ctr, last: n });
+        plainUsed = false;
+        suffix = 0;
+        /* Nuovo filone: se c'e' una pratica attiva glielo leghiamo (no-op
+         * altrimenti), cosi' i prossimi documenti della pratica lo continuano. */
+        await attachFilone(base);
+      }
+    }
+    let code;
+    if (!plainUsed) {
+      code = base;
+      plainUsed = true;
     } else {
       suffix += 1;
+      code = base + '/A' + suffix;
     }
-    const code = suffix === 0 ? base : base + '/A' + suffix;
     await regAdd({
       code,
       doc: docName || 'Documento V6',

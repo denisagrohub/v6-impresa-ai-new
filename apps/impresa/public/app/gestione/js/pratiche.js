@@ -113,6 +113,7 @@ const GUESS_RULES = [
 async function refreshGuesses() {
   const pratica = await activePratica();
   state.praticaCode = (pratica && pratica.codice) || '';
+  state.praticaFilone = (pratica && pratica.filoneAttivo) || '';
   if (!pratica) { state.praticaGuesses = []; return; }
   const d = await datasetOf(pratica);
   state.praticaGuesses = GUESS_RULES
@@ -120,4 +121,18 @@ async function refreshGuesses() {
     .filter((g) => g.value);
 }
 
-export { ACTIVE_KEY, activeId, activePratica, createPratica, datasetOf, deletePratica, listPratiche, nextPraticaCode, refreshGuesses, setActive };
+/* Lega un filone (codice base del registro) alla pratica attiva: il primo
+ * documento compilato con la pratica attiva apre il filone, i successivi lo
+ * continuano con i suffissi /A. Senza pratica attiva e' un no-op. */
+async function attachFilone(code) {
+  const pratica = await activePratica();
+  if (!pratica || !code) return;
+  const filoni = Array.isArray(pratica.filoni) ? pratica.filoni.slice() : [];
+  if (!filoni.includes(code)) filoni.push(code);
+  pratica.filoni = filoni;
+  pratica.filoneAttivo = code;
+  await praPut(pratica);
+  state.praticaFilone = code;
+}
+
+export { ACTIVE_KEY, activeId, activePratica, attachFilone, createPratica, datasetOf, deletePratica, listPratiche, nextPraticaCode, refreshGuesses, setActive };

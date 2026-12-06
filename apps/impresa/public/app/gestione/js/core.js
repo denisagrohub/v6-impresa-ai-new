@@ -58,6 +58,7 @@ const state = {
   signatureDone: false,
   praticaGuesses: [],   // [{ key, value }] dalla pratica attiva (js/pratiche.js)
   praticaCode: '',      // codice esterno della pratica attiva (PRAT-<anno>-<n>)
+  praticaFilone: '',    // codice base del filone in corso nella pratica attiva
   analisi: null,
   bp: null,
   contab: null,
