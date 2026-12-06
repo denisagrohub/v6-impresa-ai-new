@@ -869,6 +869,7 @@
           </label>
           <label>&nbsp;
             <div class="row">
+              <button id="btn-pratica-neg" class="btn">⚖️ Negoziazione</button>
               <button id="btn-pratica-new" class="btn">➕ Nuova dal cliente</button>
               <button id="btn-pratica-del" class="btn">🗑️ Elimina</button>
             </div>
@@ -903,6 +904,23 @@
         </label>
         <button id="btn-invito-send" class="btn btn-primary btn-wide">✉️ Invia l'invito</button>
         <div id="inv-status" class="status hidden"></div>
+      </div>
+    </section>
+
+    <!-- NEGOZIAZIONE (contrattazione pratiche) -->
+    <section id="screen-negoziazione" class="screen hidden">
+
+      <div class="card neg-card">
+        <div class="row neg-head-row">
+          <button id="btn-neg-back" class="btn">← Libreria</button>
+          <div id="neg-head" class="neg-head"></div>
+        </div>
+        <div class="neg-grid">
+          <aside id="neg-versioni" class="neg-rail"></aside>
+          <div id="neg-viewer" class="neg-viewer"></div>
+          <aside id="neg-thread" class="neg-thread-panel"></aside>
+        </div>
+        <div id="neg-status" class="status hidden"></div>
       </div>
     </section>
 

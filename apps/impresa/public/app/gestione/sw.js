@@ -1,4 +1,4 @@
-const CACHE = 'pdf-compilatore-v31';
+const CACHE = 'pdf-compilatore-v32';
 const PDFLIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 const SIGNPAD_URL = 'https://unpkg.com/signature_pad@5/dist/signature_pad.umd.min.js';
 const JSBARCODE_URL = 'https://unpkg.com/jsbarcode@3.11.6/dist/JsBarcode.ean-upc.min.js';
@@ -23,6 +23,7 @@ const ASSETS = [
   './js/backup.js',
   './js/profile.js',
   './js/pratiche.js',
+  './js/negoziazione.js',
   './js/magazzino.js',
   './js/main.js',
   './manifest.webmanifest',

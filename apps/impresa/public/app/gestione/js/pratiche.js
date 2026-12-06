@@ -192,28 +192,72 @@ async function registraInvito({ nome, sha256, negoziazione, email, dati }) {
   return doc;
 }
 
-/* Commento su un documento (V6 o controparte): una richiesta di modifica della
- * controparte su un documento in firma riporta la pratica-negoziazione in moto
- * (torna in_negoziazione), cosi' il ciclo versione -> richiesta -> nuova
- * versione e' tracciato dentro la pratica. */
-async function commenta(docId, { autore, testo, richiesta }) {
+/* Commento su un documento (V6 o controparte), eventualmente ancorato a un
+ * punto del PDF (pag 1-based, x/y come frazioni 0..1 della pagina: le
+ * percentuali sopravvivono a zoom e resize del viewer). Una richiesta di
+ * modifica della controparte su un documento in firma riporta la negoziazione
+ * in moto (torna in_negoziazione), cosi' il ciclo versione -> richiesta ->
+ * nuova versione e' tracciato dentro la pratica. */
+async function commenta(docId, { autore, testo, richiesta, pag, x, y }) {
   const pratica = await activePratica();
   if (!pratica) return null;
   const doc = (pratica.documenti || []).find((d) => d.id === docId);
   if (!doc) return null;
   doc.commenti = Array.isArray(doc.commenti) ? doc.commenti : [];
-  doc.commenti.push({
+  const cm = {
+    id: 'cm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     autore: autore === 'controparte' ? 'controparte' : 'v6',
     testo: testo || '',
     richiesta: richiesta || 'annotazione',
+    pag: Number.isFinite(pag) && pag > 0 ? pag : null,
+    x: Number.isFinite(x) && x >= 0 && x <= 1 ? x : null,
+    y: Number.isFinite(y) && y >= 0 && y <= 1 ? y : null,
     versione: (doc.versioni || []).length,
+    risolta: false,
+    risoltaIn: 0,
+    risposte: [],
     createdAt: new Date().toISOString()
-  });
+  };
+  doc.commenti.push(cm);
   if (autore === 'controparte' && doc.stato === 'in_firma' && doc.negoziazione !== false) {
     doc.stato = 'in_negoziazione';
   }
   await praPut(pratica);
-  return doc;
+  return cm;
+}
+
+/* Risposta nel thread di una richiesta (V6 o controparte). */
+async function rispondiCommento(docId, commentoId, { autore, testo }) {
+  const pratica = await activePratica();
+  if (!pratica) return null;
+  const doc = (pratica.documenti || []).find((d) => d.id === docId);
+  if (!doc) return null;
+  const cm = (doc.commenti || []).find((c) => c.id === commentoId);
+  if (!cm) return null;
+  cm.risposte = Array.isArray(cm.risposte) ? cm.risposte : [];
+  cm.risposte.push({
+    autore: autore === 'controparte' ? 'controparte' : 'v6',
+    testo: testo || '',
+    versione: (doc.versioni || []).length,
+    createdAt: new Date().toISOString()
+  });
+  await praPut(pratica);
+  return cm;
+}
+
+/* Chiude la richiesta: resta nel thread con la versione che l'ha risolta
+ * (di regola quella appena caricata dopo la modifica). */
+async function risolviCommento(docId, commentoId) {
+  const pratica = await activePratica();
+  if (!pratica) return null;
+  const doc = (pratica.documenti || []).find((d) => d.id === docId);
+  if (!doc) return null;
+  const cm = (doc.commenti || []).find((c) => c.id === commentoId);
+  if (!cm) return null;
+  cm.risolta = true;
+  cm.risoltaIn = (doc.versioni || []).length;
+  await praPut(pratica);
+  return cm;
 }
 
 /* Cambia stato a un documento della pratica attiva, validato sui soli stati
@@ -236,4 +280,4 @@ async function documentiPratica() {
   return pratica && Array.isArray(pratica.documenti) ? pratica.documenti : [];
 }
 
-export { ACTIVE_KEY, STATI_DOC, activeId, activePratica, attachFilone, cambiaStatoDoc, commenta, createPratica, datasetOf, deletePratica, documentiPratica, listPratiche, nextPraticaCode, registraInvito, refreshGuesses, setActive, setFiloneAttivo };
+export { ACTIVE_KEY, STATI_DOC, activeId, activePratica, attachFilone, cambiaStatoDoc, commenta, createPratica, datasetOf, deletePratica, documentiPratica, listPratiche, nextPraticaCode, registraInvito, risolviCommento, rispondiCommento, refreshGuesses, setActive, setFiloneAttivo };

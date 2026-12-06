@@ -12,6 +12,7 @@ import { refreshGuesses } from './pratiche.js';
 import { dbDelete, dbPut } from './db.js';
 import { assignLibCode, exportRegistryCsv } from './libreria.js';
 import { onFiloneChange, onInvitoDocChange, onPraticaChange, onPraticaDelete, onPraticaNew, sendInvito } from './inviti.js';
+import { openNegoziazione } from './negoziazione.js';
 import { addPdfFiles, applySettingsFromForm, renderHome, renderServices, renderSettings, testApi } from './services.js';
 import { addParty, profileSave } from './profile.js';
 import { initLucchetto } from './lucchetto.js';
@@ -134,6 +135,8 @@ function bind() {
   $('inv-filone').addEventListener('change', onFiloneChange);
   $('btn-pratica-new').addEventListener('click', onPraticaNew);
   $('btn-pratica-del').addEventListener('click', onPraticaDelete);
+  $('btn-pratica-neg').addEventListener('click', openNegoziazione);
+  $('btn-neg-back').addEventListener('click', () => show('libreria'));
   $('btn-prof-save').addEventListener('click', profileSave);
   $('btn-prof-party-add').addEventListener('click', addParty);
   $('btn-backup-export').addEventListener('click', exportBackup);
