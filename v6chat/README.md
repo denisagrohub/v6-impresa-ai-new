@@ -2,18 +2,23 @@
 
 Messaggistica interna V6 basata su Matrix: homeserver Synapse + **PWA custom** (`apps/v6chat`) + client Element Web di cortesia.
 
-## La PWA (apps/v6chat)
+## La PWA (dentro apps/impresa, route /chat)
 
-La vera interfaccia di V6 Chat è la PWA nel workspace `apps/v6chat` (Next.js, nessuna dipendenza client oltre React/Next: client Matrix via REST):
+La vera interfaccia di V6 Chat vive in `apps/impresa`, come le altre PWA del gruppo V6 (stesso schema di /sign e /app):
 
-- Login con credenziali V6 verso l'homeserver (`NEXT_PUBLIC_V6CHAT_HOMESERVER`, default `https://v6chat-synapse.onrender.com`).
+- URL: `https://www.v6impresa.it/chat` — stesso dominio della piattaforma, deploy unico Vercel.
+- Codice: route Next.js `apps/impresa/src/app/chat/`, componenti `src/components/chat/`, libreria Matrix `src/lib/chat/` (client via REST, nessuna dipendenza extra).
+- Assets PWA: `apps/impresa/public/chat/` (manifest con scope `/chat`, service worker `/chat/sw.js`, icone).
+- Middleware: `/chat` in `PUBLIC_PATHS` — l'app gestisce da sola i propri accessi (login chat verso l'homeserver), separata dalla sessione impresa.
+
+- Login con credenziali chat verso l'homeserver (`NEXT_PUBLIC_V6CHAT_HOMESERVER`, default `https://v6chat-synapse.onrender.com`).
 - Vista **Tavoli**: gli spazi privati in cui l'utente è stato invitato; chi non è invitato non vede l'esistenza del tavolo.
 - Dentro un tavolo: chat di lavoro (room) con titolo-lavoro e creazione di nuove chat ("Nuova chat di lavoro").
 - Chat real-time via long-polling `/sync`, invio messaggi, raggruppamento, date in italiano.
 - PWA installabile (manifest, service worker, icone, standalone), mobile-first con sidebar drawer.
 - Le room cifrate vengono segnalate ma non decodificate: creare le chat da V6 Chat (non cifrate) o da Element disattivando la cifratura.
 
-Deploy: come gli altri frontend del monorepo (Vercel al push), env var `NEXT_PUBLIC_V6CHAT_HOMESERVER` = URL dell'homeserver Render.
+Deploy: insieme a apps/impresa su Vercel (stesso progetto). Env var da impostare sul progetto Vercel di impresa: `NEXT_PUBLIC_V6CHAT_HOMESERVER` (URL homeserver Render), `NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY` e `NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY` (per le notifiche, vedi sotto).
 
 ## Deploy homeserver su Render
 

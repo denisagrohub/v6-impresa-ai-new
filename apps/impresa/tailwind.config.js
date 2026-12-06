@@ -10,7 +10,10 @@ module.exports = {
         // 13/10/2026 (C-email-hub-2): token brand V6 + state email hub.
         brand: {
           navy:      '#1a2744',
+          navyDeep:  '#131c33',
           terracotta:'#c85a3a',
+          orange:    '#dd6b20',
+          orangeSoft:'#f6ad55',
           sand:      '#fafafa',
           card:      '#ffffff',
           border:    '#e5e7eb',

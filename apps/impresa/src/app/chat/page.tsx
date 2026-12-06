@@ -1,8 +1,8 @@
 import dynamic from 'next/dynamic';
-import { defaultHomeserver, loadSession } from '@/lib/matrix';
-import WarmupGate from '@/components/WarmupGate';
+import { defaultHomeserver, loadSession } from '@/lib/chat/matrix';
+import WarmupGate from '@/components/chat/WarmupGate';
 
-const ChatApp = dynamic(() => import('@/components/ChatApp'), {
+const ChatApp = dynamic(() => import('@/components/chat/ChatApp'), {
   ssr: false,
   loading: () => (
     <div className="flex h-screen items-center justify-center bg-brand-sand">

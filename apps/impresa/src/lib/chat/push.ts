@@ -37,7 +37,7 @@ export async function enablePush(
     return 'denied';
   }
 
-  const registration = await navigator.serviceWorker.register('/sw.js');
+  const registration = await navigator.serviceWorker.register('/chat/sw.js');
   await navigator.serviceWorker.ready;
 
   const vapidKey = process.env.NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY as string;
