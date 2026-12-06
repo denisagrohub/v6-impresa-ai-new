@@ -48,13 +48,49 @@ EOF
   echo "V6 Chat homeserver inizializzato per ${SERVER_NAME}"
 fi
 
+RETENTION_DAYS="${V6CHAT_RETENTION_DAYS:-365}"
+
 python - <<PYEOF
+import os
 import yaml
 
 with open("${DATA_DIR}/homeserver.yaml") as f:
     config = yaml.safe_load(f)
 
 config["listeners"][0]["port"] = int("${PORT}")
+
+config["retention"] = {
+    "enabled": True,
+    "default_lifetime": "${RETENTION_DAYS}d",
+    "allowed_lifetime_min": "7d",
+    "allowed_lifetime_max": "730d",
+    "purge_jobs": [
+        {"longest_max_lifetime": "3d", "interval": "12h"},
+        {"shortest_max_lifetime": "3d", "interval": "1d"},
+    ],
+}
+
+issuer = os.environ.get("V6CHAT_OIDC_ISSUER")
+if issuer:
+    config["oidc_providers"] = [
+        {
+            "idp_id": "v6sso",
+            "idp_name": "V6 SSO",
+            "issuer": issuer,
+            "client_id": os.environ["V6CHAT_OIDC_CLIENT_ID"],
+            "client_secret": os.environ["V6CHAT_OIDC_CLIENT_SECRET"],
+            "scopes": ["openid", "profile", "email"],
+            "user_mapping_provider": {
+                "config": {
+                    "localpart_template": "{{ user.preferred_username }}",
+                    "display_name_template": "{{ user.name }}",
+                    "email_template": "{{ user.email }}",
+                }
+            },
+        }
+    ]
+else:
+    config.pop("oidc_providers", None)
 
 with open("${DATA_DIR}/homeserver.yaml", "w") as f:
     yaml.safe_dump(config, f, default_flow_style=False)

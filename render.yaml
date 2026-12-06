@@ -23,3 +23,7 @@ services:
         sync: false
       - key: V6CHAT_SERVER_NAME
         sync: false
+
+# Facoltativi, da aggiungere in dashboard al servizio v6chat-synapse quando servono:
+#   V6CHAT_RETENTION_DAYS  (default 365)
+#   V6CHAT_OIDC_ISSUER / V6CHAT_OIDC_CLIENT_ID / V6CHAT_OIDC_CLIENT_SECRET  (attiva SSO)

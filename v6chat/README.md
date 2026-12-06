@@ -39,8 +39,27 @@ Da Element Web (loggati come admin):
 
 Chi non è invitato non vede l'esistenza del tavolo.
 
+## App-first: uso da telefono
+
+I consulenti installano **Element X** (Android/iOS) e al login scelgono l'opzione "altro server" indicando `https://v6chat-synapse.onrender.com`. Le notifiche push passano dal gateway ospitato di Element e funzionano senza configurazioni extra: per il pilot è sufficiente. Quando il sistema diventa produzione, la via enterprise è un push gateway self-hosted (Sygnal) con credenziali Firebase/APNs proprie.
+
+## SSO (OIDC)
+
+Facoltativo. Per attivare il login SSO si aggiungono tre env var al servizio `v6chat-synapse` nella dashboard Render e si riavvia:
+
+- `V6CHAT_OIDC_ISSUER` — es. `https://<provider>/realms/v6`
+- `V6CHAT_OIDC_CLIENT_ID`
+- `V6CHAT_OIDC_CLIENT_SECRET`
+
+Con SSO attivo la schermata di login mostra il pulsante "V6 SSO" accanto a password; gli account vengono provisionati al primo login. Finché le var non sono impostate, resta solo l'accesso con password.
+
+## Retention messaggi
+
+Attiva di default: i messaggi più vecchi di **365 giorni** vengono eliminati con job di purge automatici. Si cambia con l'env var `V6CHAT_RETENTION_DAYS` sul servizio `v6chat-synapse` (minimo gestito dal server: 7 giorni, massimo 730). Le room possono avere retention proprie più strette, mai più larghe del massimo.
+
 ## Note operative
 
 - Piano Starter obbligatorio per Synapse: il piano free va in sleep e la chat risulterebbe lenta al risveglio.
 - Nessuna federazione: `trusted_key_servers: []`, il server è privato.
+- Le immagini Docker sono pinnate a versione (Synapse `v1.166.0`, Element Web `v1.12.36`): gli upgrade sono deliberati, non automatici.
 - Il cambio di dominio/domini custom si fa dopo, dal menu Settings → Custom Domains di Render, aggiornando `SYNAPSE_SERVER_NAME` solo se accetti di rigenerare gli account.
