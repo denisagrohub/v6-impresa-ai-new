@@ -15,6 +15,7 @@ import {
   type TimelineEvent,
 } from '@/lib/matrix';
 import LoginScreen from './LoginScreen';
+import { enablePush, pushConfigured } from '@/lib/push';
 
 interface Props {
   initialSession: Session | null;
@@ -33,6 +34,7 @@ export default function ChatApp({ initialSession }: Props) {
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [pushState, setPushState] = useState<'off' | 'on' | 'blocked' | 'na'>('off');
   const clientRef = useRef<V6ChatClient | null>(null);
   const openRoomRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +80,10 @@ export default function ChatApp({ initialSession }: Props) {
         for (const info of infos) map[info.id] = info;
         setRooms(map);
         setView({ kind: 'tavoli', spaceId: null });
+        const hashRoom = typeof window !== 'undefined' ? window.location.hash.match(/^#room=(.+)$/) : null;
+        if (hashRoom && joined.includes(decodeURIComponent(hashRoom[1]))) {
+          setView({ kind: 'chat', roomId: decodeURIComponent(hashRoom[1]) });
+        }
         await client.initialSync();
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Errore di caricamento');
@@ -215,8 +221,21 @@ export default function ChatApp({ initialSession }: Props) {
   useEffect(() => {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      if ('PushManager' in window && 'Notification' in window) {
+        setPushState(Notification.permission === 'granted' ? 'on' : 'off');
+      } else {
+        setPushState('na');
+      }
     }
   }, []);
+
+  async function handleEnablePush() {
+    if (!clientRef.current) return;
+    const result = await enablePush((subscriptionJson, gatewayUrl) =>
+      clientRef.current!.setPusher(subscriptionJson, gatewayUrl),
+    );
+    setPushState(result === 'granted' ? 'on' : result === 'denied' ? 'blocked' : 'na');
+  }
 
   if (!session) {
     return <LoginScreen onLoggedIn={setSession} />;
@@ -229,6 +248,9 @@ export default function ChatApp({ initialSession }: Props) {
         standaloneRooms={standaloneRooms}
         activeRoomId={view.kind === 'chat' ? view.roomId : null}
         userId={session.userId}
+        pushState={pushState}
+        pushAvailable={pushConfigured()}
+        onEnablePush={handleEnablePush}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onOpenRoom={openRoom}
@@ -303,6 +325,9 @@ interface SidebarProps {
   standaloneRooms: RoomInfo[];
   activeRoomId: string | null;
   userId: string;
+  pushState: 'off' | 'on' | 'blocked' | 'na';
+  pushAvailable: boolean;
+  onEnablePush: () => void;
   open: boolean;
   onClose: () => void;
   onOpenRoom: (id: string) => void;
@@ -315,6 +340,9 @@ function Sidebar({
   standaloneRooms,
   activeRoomId,
   userId,
+  pushState,
+  pushAvailable,
+  onEnablePush,
   open,
   onClose,
   onOpenRoom,
@@ -384,6 +412,23 @@ function Sidebar({
             </>
           )}
         </nav>
+
+        {pushAvailable && pushState === 'off' && (
+          <div className="px-4 pb-3">
+            <button
+              onClick={onEnablePush}
+              className="w-full rounded-lg border border-brand-orange/50 bg-brand-orange/10 px-3 py-2.5 text-left text-xs text-white/80 transition hover:bg-brand-orange/20"
+            >
+              <span className="block font-semibold text-brand-orangeSoft">Attiva le notifiche</span>
+              Ricevi i messaggi dei tavoli anche a app chiusa
+            </button>
+          </div>
+        )}
+        {pushAvailable && pushState === 'blocked' && (
+          <div className="px-4 pb-3 text-[11px] leading-snug text-white/40">
+            Notifiche bloccate dal browser: sbloccale dalle impostazioni del sito per ricevere i messaggi.
+          </div>
+        )}
 
         <div className="border-t border-white/10 px-4 py-3">
           <div className="flex items-center gap-3">

@@ -260,6 +260,34 @@ export class V6ChatClient {
     return data.room_id;
   }
 
+  async setPusher(subscriptionJson: string, gatewayUrl: string): Promise<void> {
+    const pushkey = btoa(subscriptionJson);
+    await this.post('/_matrix/client/v3/pushers/set', {
+      pushkey,
+      kind: 'http',
+      app_id: 'it.v6.chat.web',
+      app_display_name: 'V6 Chat',
+      device_display_name: 'V6 Chat Web',
+      lang: 'it',
+      data: { url: `${gatewayUrl}/_matrix/push/v1/notify` },
+      append: false,
+    });
+  }
+
+  async deletePusher(subscriptionJson: string): Promise<void> {
+    const pushkey = btoa(subscriptionJson);
+    await this.post('/_matrix/client/v3/pushers/set', {
+      pushkey,
+      kind: null,
+      app_id: 'it.v6.chat.web',
+      app_display_name: 'V6 Chat',
+      device_display_name: 'V6 Chat Web',
+      lang: 'it',
+      data: {},
+      append: false,
+    });
+  }
+
   async initialSync(): Promise<void> {
     const data = await this.get<{ next_batch: string }>('/_matrix/client/v3/sync?timeout=0');
     this.syncSince = data.next_batch;

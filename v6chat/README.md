@@ -70,6 +70,21 @@ Con SSO attivo la schermata di login mostra il pulsante "V6 SSO" accanto a passw
 
 Attiva di default: i messaggi più vecchi di **365 giorni** vengono eliminati con job di purge automatici. Si cambia con l'env var `V6CHAT_RETENTION_DAYS` sul servizio `v6chat-synapse` (minimo gestito dal server: 7 giorni, massimo 730). Le room possono avere retention proprie più strette, mai più larghe del massimo.
 
+## Notifiche push
+
+Le notifiche a PWA chiusa passano da tre pezzi che funzionano insieme:
+
+1. **PWA** (`apps/v6chat`): il bottone "Attiva le notifiche" nella sidebar chiede il permesso al browser, si iscrive al push con la chiave VAPID (`NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY`) e registra il pusher su Synapse verso il gateway (`NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY`).
+2. **Gateway** (`v6chat/push-gateway`, terzo servizio Render del blueprint): riceve le notifiche da Synapse sul protocollo push di Matrix e le inoltra via web-push al browser dell'agente. iOS richiede la PWA installata in home screen (iOS 16.4+).
+3. **Service worker**: mostra la notifica; il tap sulla notifica apre la PWA direttamente sulla chat del messaggio.
+
+Setup una tantum:
+
+- Genera le chiavi VAPID: `npx web-push generate-vapid-keys` (usarle una sola volta e custodirle: se cambiano, tutte le sottoscrizioni vanno rifatte).
+- Sul servizio Render `v6chat-push-gateway`: `V6CHAT_VAPID_PUBLIC_KEY`, `V6CHAT_VAPID_PRIVATE_KEY`, `V6CHAT_VAPID_SUBJECT` (formato `mailto:...`).
+- Sulla PWA (Vercel o ambiente di deploy): `NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY` (la pubblica) e `NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY` = URL del gateway Render (senza path finale).
+- Se le env var non sono impostate, la PWA nasconde il bottone e funziona senza notifiche.
+
 ## Note operative
 
 - Piano Starter obbligatorio per Synapse: il piano free va in sleep e la chat risulterebbe lenta al risveglio.
