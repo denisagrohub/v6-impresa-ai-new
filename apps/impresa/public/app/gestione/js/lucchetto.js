@@ -16,6 +16,7 @@ const TOKEN_KEY = 'v6-lucchetto-token';
 const METHOD_KEY = 'v6-lucchetto-metodo';
 const REMEMBER_DAYS = 30;
 const LOGIN_TIMEOUT_MS = 8000;
+const MAX_TENTATIVI_HEALTH = 3;
 
 /* Metodi di accesso (fase 4): 'code' e' il codice statico storico (con
  * fallback locale), 'totp' e' l'app authenticator, 'email' il codice
@@ -229,18 +230,39 @@ export async function initLucchetto() {
   }
 
   /* Health in background: non blocca il lucchetto (il cold start di Render
-   * puo' durare ~90s), aggiusta solo i tab quando arriva. */
-  fetch(appApiUrl('/health'), { signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((h) => {
-      if (!h) return;
-      for (const tb of tabs) {
-        if (tb.dataset.metodo === 'totp') tb.hidden = h.totp !== true;
-        if (tb.dataset.metodo === 'email') tb.hidden = h.emaillogin !== true;
-      }
-      if ((metodo === 'totp' && !h.totp) || (metodo === 'email' && !h.emaillogin)) mostraMetodo('code');
-    })
-    .catch(() => { /* server giu': tab visibili, il submit gestira' il 503 */ });
+   * puo' durare ~90s), aggiusta solo i tab quando arriva. Col server che si
+   * addormenta (Render free) il primo tentativo spesso va in timeout: si
+   * riprova con attesa crescente finche' la schermata di login e' aperta, e
+   * l'esito si riflette nella nota di accesso per vederlo anche da telefono. */
+  const statoServer = $('lucchetto-server');
+  let tentativiHealth = 0;
+  function mostraStatoServer(testo) {
+    if (statoServer) statoServer.textContent = testo ? ' \u00b7 ' + testo : '';
+  }
+  function applicaHealth(h) {
+    for (const tb of tabs) {
+      if (tb.dataset.metodo === 'totp') tb.hidden = h.totp !== true;
+      if (tb.dataset.metodo === 'email') tb.hidden = h.emaillogin !== true;
+    }
+    if ((metodo === 'totp' && !h.totp) || (metodo === 'email' && !h.emaillogin)) mostraMetodo('code');
+    mostraStatoServer('server ok');
+  }
+  function riprovaHealth() {
+    if (!overlay.isConnected) return;
+    mostraStatoServer(tentativiHealth >= MAX_TENTATIVI_HEALTH
+      ? 'server non raggiungibile: usa il codice'
+      : 'server lento: riprovo\u2026');
+    if (tentativiHealth < MAX_TENTATIVI_HEALTH) setTimeout(controllaHealth, 45000 * tentativiHealth);
+  }
+  function controllaHealth() {
+    if (!overlay.isConnected) return;
+    tentativiHealth += 1;
+    fetch(appApiUrl('/health'), { signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((h) => { if (h) applicaHealth(h); else riprovaHealth(); })
+      .catch(() => riprovaHealth());
+  }
+  controllaHealth();
 
   /* Riprende l'ultimo metodo usato, se il suo tab e' visibile. */
   const ultimo = ultimoMetodo();
