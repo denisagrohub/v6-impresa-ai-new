@@ -81,6 +81,29 @@
         var sospettoCors = /fetch|network|cors/i.test(msg);
         passo('ERRORE della chiamata', msg + (sospettoCors ? '\n→ tipico di un blocco CORS o di rete sul dispositivo' : ''), 'ko');
       });
+
+    /* Prova dei moduli: cosa serve davvero il browser per il JavaScript
+     * dell'app (status, content-type, primi byte) e se il modulo si lascia
+     * caricare con import dinamico (gli errori di parse/link arrivano qui). */
+    fetch('/app/gestione/js/main.js', { cache: 'no-store' })
+      .then(function (r) {
+        return r.text().then(function (txt) {
+          var inizio = txt.slice(0, 150).replace(/\s+/g, ' ');
+          var html = /<html|<!doctype/i.test(txt.slice(0, 300));
+          passo('File main.js servito dal sito', 'status: ' + r.status + '\ncontent-type: ' + (r.headers.get('content-type') || '?') + '\ndimensione: ' + txt.length + ' byte\ninizio: ' + inizio + (html ? '\n→ ATTENZIONE: sembra HTML, non JavaScript!' : ''), html ? 'ko' : (r.ok ? 'ok' : 'ko'));
+        });
+      })
+      .catch(function (e) {
+        passo('ERRORE scaricando main.js', String(e && (e.name + ': ' + e.message)), 'ko');
+      });
+
+    import('/app/gestione/js/negoziazione.js')
+      .then(function () {
+        passo('Import dinamico del modulo', 'negoziazione.js si carica e si collega correttamente', 'ok');
+      })
+      .catch(function (e) {
+        passo('ERRORE caricando il modulo', String(e && (e.name + ': ' + e.message)) + '\n→ se cita "duplicate export" o "does not provide an export" il file servito è rotto/cambiato', 'ko');
+      });
   </script>
 </body>
 </html>
