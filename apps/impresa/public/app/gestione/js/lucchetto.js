@@ -235,8 +235,8 @@ export async function initLucchetto() {
     .then((h) => {
       if (!h) return;
       for (const tb of tabs) {
-        if (tb.dataset.metodo === 'totp' && h.totp === false) tb.hidden = true;
-        if (tb.dataset.metodo === 'email' && h.emaillogin === false) tb.hidden = true;
+        if (tb.dataset.metodo === 'totp') tb.hidden = h.totp !== true;
+        if (tb.dataset.metodo === 'email') tb.hidden = h.emaillogin !== true;
       }
       if ((metodo === 'totp' && !h.totp) || (metodo === 'email' && !h.emaillogin)) mostraMetodo('code');
     })
