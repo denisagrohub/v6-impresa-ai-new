@@ -5,6 +5,8 @@ FROM vectorim/element-web:v1.12.36
 # niente scrittura in /app a runtime. La config viene servita da
 # /tmp/element-web-config (meccanismo nativo dell'immagine) e la porta si
 # allinea a $PORT di Render tramite gli script in /docker-entrypoint.d/.
+# Il template sta in /etc: Render monta un tmpfs su /tmp che nasconde i file
+# dell'immagine copiati in quella directory.
 COPY --chmod=0755 docker-entrypoint.d/15-v6chat-port.sh /docker-entrypoint.d/15-v6chat-port.sh
 COPY --chmod=0755 docker-entrypoint.d/20-v6chat-config.sh /docker-entrypoint.d/20-v6chat-config.sh
-COPY config.template.json /tmp/v6chat-config.template.json
+COPY config.template.json /etc/v6chat-config.template.json
