@@ -235,9 +235,14 @@ export async function initLucchetto() {
    * riprova con attesa crescente finche' la schermata di login e' aperta, e
    * l'esito si riflette nella nota di accesso per vederlo anche da telefono. */
   const statoServer = $('lucchetto-server');
+  const statoServerText = $('lucchetto-server-text');
+  const statoServerSpin = $('lucchetto-server-spin');
   let tentativiHealth = 0;
-  function mostraStatoServer(testo) {
-    if (statoServer) statoServer.textContent = testo ? ' \u00b7 ' + testo : '';
+  function mostraStatoServer(testo, spin) {
+    if (!statoServer) return;
+    statoServer.classList.toggle('hidden', !testo && !spin);
+    if (statoServerText) statoServerText.textContent = testo ? ' \u00b7 ' + testo : '';
+    if (statoServerSpin) statoServerSpin.classList.toggle('hidden', !spin);
   }
   function applicaHealth(h) {
     for (const tb of tabs) {
@@ -245,18 +250,21 @@ export async function initLucchetto() {
       if (tb.dataset.metodo === 'email') tb.hidden = h.emaillogin !== true;
     }
     if ((metodo === 'totp' && !h.totp) || (metodo === 'email' && !h.emaillogin)) mostraMetodo('code');
-    mostraStatoServer('server ok');
+    mostraStatoServer('server ok', false);
   }
   function riprovaHealth() {
     if (!overlay.isConnected) return;
-    mostraStatoServer(tentativiHealth >= MAX_TENTATIVI_HEALTH
-      ? 'server non raggiungibile: usa il codice'
-      : 'server lento: riprovo\u2026');
-    if (tentativiHealth < MAX_TENTATIVI_HEALTH) setTimeout(controllaHealth, 45000 * tentativiHealth);
+    if (tentativiHealth >= MAX_TENTATIVI_HEALTH) {
+      mostraStatoServer('server non raggiungibile: usa il codice', false);
+      return;
+    }
+    mostraStatoServer('server lento: riprovo\u2026', true);
+    setTimeout(controllaHealth, 45000 * tentativiHealth);
   }
   function controllaHealth() {
     if (!overlay.isConnected) return;
     tentativiHealth += 1;
+    if (tentativiHealth === 1) mostraStatoServer('controllo del server\u2026', true);
     fetch(appApiUrl('/health'), { signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined })
       .then((r) => (r.ok ? r.json() : null))
       .then((h) => { if (h) applicaHealth(h); else riprovaHealth(); })
@@ -307,12 +315,22 @@ export async function initLucchetto() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     msg.classList.add('hidden');
-    if (btn) { btn.disabled = true; btn.textContent = 'Verifica\u2026'; }
+    const btnSpin = $('lucchetto-btn-spin');
+    const btnText = $('lucchetto-btn-text');
+    if (btn) {
+      btn.disabled = true;
+      if (btnSpin) btnSpin.classList.remove('hidden');
+      if (btnText) btnText.textContent = 'Verifica\u2026';
+    }
     let esito;
     try {
       esito = metodo === 'code' ? await verifyCode(input.value) : await verifyMethod(metodo, input.value);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Sblocca'; }
+      if (btn) {
+        btn.disabled = false;
+        if (btnSpin) btnSpin.classList.add('hidden');
+        if (btnText) btnText.textContent = 'Sblocca';
+      }
     }
     if (!esito || !esito.ok) {
       msg.textContent = esito && esito.mode === 'rate'
