@@ -1,4 +1,4 @@
-const CACHE = 'pdf-compilatore-v38';
+const CACHE = 'pdf-compilatore-v39';
 const PDFLIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 const SIGNPAD_URL = 'https://unpkg.com/signature_pad@5/dist/signature_pad.umd.min.js';
 const JSBARCODE_URL = 'https://unpkg.com/jsbarcode@3.11.6/dist/JsBarcode.ean-upc.min.js';
@@ -37,9 +37,17 @@ const ASSETS = [
   ZXING_URL
 ];
 
+/* Installazione tollerante: cache.addAll e' tutto-o-nulla, quindi una sola
+ * risorsa non scaricabile (tipicamente una libreria unpkg bloccata dalla
+ * rete del dispositivo) faceva fallire l'installazione e il device restava
+ * per sempre sul service worker precedente, con il JavaScript vecchio in
+ * cache. Con singole cache.add tollerate mancano al peggio le risorse esterne
+ * (il fetch handler le riprova al bisogno): l'aggiornamento arriva comunque. */
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((cache) => Promise.allSettled(ASSETS.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting())
   );
 });
 
