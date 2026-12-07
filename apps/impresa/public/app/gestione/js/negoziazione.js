@@ -524,5 +524,3 @@ async function renderThreadOfCurrent() {
 /* ---------- status ---------- */
 
 function say(text, kind) { status($('neg-status'), text, kind); }
-
-export { openNegoziazione, renderNegoziazione };
