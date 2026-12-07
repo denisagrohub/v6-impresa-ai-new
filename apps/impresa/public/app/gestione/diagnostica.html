@@ -104,6 +104,18 @@
       .catch(function (e) {
         passo('ERRORE caricando il modulo', String(e && (e.name + ': ' + e.message)) + '\n→ se cita "duplicate export" o "does not provide an export" il file servito è rotto/cambiato', 'ko');
       });
+
+    /* Import di main.js: esegue davvero il punto di ingresso dell'app. Se un
+     * modulo del grafo lancia alla valutazione (es. elemento mancante in
+     * bind()), l'errore esatto arriva qui. */
+    import('/app/gestione/js/main.js')
+      .then(function () {
+        passo('Import dinamico di main.js', 'main.js si carica e si esegue senza errori: il punto di ingresso dell app funziona', 'ok');
+      })
+      .catch(function (e) {
+        var st = String((e && e.stack) || '').split('\n').slice(0, 3).join(' | ');
+        passo('ERRORE ESEGUENDO main.js', String(e && (e.name + ': ' + e.message)) + '\nstack: ' + st + '\n→ questo è il motivo per cui il lucchetto non parte', 'ko');
+      });
   </script>
 </body>
 </html>
