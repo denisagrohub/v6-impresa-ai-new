@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diagnostica accesso — Gestione V6</title>
+  <style>
+    body { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f6f7fb; color: #1e293b; margin: 0; padding: 16px; }
+    .card { max-width: 640px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; }
+    h1 { font-size: 1.1rem; margin: 0 0 4px; }
+    p.sub { color: #64748b; font-size: 0.85rem; margin: 0 0 14px; }
+    .step { padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 8px; font-size: 0.9rem; }
+    .step b { display: block; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; margin-bottom: 4px; }
+    .ok { border-color: #86efac; background: #f0fdf4; }
+    .ko { border-color: #fca5a5; background: #fef2f2; }
+    .pend { border-color: #fcd34d; background: #fffbeb; }
+    pre { white-space: pre-wrap; word-break: break-all; margin: 4px 0 0; font-size: 0.78rem; color: #334155; }
+    textarea { width: 100%; height: 180px; font-size: 0.75rem; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px; box-sizing: border-box; }
+    button { margin-top: 8px; padding: 10px 14px; border: 0; border-radius: 10px; background: #4338ca; color: #fff; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Diagnostica accesso — Gestione V6</h1>
+    <p class="sub">Pagina temporanea: verifica la chiamata al server di accesso nella stessa identica condizione della PWA (stessa origine, stesso browser). Nessun dato viene inviato da questa pagina.</p>
+    <div id="out"></div>
+    <textarea id="raw" readonly></textarea>
+    <button type="button" id="copy">Copia risultato</button>
+  </div>
+  <script>
+    var righe = [];
+    var out = document.getElementById('out');
+    var raw = document.getElementById('raw');
+    function passo(titolo, corpo, stato) {
+      righe.push('[' + titolo + '] ' + (corpo || ''));
+      var div = document.createElement('div');
+      div.className = 'step ' + (stato || '');
+      var b = document.createElement('b');
+      b.textContent = titolo;
+      var pre = document.createElement('pre');
+      pre.textContent = corpo || '';
+      div.appendChild(b);
+      div.appendChild(pre);
+      out.appendChild(div);
+      raw.value = righe.join('\n');
+    }
+    document.getElementById('copy').addEventListener('click', function () {
+      raw.select();
+      try { navigator.clipboard.writeText(raw.value); document.getElementById('copy').textContent = 'Copiato'; } catch (_) { document.execCommand('copy'); }
+    });
+
+    var DEFAULT_API_BASE = 'https://v6-document-api.onrender.com/api';
+    var salvato = '';
+    try {
+      var st = JSON.parse(localStorage.getItem('pdf-compilatore-settings') || '{}');
+      salvato = String(st.apiBase || '').trim();
+    } catch (_) {}
+    var base = salvato || DEFAULT_API_BASE;
+    var healthUrl = (base.replace(/\/+$/, '').indexOf('/api', base.length - 4) === -1)
+      ? base.replace(/\/+$/, '') + '/api/health'
+      : base.replace(/\/+$/, '') + '/health';
+
+    passo('Browser', navigator.userAgent);
+    passo('Origine pagina', location.origin);
+    passo('URL API salvato nelle impostazioni', salvato ? salvato : '(nessuno: si usa il default)');
+    passo('URL health effettivo', healthUrl);
+    passo('Supporto AbortSignal.timeout', ('timeout' in AbortSignal) ? 'sì (timeout 20s attivo)' : 'NO: i timeout non funzionano in questo browser', ('timeout' in AbortSignal) ? 'ok' : 'ko');
+
+    passo('Chiamata in corso…', 'attesa risposta dal server', 'pend');
+    var opts = { cache: 'no-store' };
+    if ('timeout' in AbortSignal) opts.signal = AbortSignal.timeout(20000);
+    var t0 = Date.now();
+    fetch(healthUrl, opts)
+      .then(function (r) {
+        return r.text().then(function (txt) {
+          passo('Risposta HTTP', 'status: ' + r.status + ' (' + (Date.now() - t0) + ' ms)\ncontent-type: ' + (r.headers.get('content-type') || '?') + '\ncors: ' + (r.type || '?') + '\ncorpo: ' + txt, r.ok ? 'ok' : 'ko');
+        });
+      })
+      .catch(function (e) {
+        var msg = String(e && (e.name + ': ' + e.message));
+        var sospettoCors = /fetch|network|cors/i.test(msg);
+        passo('ERRORE della chiamata', msg + (sospettoCors ? '\n→ tipico di un blocco CORS o di rete sul dispositivo' : ''), 'ko');
+      });
+  </script>
+</body>
+</html>
