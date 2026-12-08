@@ -4,7 +4,7 @@ import { sanitizePdfText, wrapPdfText } from './analisi.js';
 import { bpNum, fmtEur, fmtNum } from './bp.js';
 import { renderArchive } from './compilatore.js';
 import { contabFiscalClass, renderContabEvents, renderContabFiscal } from './contab-extra.js';
-import { TESSERACT_URL, apiBase, bytesToB64, hideLoader, loadPdfLib, loadScript, otsStamp, sendOnce, setLoaderText, sha256Hex, showLoader, state, status, wakeServer } from './core.js';
+import { $, TESSERACT_URL, apiBase, bytesToB64, hideLoader, loadPdfLib, loadScript, otsStamp, sendOnce, setLoaderText, sha256Hex, showLoader, state, status, wakeServer } from './core.js';
 import { MOVEMENTS, archiveAdd, archivePut, openDb } from './db.js';
 import { profileGet } from './profile.js';
 

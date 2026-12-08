@@ -1,7 +1,7 @@
 /* PWA V6 — Analisi Aziendale (Matrice di Kairos) */
 
 import { renderArchive, stripAccents } from './compilatore.js';
-import { apiBase, bytesToB64, hideLoader, loadPdfLib, otsStamp, sendOnce, setLoaderText, sha256Hex, show, showLoader, state, status, wakeServer } from './core.js';
+import { $, apiBase, bytesToB64, hideLoader, loadPdfLib, otsStamp, sendOnce, setLoaderText, sha256Hex, show, showLoader, state, status, wakeServer } from './core.js';
 import { archiveAdd, archivePut } from './db.js';
 
 /* ---------- analisi aziendale (Matrice di Kairos) ---------- */

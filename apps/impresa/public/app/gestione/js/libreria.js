@@ -4,7 +4,7 @@
  * documenti gestito dall'app, allineato al Registro_Documenti_V6_interno.xlsx.
  */
 
-import { state, status } from './core.js';
+import { $, state, status } from './core.js';
 import { attachFilone } from './pratiche.js';
 import { ctrGet, ctrPut, regAdd, regAll, regDelete } from './db.js';
 
