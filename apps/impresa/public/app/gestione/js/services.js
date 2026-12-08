@@ -5,7 +5,7 @@ import { renderContab } from './contab.js';
 import { renderLibreria } from './libreria.js';
 import { renderMagazzino } from './magazzino.js';
 import { renderSignHub } from './sign.js';
-import { PROFILE_KEYS, apiBase, applyLogo, extractQuestions, saveSettings, show, state, status } from './core.js';
+import { $, PROFILE_KEYS, apiBase, applyLogo, extractQuestions, saveSettings, show, state, status } from './core.js';
 import { prefillAnalisi, renderProfile } from './profile.js';
 import { dbAll, dbDelete, dbPut } from './db.js';
 

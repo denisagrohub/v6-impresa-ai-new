@@ -2,7 +2,7 @@
 
 import { mkAnalisiBtn, sanitizePdfText, wrapPdfText } from './analisi.js';
 import { renderArchive } from './compilatore.js';
-import { apiBase, bytesToB64, hideLoader, loadPdfLib, otsStamp, sendOnce, setLoaderText, sha256Hex, show, showLoader, state, status, wakeServer } from './core.js';
+import { $, apiBase, bytesToB64, hideLoader, loadPdfLib, otsStamp, sendOnce, setLoaderText, sha256Hex, show, showLoader, state, status, wakeServer } from './core.js';
 import { archiveAdd, archivePut } from './db.js';
 
 /* ---------- business plan / project finance ---------- */

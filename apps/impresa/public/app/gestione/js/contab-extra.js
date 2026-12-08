@@ -3,7 +3,7 @@
 import { sanitizePdfText, wrapPdfText } from './analisi.js';
 import { bpNum, fmtEur, fmtNum } from './bp.js';
 import { contabMonthLabel, contabSettings, contabSuggestCategory, movAdd, movAll, renderMovements } from './contab.js';
-import { hideLoader, loadPdfLib, loadScript, sha256Hex, showLoader, state, status } from './core.js';
+import { $, hideLoader, loadPdfLib, loadScript, sha256Hex, showLoader, state, status } from './core.js';
 
 /* ---------- import XML/CSV, ZIP commercialista, relazione spese, scadenze, consulente fiscale ---------- */
 
