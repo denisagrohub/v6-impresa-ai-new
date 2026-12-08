@@ -23,6 +23,8 @@ const $ = (id) => document.getElementById(id);
 
 const PDFLIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 const SIGNPAD_URL = 'https://unpkg.com/signature_pad@5/dist/signature_pad.umd.min.js';
+const PDFJS_URL = 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js';
+const PDFJS_WORKER_URL = 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
 const DEFAULT_API_BASE = 'https://v6-document-api.onrender.com/api';
 const SIG_STORE = 'v6-sign-signature';
 
@@ -65,6 +67,12 @@ function loadScript(url, errText) {
 
 async function loadPdfLib() { await loadScript(PDFLIB_URL, 'Impossibile scaricare pdf-lib'); }
 async function loadSignPad() { await loadScript(SIGNPAD_URL, 'Impossibile scaricare la libreria firma'); }
+async function loadPdfJs() {
+  await loadScript(PDFJS_URL, 'Impossibile scaricare il visualizzatore PDF');
+  if (window.pdfjsLib && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+  }
+}
 
 async function sha256Hex(data) {
   const buf = data instanceof Uint8Array ? data : new TextEncoder().encode(String(data));
@@ -422,7 +430,8 @@ async function boot() {
     state.info = cached.info || { email: cached.email, notifyTo: cached.email, doc: { name: cached.name, sha256: cached.docSha }, fields: [] };
     state.finalBytes = cached.final.bytes;
     state.ots = cached.ots || null;
-    $('done-to').textContent = state.info.notifyTo || state.info.email;
+    $('done-to').textContent = state.info.email + (state.info.notifyTo && state.info.notifyTo !== state.info.email
+      ? ' (in copia: ' + state.info.notifyTo + ')' : '');
     show('view-done');
     if (cached.final.sent) {
       status('done-status', '✅ Il documento firmato era già stato inviato: chiudo definitivamente la pratica.', 'ok');
@@ -510,11 +519,62 @@ async function boot() {
   $('inv-exp').textContent = fmtDate(new Date(state.info.exp).toISOString());
   $('inv-nfields').textContent = state.info.fields.length + (state.info.fields.length === 1 ? ' campo da completare' : ' campi da completare');
   show('view-open');
+  applicaGateStato();
+  void caricaFirmatari();
   void caricaNegoziazione();
   if (offline || state._fromCache) {
     status('open-status', offline
       ? '↻ Server non raggiungibile: pratica ripresa dalla memoria del dispositivo (offline). Per l’invio finale servirà la rete.'
       : '↻ Documento ripreso dalla memoria del dispositivo (il server l’aveva perso per un riavvio).', 'info');
+  }
+}
+
+/* Gate firma autorevole (Fase B): se il server riporta la pratica in
+ * negoziazione (o già firmata da tutti), 'Inizia' si disabilita: si può
+ * leggere il documento e chiedere modifiche, ma la firma si sblocca solo
+ * quando V6 approva la versione (POST /app/pratica/stato). Mentre il gate
+ * è chiuso un leggero polling (ogni 30s) ri-verifica lo stato: appena V6
+ * approva, la firma si sblocca da sola senza dover ricaricare la pagina. */
+const GATE_POLL_MS = 30000;
+let gatePollTimer = null;
+
+function fermaGatePoll() {
+  if (gatePollTimer) {
+    clearInterval(gatePollTimer);
+    gatePollTimer = null;
+  }
+}
+
+async function riapriGateSeApprovata() {
+  if (!state.token) return;
+  try {
+    const r = await verifyInvite(state.token);
+    if (r.ok && r.data && r.data.ok && r.data.stato !== state.info.stato) {
+      state.info.stato = r.data.stato;
+      applicaGateStato();
+      if (state.info.stato !== 'in_negoziazione' && state.info.stato !== 'firmato') {
+        status('open-status', '✅ Approvato: il documento è pronto, puoi firmare.', 'ok');
+      }
+    }
+  } catch (_) { /* offline: si riprova al prossimo giro */ }
+}
+
+function applicaGateStato() {
+  const btn = $('btn-start');
+  if (!btn || !state.info) return;
+  fermaGatePoll();
+  if (state.info.stato === 'in_negoziazione') {
+    btn.disabled = true;
+    btn.textContent = '⏸️ Firma in attesa di approvazione';
+    status('open-status', '⏸️ Il documento è in negoziazione: V6 Impresa deve approvare la versione prima della firma. Puoi leggerlo e chiedere una modifica qui sotto. Appena è approvato, la firma si sblocca da sola.', 'info');
+    gatePollTimer = setInterval(() => { void riapriGateSeApprovata(); }, GATE_POLL_MS);
+  } else if (state.info.stato === 'firmato') {
+    btn.disabled = true;
+    btn.textContent = '✅ Documento già firmato';
+    status('open-status', '✅ Questo documento risulta già firmato da tutti: non serve la tua firma.', 'info');
+  } else {
+    btn.disabled = false;
+    btn.textContent = '▶️ Inizia';
   }
 }
 
@@ -775,6 +835,96 @@ async function anchorOts(shaHex) {
   } catch (_) { return null; }
 }
 
+/* ---------- visualizzatore del documento (leggere prima di firmare) ----------
+ * Il firmatario deve poter leggere il documento PRIMA di decidere se firmarlo
+ * o chiedere una modifica: la pagina si apre dentro V6 Sign (pdf.js), senza
+ * download e senza uscire dall'app. Best-effort: se il visualizzatore non
+ * parte, la firma resta disponibile come sempre. */
+
+let _viewerAperto = false;
+
+async function toggleVisualizzatore() {
+  const panel = $('doc-view');
+  const btn = $('btn-doc-view');
+  if (!panel || !btn) return;
+  if (_viewerAperto) {
+    panel.classList.add('hidden');
+    btn.textContent = '\ud83d\udc41\ufe0f Leggi il documento';
+    _viewerAperto = false;
+    return;
+  }
+  _viewerAperto = true;
+  btn.textContent = '\ud83d\udc41\ufe0f Nascondi il documento';
+  if (panel.dataset.ready === '1') { panel.classList.remove('hidden'); return; }
+  panel.classList.remove('hidden');
+  status('doc-view-status', 'Apro il documento\u2026', 'info');
+  try {
+    await loadPdfJs();
+    const lib = window.pdfjsLib;
+    const pdf = await lib.getDocument({ data: state.bytes.slice() }).promise;
+    const holder = $('doc-view-pages');
+    holder.innerHTML = '';
+    const max = Math.min(pdf.numPages, 30);
+    for (let i = 1; i <= max; i++) {
+      const page = await pdf.getPage(i);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(Math.max((holder.clientWidth - 4) / base.width, 0.4), 2);
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.className = 'doc-page';
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      holder.appendChild(canvas);
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    }
+    panel.dataset.ready = '1';
+    if (max < pdf.numPages) {
+      status('doc-view-status', 'Visualizzate le prime ' + max + ' di ' + pdf.numPages + ' pagine.', 'info');
+    } else {
+      hideStatus('doc-view-status');
+    }
+  } catch (err) {
+    status('doc-view-status', '\u274c Visualizzatore non disponibile (' + err.message + '): puoi comunque firmare.', 'err');
+  }
+}
+
+/* Firma condivisa (multi-firmatario): il server raggruppa gli eventi per
+ * documento, quindi l'invitato vede chi ha gia' firmato prima di lui e con
+ * quale ordine; la stessa lista entra nella catena del certificato. Fail-open:
+ * senza server il pannello resta nascosto e si firma come sempre. */
+async function caricaFirmatari() {
+  const box = $('cosign-box');
+  if (!box || !state.info) return;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(apiBase() + '/app/invite/events?token=' + encodeURIComponent(state.token), { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) return;
+    const data = await res.json();
+    const events = (data && data.ok && Array.isArray(data.events)) ? data.events : [];
+    /* Posizione nel routing ordinato (Fase B): 'Sei il firmatario 2 di 3'. */
+    const pos = $('cosign-pos');
+    if (pos && (Number(state.info.seq) > 1 || Number(state.info.signers) > 1)) {
+      pos.textContent = 'Sei il firmatario ' + (Number(state.info.seq) || 1) + ' di ' + (Number(state.info.signers) || 1) +
+        (events.length ? ' · ' + events.length + ' firma/e già apposta/e' : ' · nessuna firma ancora apposta');
+    }
+    if (!events.length) return;
+    const list = $('cosign-list');
+    list.innerHTML = '';
+    for (const ev of events) {
+      const div = document.createElement('div');
+      div.className = 'cosign-riga';
+      const b = document.createElement('b');
+      b.textContent = '\u270d\ufe0f ' + (ev.email || 'firmatario') + ' \u00b7 ';
+      div.appendChild(b);
+      div.appendChild(document.createTextNode(fmtDate(ev.signed_at)));
+      list.appendChild(div);
+    }
+    box.classList.remove('hidden');
+  } catch (_) { /* fail-open */ }
+}
+
 /* ---------- richiesta di modifica (contrattazione, minimal) ----------
  * Il firmatario, col token del suo invito, chiede una modifica sulla versione
  * che deve firmare: la richiesta finisce nella pratica V6 (server) e da lì
@@ -835,6 +985,10 @@ async function inviaRichiestaModifica() {
       state.mieRichieste.push(r.data.comment);
       $('neg-testo').value = '';
       renderMieRichieste();
+      /* La richiesta riporta la pratica in negoziazione ANCHE sul server: il
+       * gate firma si chiude subito, senza aspettare la prossima verify. */
+      state.info.stato = 'in_negoziazione';
+      applicaGateStato();
       status(box, '✅ Richiesta inviata a V6 Impresa: riceverai il documento aggiornato o una risposta nella pratica.', 'ok');
     } else {
       status(box, 'Richiesta non inviata (' + (r.status || 'rete') + '): riprova tra poco o avvisa V6 Impresa.', 'err');
@@ -1271,6 +1425,12 @@ async function finish() {
     try {
       state.pratica = await fetchPratica(await sha256Hex(state.finalBytes));
     } catch (_) { state.pratica = null; }
+    /* Fase B: il firmato pre-certificato con firme e risposte va in archivio
+     * sul server: quando tutti hanno caricato, il server assembla il documento
+     * finale unico con tutte le firme e lo manda a tutti via email. Fail-open:
+     * se l'archivio fallisce la firma prosegue come sempre (copia via email). */
+    const uploaded = await uploadSigned();
+    if (uploaded === false) return;
     /* Certificato di firma: pagina finale allegata al firmato. Se qualcosa va
      * storto (es. loghi non raggiungibili) la firma parte comunque senza. */
     try {
@@ -1289,19 +1449,96 @@ async function finish() {
   await sendSigned();
 }
 
+/* Fase B: archivio del firmato sul server (pre-certificato + firme + risposte).
+ * Quando tutti i firmatari attesi hanno caricato, il server assembla il
+ * documento finale unico. Ritorna false SOLO se il server blocca la firma
+ * (409: pratica in negoziazione); gli altri insuccessi sono fail-open. */
+async function uploadSigned() {
+  const signs = [];
+  for (const q of state.questions) {
+    if (q.type !== 'sign' || !q.target) continue;
+    const png = state.signatures.get(q.info.name);
+    if (!png) continue;
+    signs.push({
+      name: q.info.name,
+      pageIndex: q.target.pageIndex,
+      rect: [q.target.rect.x, q.target.rect.y, q.target.rect.width, q.target.rect.height],
+      pngBase64: bytesToB64(png)
+    });
+  }
+  const body = {
+    token: state.token,
+    pdfBase64: bytesToB64(state.finalBytes),
+    signedSha256: await sha256Hex(state.finalBytes),
+    answers: Object.fromEntries(state.answers),
+    signs
+  };
+  let r = await post('/app/invite/signed', body);
+  if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
+    const awake = await wakeServer();
+    if (awake) r = await post('/app/invite/signed', body);
+  }
+  if (r.ok && r.data && r.data.finalReady) state._finalReady = true;
+  if (r.status === 409) {
+    status('form-status', '⏸️ ' + ((r.data && r.data.error) || 'Firma bloccata: il documento è in negoziazione.'), 'err');
+    const btn = $('btn-next');
+    btn.disabled = false;
+    btn.textContent = '⏸️ In attesa di approvazione';
+    return false;
+  }
+  return true;
+}
+
+/* Documento finale unico (Fase B): se il server l'ha assemblato (tutte le
+ * firme apposte), il done offre il download del completo. Fail-open: se non
+ * c'è (firma singola, server freddo o assemblaggio saltato) il bottone non
+ * compare e resta la copia firmata personale. */
+async function checkFinal() {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 10000);
+    const res = await fetch(apiBase() + '/app/invite/final?token=' + encodeURIComponent(state.token), { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) return;
+    state.finalDocBytes = new Uint8Array(await res.arrayBuffer());
+    $('btn-final').classList.remove('hidden');
+  } catch (_) { /* senza documento finale resta la copia personale */ }
+}
+
+function downloadFinal() {
+  if (!state.finalDocBytes || !state.info) return;
+  const dot = state.info.doc.name.lastIndexOf('.');
+  const base = dot > 0 ? state.info.doc.name.slice(0, dot) : state.info.doc.name;
+  const blob = new Blob([state.finalDocBytes], { type: 'application/pdf' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = base + '-completo-firmato.pdf';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  status('done-status', '✅ Documento completo con tutte le firme salvato sul dispositivo.', 'ok');
+}
+
 /* Solo trasporto: invio del firmato con wake server in caso di cold start.
  * Non tocca l'interfaccia, così è riutilizzabile anche dalla ripresa in cache. */
 async function deliverSigned() {
   const dot = state.info.doc.name.lastIndexOf('.');
   const base = dot > 0 ? state.info.doc.name.slice(0, dot) : state.info.doc.name;
   const outName = base + '-firmato.pdf';
+  /* La copia firmata con il certificato arriva al firmatario (la stessa email
+   * dell'invito) e in copia all'amministrazione (notifyTo): come in DocuSign e
+   * Adobe, chi firma riceve la copia completa senza doverla chiedere. */
+  const destinatari = [state.info.email];
+  const notify = String(state.info.notifyTo || '').trim();
+  if (notify && notify.toLowerCase() !== state.info.email.toLowerCase()) destinatari.push(notify);
   const payload = {
-    to: state.info.notifyTo || state.info.email,
-    subject: 'Documento firmato — ' + state.info.doc.name,
-    body: 'Documento firmato tramite V6 Sign.\nDocumento: ' + state.info.doc.name +
+    to: destinatari,
+    token: state.token,
+    subject: 'Copia firmata e certificato — ' + state.info.doc.name,
+    body: 'La firma è completa: grazie.\nIn allegato trovi la copia firmata del documento "' + state.info.doc.name +
+      '" con il certificato di firma V6 (firmatari, orari, impronte e ancoraggio temporale)' +
+      (state.ots && state.ots.proof ? ' e la prova OpenTimestamps (.ots).' : '.') +
       '\nFirmatario: ' + state.info.email + '\nData: ' + new Date().toLocaleString('it-IT') +
-      '\nAllegati: documento firmato + certificato di firma' +
-      (state.ots && state.ots.proof ? ' + prova OpenTimestamps (.ots).' : '.'),
+      '\nIl certificato si può verificare scannerizzando il QR code presente al suo interno.',
     attachments: [{ filename: outName, content: bytesToB64(state.finalBytes) }]
       .concat(state.ots && state.ots.proof
         ? [{ filename: base + '-firmato.ots', content: state.ots.proof }]
@@ -1340,10 +1577,11 @@ async function sendSigned() {
     btn.textContent = '🔄 Riprova l\'invio';
     return;
   }
-  $('done-to').textContent = res.payload.to;
+  $('done-to').textContent = Array.isArray(res.payload.to) ? res.payload.to.join(', ') : res.payload.to;
   show('view-done');
   status('done-status', '✅ Il documento firmato è stato inviato.', 'ok');
   await cacheDel(state.token);
+  void checkFinal();
 }
 
 function downloadSigned() {
@@ -1400,8 +1638,10 @@ $('btn-identity-go').addEventListener('click', startIdentity);
 $('btn-next').addEventListener('click', advance);
 $('btn-back').addEventListener('click', () => show('view-open'));
 $('btn-start').addEventListener('click', startSigning);
+$('btn-doc-view').addEventListener('click', toggleVisualizzatore);
 $('btn-neg-send').addEventListener('click', inviaRichiestaModifica);
 $('btn-download').addEventListener('click', downloadSigned);
+$('btn-final').addEventListener('click', downloadFinal);
 $('btn-install').addEventListener('click', async () => {
   if (!installEvt) return;
   installEvt.prompt();

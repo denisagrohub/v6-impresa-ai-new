@@ -447,10 +447,18 @@ async function sendOnce(payload) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 120000);
   try {
+    /* Il server ora richiede una credenziale: qui va il token admin del
+     * lucchetto (invio aziendale, destinatari liberi). Letto direttamente da
+     * storage per evitare un'importazione circolare con lucchetto.js. */
+    let token = null;
+    try {
+      const rec = JSON.parse(localStorage.getItem('v6-lucchetto-token') || 'null');
+      token = rec && rec.token && (!rec.exp || Date.now() < rec.exp) ? rec.token : null;
+    } catch (_) { token = null; }
     const res = await fetch(apiBase() + '/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(token ? { ...payload, token } : payload),
       signal: ctrl.signal
     });
     const data = await res.json().catch(() => ({}));

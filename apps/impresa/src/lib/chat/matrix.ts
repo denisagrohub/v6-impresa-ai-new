@@ -15,6 +15,20 @@ export interface RoomInfo {
   memberCount: number;
   lastActivity: number;
   encrypted: boolean;
+  /* 'bianco' = trattativa con controparte esterna (stiletto visivo dedicato). */
+  tipo?: string;
+  /* ID Matrix dei membri che hanno effettuato il join (per riutilizzare le
+   * chat dirette esistenti invece di crearne una per ogni tocco). */
+  membri?: string[];
+}
+
+/* Stato di attività di una persona (presenza Matrix: è il meccanismo con cui
+ * WhatsApp/Telegram mostrano «online» e «ultimo accesso»). */
+export interface StatoPresenza {
+  presenza: 'online' | 'unavailable' | 'offline';
+  attivoOra: boolean;
+  ultimoAccessoAgo: number;
+  messaggio?: string;
 }
 
 export interface ChatMessage {
@@ -24,7 +38,50 @@ export interface ChatMessage {
   body: string;
   ts: number;
   pending?: boolean;
+  /* 'debrief' = riassunto della discussione (bot o manuale), 'call' = annuncio
+   * di call avviata/terminata. Assente = messaggio normale. */
+  tipo?: 'normale' | 'debrief' | 'call';
+  versione?: number;
+  aggiornamento?: boolean;
+  /* Solo per tipo 'call': azione speciale del bot, es. 'promemoria-debrief'
+   * (il bot scrive a fine+30min per ricordare il debrief della call). */
+  azione?: string;
+  /* File allegato (m.file/m.image/m.audio/m.video): url e' mxc://, il download
+   * passa dal homeserver col token di sessione (media autenticato). */
+  allegato?: { nome: string; url: string; mimetype: string; size: number; msgtype: string };
+  /* Messaggio a cui questo risponde (m.in_reply_to): autore e testo citati. */
+  rispostaA?: { id: string; autore: string; testo: string };
+  /* Reazioni aggregate per emoji: { emoji: { count, mioEventId } }. */
+  reazioni?: Record<string, { count: number; mioEventId?: string }>;
+  /* Il messaggio e' stato modificato (m.replace aggregato). */
+  modificato?: boolean;
 }
+
+/* Dispositivo/sessione attiva dell'account (GET /devices): da cui far girare
+ * la gestione delle sessioni in-app (revoke con password, esci da tutti). */
+export interface Dispositivo {
+  device_id: string;
+  display_name?: string;
+  last_seen_ts?: number;
+  last_seen_ip?: string;
+}
+
+/* Eventi effimeri del sync (NON nella timeline): typing e ricevute di lettura.
+ * E' il meccanismo con cui WhatsApp mostra "sta scrivendo..." e "Visto". */
+export interface EventoEphemeral {
+  roomId: string;
+  typing?: string[];
+  /* eventId -> timestamp dell'ultima ricevuta m.read. */
+  ricevute?: Record<string, number>;
+}
+
+/* Estrae il target (event_id) di una relazione (m.relates_to) da un evento. */
+function targetRelazione(ev: { content?: { 'm.relates_to'?: { rel_type?: string; event_id?: string; 'm.in_reply_to'?: { event_id?: string } } } }): string {
+  const rel = ev.content?.['m.relates_to'];
+  return rel?.event_id || rel?.['m.in_reply_to']?.event_id || '';
+}
+
+const MSGTYPE_ALLEGATI = ['m.file', 'm.image', 'm.audio', 'm.video'];
 
 const SESSION_KEY = 'v6chat.session';
 
@@ -87,6 +144,7 @@ export interface TimelineEvent {
   sender?: string;
   origin_server_ts?: number;
   state_key?: string;
+  redacts?: string;
   content?: {
     msgtype?: string;
     body?: string;
@@ -95,8 +153,19 @@ export interface TimelineEvent {
     membership?: string;
     room_type?: string;
     via?: string[];
+    tipo?: string;
+    versione?: number;
+    aggiornamento?: boolean;
+    azione?: string;
+    url?: string;
+    info?: { mimetype?: string; size?: number; duration?: number };
+    'm.relates_to'?: { rel_type?: string; event_id?: string; key?: string; 'm.in_reply_to'?: { event_id?: string } };
+    'm.new_content'?: { body?: string; msgtype?: string };
   };
 }
+
+/* Cache degli URL blob degli allegati (per <audio>/<img> senza ri-scaricare). */
+const urlAllegatiCache = new Map<string, string>();
 
 export class V6ChatClient {
   private session: Session;
@@ -162,6 +231,10 @@ export class V6ChatClient {
       lastActivity: Date.now(),
       encrypted: false,
     };
+    for (const ev of events['it.v6.tipo'] || []) {
+      const content = (ev as { content?: { tipo?: string } }).content || {};
+      if (content.tipo) info.tipo = content.tipo;
+    }
     for (const ev of events['m.room.create'] || []) {
       const content = (ev as { content?: { room_type?: string } }).content || {};
       info.isSpace = content.room_type === 'm.space';
@@ -184,42 +257,255 @@ export class V6ChatClient {
       }
     }
     for (const ev of events['m.room.member'] || []) {
-      const evAny = ev as { content?: { membership?: string } };
+      const evAny = ev as { state_key?: string; content?: { membership?: string } };
       if (evAny.content && evAny.content.membership === 'join') {
         info.memberCount += 1;
+        if (evAny.state_key) {
+          if (!info.membri) info.membri = [];
+          info.membri.push(evAny.state_key);
+        }
       }
     }
     return info;
   }
 
-  async getMessages(roomId: string, limit = 60): Promise<ChatMessage[]> {
-    const data = await this.get<{ chunk?: unknown[] }>(
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=${limit}&filter=${encodeURIComponent('{"types":["m.room.message"]}')}`,
-    );
-    const chunk = data.chunk || [];
-    return chunk
-      .filter((ev) => {
-        const content = (ev as { content?: { msgtype?: string } }).content || {};
-        return content.msgtype === 'm.text' || content.msgtype === 'm.emote' || content.msgtype === 'm.notice';
-      })
-      .map((ev) => {
-        const e = ev as { event_id: string; sender: string; origin_server_ts: number; content?: { body?: string } };
-        return {
-          id: e.event_id,
-          roomId,
-          sender: e.sender,
-          body: e.content?.body || '',
-          ts: e.origin_server_ts,
-        };
-      })
-      .reverse();
+  /* Presenza di una persona: null se l'homeserver non risponde o ha la
+   * presenza disattivata (l'interfaccia mostra «—» e nessun errore). */
+  async getPresenza(userId: string): Promise<StatoPresenza | null> {
+    try {
+      const data = await this.get<{
+        presence: string;
+        currently_active?: boolean;
+        last_active_ago?: number;
+        status_msg?: string;
+      }>(`/_matrix/client/v3/presence/${encodeURIComponent(userId)}/status`);
+      return {
+        presenza:
+          data.presence === 'online' ? 'online' : data.presence === 'unavailable' ? 'unavailable' : 'offline',
+        attivoOra: !!data.currently_active,
+        ultimoAccessoAgo: data.last_active_ago ?? 0,
+        messaggio: data.status_msg || undefined,
+      };
+    } catch {
+      return null;
+    }
   }
 
-  async sendMessage(roomId: string, body: string): Promise<ChatMessage> {
+  /* Chat diretta con una persona (senza nome: il titolo è il contatto).
+   * is_direct + preset trusted_private_chat sono la convenzione Matrix. */
+  async createDM(userId: string): Promise<string> {
+    const data = await this.post<{ room_id: string }>('/_matrix/client/v3/createRoom', {
+      name: displayName(userId),
+      preset: 'trusted_private_chat',
+      is_direct: true,
+      invite: [userId],
+    });
+    return data.room_id;
+  }
+
+  /* Cronologia con aggregazione enterprise: reazioni (m.reaction aggregate
+   * per emoji), modifiche (m.replace: ultima vince, "(modificato)"), cancelli
+   * (m.room.redaction: il messaggio sparisce) e risposte (m.in_reply_to). */
+  async getMessages(roomId: string, limit = 60): Promise<ChatMessage[]> {
+    const data = await this.get<{ chunk?: unknown[] }>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=${limit}&filter=${encodeURIComponent(
+        '{"types":["m.room.message","m.reaction","m.room.redaction"]}',
+      )}`,
+    );
+    const chunk = data.chunk || [];
+    const messaggi = new Map<string, ChatMessage>();
+    const reazioni = new Map<string, Record<string, { count: number; mioEventId?: string }>>();
+    const redatti = new Set<string>();
+    for (const ev of chunk) {
+      const e = ev as {
+        event_id?: string;
+        sender?: string;
+        type?: string;
+        redacts?: string;
+        content?: {
+          msgtype?: string;
+          body?: string;
+          url?: string;
+          info?: { mimetype?: string; size?: number };
+          versione?: number;
+          aggiornamento?: boolean;
+          azione?: string;
+          'm.relates_to'?: { rel_type?: string; event_id?: string; key?: string; 'm.in_reply_to'?: { event_id?: string } };
+          'm.new_content'?: { body?: string; msgtype?: string };
+        };
+      };
+      if (e.type === 'm.room.redaction') {
+        if (e.redacts) redatti.add(e.redacts);
+        continue;
+      }
+      if (e.type === 'm.reaction') {
+        const target = targetRelazione(e);
+        const chiave = e.content?.['m.relates_to']?.key;
+        if (!target || !chiave) continue;
+        if (!reazioni.has(target)) reazioni.set(target, {});
+        const gruppo = reazioni.get(target)!;
+        const corrente = gruppo[chiave] || { count: 0 };
+        gruppo[chiave] = {
+          count: corrente.count + 1,
+          mioEventId: e.sender === this.session.userId ? e.event_id : corrente.mioEventId,
+        };
+        continue;
+      }
+      if (!e.event_id) continue;
+      const rel = e.content?.['m.relates_to'];
+      /* Le modifiche (m.replace) non sono messaggi: sostituiscono l'originale. */
+      if (rel?.rel_type === 'm.replace') {
+        const target = rel.event_id || '';
+        const originale = messaggi.get(target);
+        if (originale) {
+          originale.body = e.content?.['m.new_content']?.body || originale.body;
+          originale.modificato = true;
+        }
+        continue;
+      }
+      const msgtype = e.content?.msgtype || '';
+      if (
+        msgtype !== 'm.text' &&
+        msgtype !== 'm.emote' &&
+        msgtype !== 'm.notice' &&
+        msgtype !== 'it.v6.debrief' &&
+        msgtype !== 'it.v6.call' &&
+        !MSGTYPE_ALLEGATI.includes(msgtype)
+      ) {
+        continue;
+      }
+      const allegato = MSGTYPE_ALLEGATI.includes(msgtype) && e.content?.url
+        ? {
+            nome: e.content?.body || 'file',
+            url: e.content.url,
+            mimetype: e.content?.info?.mimetype || 'application/octet-stream',
+            size: e.content?.info?.size || 0,
+            msgtype,
+          }
+        : undefined;
+      const tipo: ChatMessage['tipo'] =
+        msgtype === 'it.v6.debrief' ? 'debrief' : msgtype === 'it.v6.call' ? 'call' : 'normale';
+      const rispostaAId = rel?.['m.in_reply_to']?.event_id || '';
+      messaggi.set(e.event_id, {
+        id: e.event_id,
+        roomId,
+        sender: e.sender || '',
+        body: e.content?.body || '',
+        ts: (e as { origin_server_ts?: number }).origin_server_ts || Date.now(),
+        tipo,
+        versione: e.content?.versione,
+        aggiornamento: e.content?.aggiornamento,
+        azione: e.content?.azione,
+        allegato,
+        rispostaA: rispostaAId ? { id: rispostaAId, autore: '', testo: '' } : undefined,
+      });
+    }
+    redatti.forEach((id) => messaggi.delete(id));
+    /* Le reazioni e le citazioni puntano anche a messaggi fuori dalla pagina
+     * scaricata: se non c'e' l'originale si mostra comunque il dato grezzo. */
+    const out: ChatMessage[] = [];
+    messaggi.forEach((m) => out.push(m));
+    for (const m of out) {
+      m.reazioni = reazioni.get(m.id);
+      if (m.rispostaA) {
+        const origine = messaggi.get(m.rispostaA.id);
+        m.rispostaA.autore = origine?.sender || '';
+        m.rispostaA.testo = origine?.body || '';
+      }
+    }
+    return out.reverse();
+  }
+
+  /* Upload di un file verso il homeserver (media autenticato) e invio del
+   * messaggio in chat. Limite 10 MB: su Synapse serve un cap chiaro. */
+  async inviaFile(roomId: string, file: File): Promise<ChatMessage> {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error('File troppo grande: il limite è 10 MB');
+    }
+    const res = await fetch(
+      `${this.session.baseUrl}/_matrix/client/v3/media/upload?filename=${encodeURIComponent(file.name)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.session.accessToken}`,
+          'Content-Type': file.type || 'application/octet-stream',
+        },
+        body: file,
+      },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.content_uri) {
+      throw new Error(data.error || 'Upload non riuscito: riprova tra poco.');
+    }
+    const msgtype = file.type.startsWith('image/')
+      ? 'm.image'
+      : file.type.startsWith('audio/')
+        ? 'm.audio'
+        : file.type.startsWith('video/')
+          ? 'm.video'
+          : 'm.file';
     const txnId = nextTxnId();
+    const inviato = await this.put<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
+      {
+        msgtype,
+        body: file.name,
+        url: data.content_uri,
+        info: { mimetype: file.type || 'application/octet-stream', size: file.size },
+      },
+    );
+    return {
+      id: inviato.event_id,
+      roomId,
+      sender: this.session.userId,
+      body: file.name,
+      ts: Date.now(),
+      allegato: {
+        nome: file.name,
+        url: data.content_uri,
+        mimetype: file.type || 'application/octet-stream',
+        size: file.size,
+        msgtype,
+      },
+    };
+  }
+
+  /* Scarica un allegato (mxc://) col token di sessione: Synapse serve media
+   * autenticato, il link nudo non basterebbe. */
+  async scaricaAllegato(mxcUrl: string, nome: string): Promise<void> {
+    const senza = mxcUrl.replace(/^mxc:\/\//, '');
+    const res = await fetch(`${this.session.baseUrl}/_matrix/client/v1/media/download/${senza}`, {
+      headers: { Authorization: `Bearer ${this.session.accessToken}` },
+    });
+    if (!res.ok) throw new Error('Download non riuscito');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  /* Invio messaggio (o risposta quotata: m.in_reply_to + blockquote nel
+   * formatted_body, la convenzione Matrix che i client rendono come citazione). */
+  async sendMessage(roomId: string, body: string, replyTo?: string): Promise<ChatMessage> {
+    const txnId = nextTxnId();
+    const content: Record<string, unknown> = { msgtype: 'm.text', body };
+    if (replyTo) {
+      content['m.relates_to'] = { 'm.in_reply_to': { event_id: replyTo } };
+      const citato = body
+        .split('\n')
+        .map((riga) => `> ${riga}`)
+        .join('\n');
+      content.formatted_body = `<mx-reply><blockquote><a href="matrix:roomid/${roomId}">In risposta</a><br>${citato.replace(/[<>&]/g, '')}</blockquote></mx-reply>${body.replace(/[<>&]/g, '')}`;
+      content.format = 'org.matrix.custom.html';
+    }
     const data = await this.put<{ event_id: string }>(
       `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
-      { msgtype: 'm.text', body },
+      content,
     );
     return {
       id: data.event_id,
@@ -227,16 +513,209 @@ export class V6ChatClient {
       sender: this.session.userId,
       body,
       ts: Date.now(),
+      rispostaA: replyTo ? { id: replyTo, autore: '', testo: '' } : undefined,
     };
   }
 
-  async createRoom(opts: { name: string; topic?: string; parentId?: string | null }): Promise<string> {
+  /* Reazione con emoji (m.reaction, annotazione Matrix): toggle gestito dal
+   * client (aggiunge o ridacta la propria). */
+  async inviaReazione(roomId: string, eventId: string, emoji: string): Promise<void> {
+    const txnId = nextTxnId();
+    await this.put(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.reaction/${txnId}`,
+      { 'm.relates_to': { rel_type: 'm.annotation', key: emoji, event_id: eventId } },
+    );
+  }
+
+  async rimuoviReazione(roomId: string, eventIdReazione: string): Promise<void> {
+    await this.cancellaMessaggio(roomId, eventIdReazione);
+  }
+
+  /* Cancella un messaggio (redaction): visibile solo sui propri (o da chi ha
+   * poteri in room: il server decide). */
+  async cancellaMessaggio(roomId: string, eventId: string): Promise<void> {
+    await this.put(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${nextTxnId()}`,
+      {},
+    );
+  }
+
+  /* Modifica un messaggio (m.replace): m.new_content porta il testo nuovo. */
+  async modificaMessaggio(roomId: string, eventId: string, nuovoTesto: string): Promise<void> {
+    const txnId = nextTxnId();
+    await this.put(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
+      {
+        msgtype: 'm.text',
+        body: `* ${nuovoTesto}`,
+        'm.new_content': { msgtype: 'm.text', body: nuovoTesto },
+        'm.relates_to': { rel_type: 'm.replace', event_id: eventId },
+      },
+    );
+  }
+
+  /* Messaggio vocale (come WhatsApp): upload del blob audio + m.audio con
+   * la durata in ms, cosi' la bolla mostra la lunghezza. */
+  async inviaAudio(roomId: string, blob: Blob, durataSec: number, nome = 'vocale.webm'): Promise<ChatMessage> {
+    if (blob.size > 10 * 1024 * 1024) {
+      throw new Error('Vocale troppo grande: il limite \u00e8 10 MB');
+    }
+    const res = await fetch(
+      `${this.session.baseUrl}/_matrix/client/v3/media/upload?filename=${encodeURIComponent(nome)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.session.accessToken}`,
+          'Content-Type': blob.type || 'audio/webm',
+        },
+        body: blob,
+      },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.content_uri) {
+      throw new Error(data.error || 'Upload del vocale non riuscito: riprova tra poco.');
+    }
+    const mimetype = blob.type || 'audio/webm';
+    const txnId = nextTxnId();
+    const inviato = await this.put<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
+      {
+        msgtype: 'm.audio',
+        body: nome,
+        url: data.content_uri,
+        info: { mimetype, size: blob.size, duration: Math.round(durataSec * 1000) },
+      },
+    );
+    return {
+      id: inviato.event_id,
+      roomId,
+      sender: this.session.userId,
+      body: nome,
+      ts: Date.now(),
+      allegato: { nome, url: data.content_uri, mimetype, size: blob.size, msgtype: 'm.audio' },
+    };
+  }
+
+  /* URL riproducibile di un allegato (object URL con cache): serve per
+   * <audio controls> dei vocali e per le immagini in linea. */
+  async urlAllegato(mxcUrl: string): Promise<string> {
+    const inCache = urlAllegatiCache.get(mxcUrl);
+    if (inCache) return inCache;
+    const senza = mxcUrl.replace(/^mxc:\/\//, '');
+    const res = await fetch(`${this.session.baseUrl}/_matrix/client/v1/media/download/${senza}`, {
+      headers: { Authorization: `Bearer ${this.session.accessToken}` },
+    });
+    if (!res.ok) throw new Error('Download non riuscito');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    urlAllegatiCache.set(mxcUrl, url);
+    return url;
+  }
+
+  /* Ricevuta di lettura ("Visto"): il client la manda quando la chat e'
+   * aperta e arrivano messaggi nuovi. */
+  async inviaRicevuta(roomId: string, eventId: string): Promise<void> {
+    try {
+      await this.post(`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/receipt/m.read/${encodeURIComponent(eventId)}`, {});
+    } catch {
+      /* la ricevuta e' best-effort: non deve rompere l'uso della chat */
+    }
+  }
+
+  /* "Sta scrivendo...": PUT typing con throttle gestito dal chiamante. */
+  async inviaTyping(roomId: string, attivo: boolean): Promise<void> {
+    try {
+      await this.put(
+        `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/typing/${encodeURIComponent(this.session.userId)}?timeout=0`,
+        { typing: attivo, timeout: attivo ? 6000 : 0 },
+      );
+    } catch {
+      /* best-effort, come la ricevuta */
+    }
+  }
+
+  /* Notifiche granulari: regola push per-room (muto = nessuna azione).
+   * Fail-safe: se l'homeserver rifiuta la regola si usa localStorage. */
+  async impostaMuto(roomId: string, muto: boolean): Promise<void> {
+    const regola = { actions: muto ? [] : ['notify', { set_tweak: 'sound', value: 'default' }] };
+    try {
+      await this.put(
+        `/_matrix/client/v3/pushrules/global/room/${encodeURIComponent(roomId)}`,
+        regola,
+      );
+    } catch {
+      /* il fallback locale lo gestisce il chiamante */
+    }
+  }
+
+  /* Ricerca full-text nei messaggi (server-side Matrix search): fallback
+   * locale sui messaggi gia' caricati gestito dal client. */
+  async cerca(termine: string, limit = 20): Promise<Array<{ roomId: string; eventId: string; testo: string; ts: number }>> {
+    const data = await this.post<{ search_categories?: { room_events?: { results?: Array<{ rank?: number; result: { room_id: string; event_id: string; origin_server_ts: number; content?: { body?: string } } }> } } }>(
+      '/_matrix/client/v3/search?next_batch=',
+      {
+        search_categories: {
+          room_events: {
+            search_term: termine,
+            keys: ['content.body'],
+            limit,
+          },
+        },
+      },
+    );
+    const risultati = data.search_categories?.room_events?.results || [];
+    return risultati.map((r) => ({
+      roomId: r.result.room_id,
+      eventId: r.result.event_id,
+      testo: r.result.content?.body || '',
+      ts: r.result.origin_server_ts,
+    }));
+  }
+
+  /* Sessioni/dispositivi dell'account: elenco, logout del dispositivo
+   * corrente, logout di tutti, revoca di un dispositivo (UIAA password). */
+  async listaDispositivi(): Promise<Dispositivo[]> {
+    const data = await this.get<{ devices: Dispositivo[] }>('/_matrix/client/v3/devices');
+    return data.devices || [];
+  }
+
+  async logout(): Promise<void> {
+    await this.post('/_matrix/client/v3/logout', {});
+  }
+
+  async logoutTutti(): Promise<void> {
+    await this.post('/_matrix/client/v3/logout/all', {});
+  }
+
+  async disconnettiDispositivo(deviceId: string, password: string): Promise<void> {
+    await this.api('DELETE', `/_matrix/client/v3/devices/${encodeURIComponent(deviceId)}`, {
+      auth: {
+        type: 'm.login.password',
+        identifier: { type: 'm.id.user', user: this.session.userId },
+        password,
+        user: this.session.userId,
+      },
+    });
+  }
+
+  /* Eventi di signaling per le chiamate WebRTC interne (convenzione Matrix
+   * legacy: m.call.invite / answer / candidates / hangup viaggiano come eventi
+   * nella room, cosi' la chiamata resta 1:1 dentro la chat senza server extra). */
+  async inviaEventoCall(roomId: string, tipo: string, content: unknown): Promise<void> {
+    const txnId = nextTxnId();
+    await this.put(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(tipo)}/${txnId}`,
+      content,
+    );
+  }
+
+  async createRoom(opts: { name: string; topic?: string; parentId?: string | null; invitati?: string[] }): Promise<string> {
     const data = await this.post<{ room_id: string }>('/_matrix/client/v3/createRoom', {
       name: opts.name,
       topic: opts.topic || '',
       visibility: 'private',
       preset: 'private_chat',
-      invite: [],
+      invite: (opts.invitati || []).filter(Boolean),
       initial_state: [],
     });
     if (opts.parentId) {
@@ -248,16 +727,68 @@ export class V6ChatClient {
     return data.room_id;
   }
 
-  async createTavolo(name: string, topic?: string): Promise<string> {
+  /* Tavolo (spazio privato) con poteri enterprise: il creatore e i moderatori
+   * indicati a 100, membri a 0, invitare/kickare richiede 50 (solo chi compone
+   * il tavolo porta gente dentro), creare chat di lavoro dentro e' permesso a
+   * tutti i membri (m.space.child a 0). Gli invitati si passano gia' qui:
+   * arrivano nell'atto della creazione. */
+  async createTavolo(opts: {
+    name: string;
+    topic?: string;
+    invitati?: string[];
+    moderatori?: string[];
+    /* 'bianco': trattativa con controparte esterna — l'evento di stato it.v6.tipo
+     * viaggia con la creazione, cosi' la card ha il colore dedicato per tutti. */
+    tipo?: string;
+  }): Promise<string> {
+    const users: Record<string, number> = { [this.session.userId]: 100 };
+    for (const m of opts.moderatori || []) {
+      if (m && m !== this.session.userId) users[m] = 100;
+    }
     const data = await this.post<{ room_id: string }>('/_matrix/client/v3/createRoom', {
-      name,
-      topic: topic || '',
+      name: opts.name,
+      topic: opts.topic || '',
       visibility: 'private',
       preset: 'private_chat',
       room_version: '10',
       creation_content: { type: 'm.space' },
+      initial_state:
+        opts.tipo
+          ? [{ type: 'it.v6.tipo', state_key: '', content: { tipo: opts.tipo } }]
+          : [],
+      invite: (opts.invitati || []).filter(Boolean),
+      power_level_content_override: {
+        users_default: 0,
+        events_default: 0,
+        state_default: 50,
+        invite: 50,
+        kick: 50,
+        ban: 50,
+        'm.space.child': 0,
+        users,
+      },
     });
     return data.room_id;
+  }
+
+  /* Debrief scritto a mano dall'agente (quando l'AI non è configurata):
+   * stesso tipo di messaggio di quello del bot, così si stampano uguali. */
+  async sendDebriefManuale(roomId: string, testo: string, versione: number): Promise<ChatMessage> {
+    const txnId = nextTxnId();
+    const data = await this.put<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
+      { msgtype: 'it.v6.debrief', body: testo, versione, aggiornamento: versione > 1 },
+    );
+    return {
+      id: data.event_id,
+      roomId,
+      sender: this.session.userId,
+      body: testo,
+      ts: Date.now(),
+      tipo: 'debrief',
+      versione,
+      aggiornamento: versione > 1,
+    };
   }
 
   async setPusher(subscriptionJson: string, gatewayUrl: string): Promise<void> {
@@ -293,24 +824,48 @@ export class V6ChatClient {
     this.syncSince = data.next_batch;
   }
 
-  async longPoll(onEvents: (events: TimelineEvent[]) => void, onDone: (err: Error | null) => void): Promise<void> {
+  /* Long-poll con eventi effimeri: oltre alla timeline esporta typing e
+   * ricevute di lettura (m.receipt), la materia prima di "sta scrivendo" e
+   * "Visto". Il terzo callback e' opzionale: i vecchi usi restano validi. */
+  async longPoll(
+    onEvents: (events: TimelineEvent[]) => void,
+    onDone: (err: Error | null) => void,
+    onEphemeral?: (events: EventoEphemeral[]) => void,
+  ): Promise<void> {
     if (!this.syncSince) {
       await this.initialSync();
     }
     try {
       const data = await this.get<{
         next_batch: string;
-        rooms?: { join?: Record<string, { timeline?: { events?: TimelineEvent[] } }> };
+        rooms?: { join?: Record<string, { timeline?: { events?: TimelineEvent[] }; ephemeral?: { events?: Array<{ type: string; content: Record<string, unknown> }> } }> };
       }>(`/_matrix/client/v3/sync?timeout=30000&since=${encodeURIComponent(this.syncSince as string)}`);
       this.syncSince = data.next_batch;
       const out: TimelineEvent[] = [];
+      const effimeri: EventoEphemeral[] = [];
       const join = data.rooms?.join || {};
       for (const [roomId, room] of Object.entries(join)) {
         for (const ev of room.timeline?.events || []) {
           out.push({ ...ev, room_id: roomId });
         }
+        for (const ev of room.ephemeral?.events || []) {
+          if (ev.type === 'm.typing') {
+            effimeri.push({ roomId, typing: (ev.content.user_ids as string[]) || [] });
+          } else if (ev.type === 'm.receipt') {
+            const ricevute: Record<string, number> = {};
+            for (const [eventId, perEvento] of Object.entries(ev.content)) {
+              const letti = (perEvento as { 'm.read'?: Record<string, { ts?: number }> })['m.read'] || {};
+              for (const [utente, meta] of Object.entries(letti)) {
+                if (utente === this.session.userId) continue;
+                ricevute[eventId] = Math.max(ricevute[eventId] || 0, meta.ts || 0);
+              }
+            }
+            if (Object.keys(ricevute).length) effimeri.push({ roomId, ricevute });
+          }
+        }
       }
       onEvents(out);
+      if (onEphemeral && effimeri.length) onEphemeral(effimeri);
       onDone(null);
     } catch (err) {
       onDone(err instanceof Error ? err : new Error('Sync error'));

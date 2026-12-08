@@ -47,13 +47,99 @@ v6chat/scripts/create_user.sh https://v6chat-synapse.onrender.com <shared_secret
 
 L'ultimo argomento è `admin` o `notadmin`.
 
+## Chi può fare cosa (governance)
+
+Il default di Matrix lascia l'invito a livello 0: **chiunque sia dentro** un tavolo potrebbe invitare chiunque abbia un account. Per una chat aziendale non va bene, quindi i tavoli si creano sempre con i poteri enterprise (nella PWA con il bottone "Nuovo tavolo", da terminale con lo script `tavolo.sh`): creatore e amministrazione a 100, membri a 0, **invito/kick/ban a livello 50**, creazione di chat di lavoro dentro il tavolo aperta a tutti i membri.
+
+I ruoli si assegnano **dall'app** (pannello "Organizzazione", visibile al super amministratore e agli amministratori di reparto) e vivono in un **registro su Synapse**: eventi di stato `it.v6.chat.ruolo` in una stanza `#v6chat-registro:<server>` letta e scritta dal bot (`V6CHAT_BOT_TOKEN`). Synapse ha disco persistente, quindi i ruoli sopravvivono ai riavvii del servizio API (la cui RAM è volatile su Render free). La verifica è comunque lato server (whoami sull'homeserver col token di sessione): il client non dichiara mai il proprio ruolo.
+
+La gerarchia è **superadmin > admin (reparto) > chief > agente**, più **esterno** per le controparti. Le env restano solo la fondazione e l'infrastruttura del servizio API V6 (quello su Render che serve anche V6 Sign):
+
+- `V6CHAT_ADMIN_UTENTI` — la **fondazione**: i superadmin permanenti (es. `@denis:v6chat-synapse.onrender.com`), separati da virgole o spazi. Il superadmin di fondazione non si può demuovere dall'app (tetto di sicurezza: c'è sempre almeno un proprietario del sistema);
+- `V6CHAT_CHIEF_UTENTI` — facoltativa: chief di fallback se il registro è irraggiungibile;
+- `V6CHAT_BOT_TOKEN` — access token di un account bot che legge/scrive il registro e, se **server admin**, fornisce le statistiche organizzazione (tavoli e chat per admin/chief) via admin API Synapse;
+- `V6CHAT_REGISTRATION_SECRET` — lo shared secret di registrazione Synapse, per creare gli account esterni dall'app;
+- `GROQ_API_KEY` o `MISTRAL_API_KEY` — l'assistente AI del debrief: **Groq** (llama, endpoint OpenAI-compatibile) ha la precedenza, Mistral è la riserva; `GROQ_MODEL` cambia modello. Il super amministratore può scegliere **motore e chiave per ogni reparto** dal pannello Organizzazione (salvate nel registro, la chiave non torna mai al client);
+- `V6CHAT_HOMESERVER` — facoltativa (default `https://v6chat-synapse.onrender.com`).
+
+Chi non è in nessuna lista è un **agente**: partecipa ai tavoli dove è stato invitato e crea chat di lavoro, ma non crea tavoli e non invita nessuno.
+
+### Matrice assegnazione ruoli (pannello Organizzazione)
+
+- **Super amministratore**: assegna qualsiasi ruolo a chiunque, in qualsiasi reparto (compresi gli amministratori di reparto) e tocca anche la fondazione;
+- **Amministratore di reparto**: assegna solo chief/agente/esterno **nel proprio reparto** e vede le statistiche del proprio reparto;
+- L'auto-modifica del proprio ruolo è bloccata a livello endpoint.
+
+Quando una controparte esterna viene creata dall'app, entra nel registro come `esterno` nel reparto di chi l'ha creata: in app vede solo il suo tavolo bianco e la sua chat (che le si apre direttamente), e i tavoli bianchi hanno colore e badge dedicati per tutti.
+
+| Azione | Amministrazione | Chief agent | Agente |
+|---|---|---|---|
+| Creare account aziendali | ✅ (script `create_user.sh`) | ❌ | ❌ (registrazione chiusa) |
+| Creare account esterni (controparti) | ✅ (dall'app o script) | ✅ (dall'app, tavolo bianco) | ❌ |
+| Creare un tavolo | ✅ (bottone "Nuovo tavolo") | ✅ (bottone "Nuovo tavolo") | ❌ |
+| Invitare nel proprio tavolo / nelle chat | ✅ (livello 100) | ✅ (livello 100 nei tavoli che crea) | ❌ (livello 50 richiesto) |
+| Creare chat di lavoro dentro un tavolo | ✅ | ✅ | ✅ |
+| Vedere i tavoli e quante chat hanno | ✅ (solo i propri) | ✅ (solo i propri) | ✅ (solo i propri) |
+
+Nota onesta: un agente con un client Matrix esterno potrebbe ancora **creare uno spazio proprio** — ma resta vuoto e invisibile agli altri finché qualcuno non viene invitato, e gli inviti nei tavoli esistenti restano bloccati dai poteri. Gli estranei non possono autoregistrarsi: ogni account esterno esiste solo se amministrazione o chief lo creano.
+
+### Creare un tavolo con i poteri enterprise
+
+**Dall'app (consigliato)**: bottone "Nuovo tavolo" nella schermata Tavoli — nome, descrizione, agenti scelti dalla rubrica e, per il tavolo bianco, la controparte esterna (l'account viene creato al momento con password generata).
+
+### Rubrica del telefono (controparte esterna)
+
+Su Android/Chrome (anche come PWA installata) il dialog "Nuovo tavolo" mostra **"Scegli dalla rubrica del telefono"** (Contact Picker API): si seleziona il contatto, il nome utente dell'account si precompila da email o nome (con le regole del server: `a-z0-9._-`) e, una volta generata la password, le credenziali si inviano con un tap via **email** o **WhatsApp** al contatto scelto. Su iOS Safari l'API non esiste: il pulsante non compare e i dati si inseriscono a mano.
+
+### Rubrica aziendale e presenza (chi è online)
+
+La sidebar ha una voce **Rubrica**: l'elenco dei colleghi (fondazione + registro ruoli) con ruolo, reparto e lo **stato di attività** — pallino verde = online adesso, ambra = assente, grigio = offline, con «Ultimo accesso 5 min fa / oggi alle 14:32». È la **presenza Matrix** dello standard (la stessa base tecnica di «online» e «ultimo accesso» di WhatsApp/Telegram), aggiornata ogni minuto mentre la rubrica è aperta. Toccare un nome apre la **chat diretta**: se esiste già una chat con solo quella persona la riapre invece di crearne un'altra.
+
+Note oneste:
+- la presenza misura l'**attività**, non l'installazione: Matrix non espone «ha l'app installata»; una persona attiva di recente appare come tale, chi non si è mai collegato mostra «—»;
+- l'amministratore di reparto vede nella rubrica il proprio reparto (più superadmin e senza reparto); gli altri vedono tutta l'azienda;
+- se l'homeserver ha la presenza disattivata la rubrica funziona uguale, solo senza pallini (mostra «—» al posto dell'ultimo accesso).
+
+**Da terminale (script)**:
+
+```bash
+# 1. crea il tavolo (spazio privato, invito riservato all'amministrazione)
+v6chat/scripts/tavolo.sh crea https://v6chat-synapse.onrender.com <admin_user> <password> 'Commerciale' 'Trattative e clienti'
+# 2. crea la prima chat di lavoro dentro il tavolo
+v6chat/scripts/tavolo.sh chat https://v6chat-synapse.onrender.com <admin_user> <password> '<tavolo_id>' 'accessondata room'
+# 3. invita gli agenti (con o senza il suffisso @nome:server)
+v6chat/scripts/tavolo.sh invita https://v6chat-synapse.onrender.com <admin_user> <password> '<tavolo_id>' marco giulia
+```
+
+## Debrief di chat e call Meet
+
+Ogni chat è una discussione su un argomento: a tre **gate** la chat propone il **debrief**, un riassunto strutturato (Contesto / Decisioni / Azioni / Aperti) che resta nel documento della chat:
+
+1. **Discussione ricca** — dopo 40 messaggi senza debrief appare un banner "Prepara il debrief";
+2. **Aggiornamento** — dopo il debrief, con nuovi messaggi, la versione successiva è un **debrief aggiornato**: l'assistente riceve anche il precedente ed evidenzia cosa è cambiato (nuove decisioni, azioni completate, nuovi aperti);
+3. **Call** — il bottone **📅 Programma** non chiama subito: apre il dialog di programmazione (titolo, domani 10:00–11:00 come default, partecipanti della chat, email cliente facoltative); alla conferma il server registra la call come stato `it.v6.call.programmata` (chat + registro, con annuncio del bot) e si apre **Google Calendar precompilato** con il Meet generato al salvataggio dell'evento. A **fine + 30 minuti** il bot scrive in chat il promemoria del debrief (precisione ± minuti, dipende dai ping di risveglio del servizio API);
+4. **Chiamata interna** — nelle chat 1:1 il bottone **📞 Chiama** apre una chiamata WebRTC audio direttamente nell'app (signaling via eventi Matrix `m.call.*` nella room, STUN Google): al riattacco la chat propone il debrief.
+
+Chi scrive il debrief è il **bot V6** (`V6CHAT_BOT_TOKEN`): l'app lo invita in ogni chat che crea, legge il transcript e pubblica il riassunto come messaggio `it.v6.debrief` con numero di versione. La generazione usa l'**API Mistral** (`MISTRAL_API_KEY` sul servizio API, model `mistral-small-latest`). Senza chiave AI il flusso funziona uguale ma il debrief si scrive **a mano** dal dialog in app (fail-open) — oppure si scarica il **PDF compilabile** (AcroForm, `POST /api/chat/debrief/pdf`) per compilarlo fuori dall'app e archiviarlo con la pratica.
+
+Note:
+- le chat esistenti **prima** del bot non lo hanno dentro: per il debrief automatico va invitato a mano (l'app suggerisce l'ID del bot);
+- chi chiede il debrief deve essere nella chat (verifica lato server col suo token) e c'è un rate limit per IP;
+- senza `MISTRAL_API_KEY` il server risponde `ai_non_configurata` e l'app apre il dialog di scrittura manuale col PDF compilabile;
+- il promemoria del debrief a fine+30min è gestito da uno sweeper sul servizio API che gira a ogni ping di `/api/health` (throttato a 60s): la precisione è ± minuti e dipende da ping esterni (cron-job.org ogni 5–10 min consigliato su Render free).
+
+### V6 Call (fase futura)
+
+La roadmap del telefono aziendale V6 (fork Linphone con pelle V6, provisioning QR, account store, licenza) è in [docs/V6-CALL.md](docs/V6-CALL.md).
+
+### Calendario V6 (doppio calendario) e allegati
+
+- Ogni call programmata vive nel registro con un **ID** e compare nella vista **Calendario** della sidebar (prossime e passate, con partecipanti, note e apri chat): è il calendario **V6**. Il bottone "Mio calendario" su ogni call apre il link Google precompilato: è il calendario **personale**, con Meet generato al salvataggio.
+- Le chat accettano **allegati** (📎 nel composer, max 10 MB): file, immagini, audio e video caricati sul homeserver con **media autenticato** — il download esce solo a chi ha la sessione (il PDF compilato del debrief si può allegare al thread a mano).
+
 ## Invitare gli agenti ai tavoli
 
-Da Element Web (loggati come admin):
-
-1. Nuovo spazio (il "tavolo") → privacy **privato, solo su invito**.
-2. Dentro lo spazio crea le room di lavoro (es. "accessondata room").
-3. Impostazioni spazio → Persone → Invita → `@tony:v6chat-synapse.onrender.com`.
+Il metodo consigliato è lo script `tavolo.sh` (sezione sopra). Da Element Web (loggati come admin) si può fare a mano, ma attenzione: gli spazi creati da Element hanno i poteri di default, dove ogni membro può invitare. Se usi Element, dopo la creazione alza il livello di invito dalle impostazioni della room (Impostazioni → Autorizzazioni → "Invita" → Moderatore).
 
 Chi non è invitato non vede l'esistenza del tavolo.
 

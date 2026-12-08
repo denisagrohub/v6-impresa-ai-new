@@ -1,0 +1,460 @@
+/* Ruoli V6 Chat (chat agenti) e account esterni.
+ *
+ * I ruoli vivono sul server V6 in un registro su Synapse (eventi di stato
+ * it.v6.chat.ruolo letti dal bot): la PWA presenta il token di sessione
+ * Matrix e il server chiede all'homeserver chi lo possiede (whoami) — il
+ * client non dichiara mai il proprio ruolo. Gerarchia:
+ *   superadmin > admin (reparto) > chief > agente   (+ esterno: controparte)
+ * Fail-open: se il server non risponde tutti restano agenti semplici
+ * (niente creazione tavoli, tutto il resto funziona).
+ */
+
+export type Ruolo = 'superadmin' | 'admin' | 'chief' | 'agente' | 'esterno';
+
+export interface Contatto {
+  utente: string;
+  ruolo: Ruolo;
+  reparto?: string;
+}
+
+/* Statistiche organizzazione (solo per chi gestisce i ruoli): per ogni
+ * amministratore e chief, quanti tavoli ha e quante chat contengono. */
+export interface UtenteOrganizzazione {
+  utente: string;
+  ruolo: Ruolo;
+  reparto?: string;
+  tavoli: number | null;
+  chat: number | null;
+}
+
+export interface Organizzazione {
+  utenti: UtenteOrganizzazione[];
+}
+
+export interface ChiSono {
+  utente: string;
+  ruolo: Ruolo;
+  reparto?: string;
+  puoCreareTavolo: boolean;
+  puoCreareEsterni: boolean;
+  puoGestireRuoli?: boolean;
+  contatti?: Contatto[];
+  organizzazione?: Organizzazione | null;
+  /* AI dei reparti (solo superadmin): provider scelto in app per ogni reparto;
+   * aiBase e' il provider delle env del server. Mai le chiavi. */
+  aiBase?: string | null;
+  ai?: AiReparto[];
+  /* Identità del bot V6 (debrief e annunci di call): l'app lo invita in ogni
+   * nuova chat perché possa leggere il transcript e scrivere i riassunti. */
+  bot?: string;
+}
+
+export function chatApiBase(): string {
+  return process.env.NEXT_PUBLIC_V6CHAT_API || 'https://v6-document-api.onrender.com/api';
+}
+
+export type ProviderAi = 'groq' | 'mistral';
+
+export interface AiReparto {
+  reparto: string;
+  provider: ProviderAi;
+  model: string;
+  conChiave: boolean;
+}
+
+/* Salva (o rimuove, con provider '') la config AI di un reparto: solo
+ * superadmin, la chiave puo' restare vuota per usare quella del server. */
+export async function salvaAiReparto(
+  matrixToken: string,
+  dati: { reparto: string; provider: string; key: string; model?: string },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, ...dati }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Una call programmata del calendario V6 (registro su Synapse, con ID). */
+export interface CallV6 {
+  callId: string;
+  roomId: string;
+  titolo: string;
+  inizio: number;
+  fine: number;
+  partecipanti: string[];
+  note: string;
+  da: string;
+  stato: string;
+  promemoria: boolean;
+}
+
+/* Il calendario V6 in-app: le call che riguardano l'utente (il superadmin
+ * vede tutte). Affianca il calendario personale (link Google per call). */
+export async function listaCallV6(matrixToken: string): Promise<{ ok: boolean; call?: CallV6[]; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/calendario`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true, call: Array.isArray(data.call) ? data.call : [] };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+export async function chiSono(matrixToken: string): Promise<ChiSono | null> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/utente`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.ok) return null;
+    return {
+      utente: data.utente,
+      ruolo: data.ruolo,
+      reparto: data.reparto || undefined,
+      puoCreareTavolo: !!data.puoCreareTavolo,
+      puoCreareEsterni: !!data.puoCreareEsterni,
+      puoGestireRuoli: !!data.puoGestireRuoli,
+      contatti: Array.isArray(data.contatti) ? data.contatti : undefined,
+      organizzazione: data.organizzazione || null,
+      bot: data.bot || undefined,
+      aiBase: typeof data.aiBase === 'string' ? data.aiBase : undefined,
+      ai: Array.isArray(data.ai) ? data.ai : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface EsternoCreato {
+  ok: boolean;
+  utente?: string;
+  error?: string;
+}
+
+/* Crea l'account della controparte esterna (tavolo bianco): serve per
+ * invitarla, dato che la registrazione pubblica dell'homeserver è chiusa. */
+export async function creaUtenteEsterno(
+  matrixToken: string,
+  nome: string,
+  password: string,
+): Promise<EsternoCreato> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/utente/crea`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, nome, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true, utente: data.utente };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+export interface DebriefEsito {
+  ok: boolean;
+  versione?: number;
+  aggiornamento?: boolean;
+  motivo?: string;
+  error?: string;
+}
+
+/* Prepara il debrief della chat: il bot legge il transcript e, se l'AI è
+ * configurata sul server, pubblica il riassunto (o la versione aggiornata).
+ * Con motivo 'ai_non_configurata' l'agente lo scrive a mano dal client. */
+export async function preparaDebrief(matrixToken: string, roomId: string): Promise<DebriefEsito> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/debrief`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) {
+      return { ok: true, versione: data.versione, aggiornamento: !!data.aggiornamento };
+    }
+    return { ok: false, motivo: (data && data.motivo) || undefined, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Il bot annuncia in chat l'avvio o la fine di una call: la fine è uno dei
+ * gate che portano al debrief. */
+export async function segnalaCall(
+  matrixToken: string,
+  roomId: string,
+  azione: 'avviata' | 'terminata',
+  link?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, azione, link }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Programma una call: il bot la annuncia in chat, la registra nel registro
+ * (da cui parte il promemoria del debrief mezz'ora dopo la fine) e l'agente
+ * la salva nel calendario con il link templato (Meet incluso). */
+export async function programmaCall(
+  matrixToken: string,
+  roomId: string,
+  dati: { titolo: string; inizio: number; fine: number; partecipanti?: string[]; note?: string },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, azione: 'programmata', ...dati }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Link templato di Google Calendar: apre la app Calendario con titolo, orari,
+ * invitati e la richiesta di generare la conference Meet (conferenceData). */
+export function linkCalendario(dati: {
+  titolo: string;
+  inizio: number;
+  fine: number;
+  note?: string;
+  emails?: string[];
+}): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  const fmt = (ms: number) => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`;
+  };
+  const q = new URLSearchParams();
+  q.set('action', 'TEMPLATE');
+  q.set('text', dati.titolo);
+  q.set('dates', `${fmt(dati.inizio)}/${fmt(dati.fine)}`);
+  if (dati.note) q.set('details', dati.note);
+  if (dati.emails && dati.emails.length) q.set('add', dati.emails.join(','));
+  q.set('conferenceData', '1');
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
+}
+
+/* Scarica il debrief compilabile in PDF (AcroForm, via senza AI): blob -> download. */
+export async function scaricaDebriefPdf(matrixToken: string, roomId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/debrief/pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `debrief-${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+export interface AssegnaRuoloEsito {
+  ok: boolean;
+  error?: string;
+}
+
+/* Assegna un ruolo dall'app: il server valida la matrice (superadmin tutto
+ * ovunque, amministratore solo nel proprio reparto) e scrive nel registro
+ * su Synapse, che è la fonte autorevole. */
+export async function assegnaRuolo(
+  matrixToken: string,
+  utente: string,
+  ruolo: Ruolo,
+  reparto = '',
+): Promise<AssegnaRuoloEsito> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/ruolo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, utente, ruolo, reparto }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Messaggio programmato: il server lo conserva nel registro e lo sweeper lo
+ * invia in chat quando arriva l'ora (precisione a minuti, come i promemoria). */
+export async function programmaMessaggio(
+  matrixToken: string,
+  roomId: string,
+  dati: { testo: string; inviaAlle: number },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/messaggio/programmato`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, ...dati }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Voce di audit: chi ha cambiato cosa e quando (ruoli e config AI). */
+export interface VoceAudit {
+  tipo: 'ruolo' | 'ai';
+  utente: string;
+  dettaglio: string;
+  reparto?: string;
+  da: string;
+  ts: number;
+}
+
+/* Registro modifiche (audit log): superadmin e amministrazione vedono i
+ * cambi di ruolo (e il superadmin anche le config AI) letti dal registro. */
+export async function leggiAudit(matrixToken: string): Promise<{ ok: boolean; voci?: VoceAudit[]; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/audit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true, voci: Array.isArray(data.voci) ? data.voci : [] };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Da debrief a V6 Sign: il server genera il PDF del debrief e apre un invito
+ * di firma; ritorna il link (stesso meccanismo degli inviti email, senza email). */
+export async function firmaDebriefConSign(
+  matrixToken: string,
+  roomId: string,
+): Promise<{ ok: boolean; link?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/debrief/firma`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok && data.link) return { ok: true, link: data.link };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Esporta il transcript della chat in PDF (server, pdf-lib): blob -> download. */
+export async function esportaChatPdf(matrixToken: string, roomId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `v6-chat-${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Password dimenticata: reset self-service con il codice TOTP dell'amministrazione
+ * (fornito fuori canale, es. a voce). Il server disconnette le sessioni attive. */
+export async function resetPasswordChat(
+  utente: string,
+  password: string,
+  totp: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/password/dimenticata`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ utente, password, totp }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+export function generaPassword(): string {
+  const alfabeto = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = new Uint32Array(14);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (n) => alfabeto[n % alfabeto.length]).join('');
+}
+
+export function etichettaRuolo(ruolo: Ruolo): string {
+  if (ruolo === 'superadmin') return 'Super amministratore';
+  if (ruolo === 'admin') return 'Amministrazione';
+  if (ruolo === 'chief') return 'Chief agent';
+  if (ruolo === 'esterno') return 'Controparte';
+  return 'Agente';
+}
+
+/* Ruoli assegnabili da chi gestisce i ruoli: il superadmin assegna tutto
+ * (compresi gli amministratori di reparto), un amministratore solo
+ * chief/agente/esterno — il server rispetta la stessa matrice. */
+export function ruoliAssegnabili(ruoloRichiedente: Ruolo): Ruolo[] {
+  if (ruoloRichiedente === 'superadmin') return ['superadmin', 'admin', 'chief', 'agente', 'esterno'];
+  if (ruoloRichiedente === 'admin') return ['chief', 'agente', 'esterno'];
+  return [];
+}

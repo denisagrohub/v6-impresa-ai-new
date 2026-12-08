@@ -31,6 +31,9 @@ module.exports = {
         'hub-card':   '0 1px 2px rgba(0,0,0,0.04)',
         'hub-hover':  '0 4px 12px rgba(26,39,68,0.08)',
         'hub-panel':  '-4px 0 20px rgba(26,39,68,0.06)',
+        // V6 Chat: ombre discrete per superfici e hover.
+        'panel':      '0 1px 3px rgba(26,39,68,0.08), 0 1px 2px rgba(26,39,68,0.04)',
+        'hover':      '0 6px 16px rgba(26,39,68,0.12)',
       },
       transitionDuration: {
         '200': '200ms',
