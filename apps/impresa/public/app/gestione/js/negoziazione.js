@@ -36,9 +36,11 @@ async function loadPdfJs() {
 
 /* ---------- apertura ---------- */
 
-export async function openNegoziazione() {
+/* docId opzionale: dall'hub V6 Sign si può aprire direttamente il documento
+ * di una pratica (anche non attiva); senza id vale l'ultimo documento. */
+export async function openNegoziazione(docId) {
   show('negoziazione');
-  st.docId = null;
+  st.docId = docId || null;
   st.pdfDoc = null;
   st.pages = [];
   st.anchorMode = false;

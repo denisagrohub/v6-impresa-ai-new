@@ -160,7 +160,7 @@ const STATI_DOC = ['bozza', 'in_negoziazione', 'approvato', 'in_firma', 'firmato
  * compilato). Il dataset e' vivo finche' si compila: qui si congela.
  * Con la contrattazione disattivata (flag a livello di documento) il documento
  * salta la negoziazione e va dritto in_firma. */
-async function registraInvito({ nome, sha256, negoziazione, email, dati }) {
+async function registraInvito({ nome, sha256, negoziazione, email, dati, concessi }) {
   const pratica = await activePratica();
   if (!pratica || !sha256) return null;
   const documenti = Array.isArray(pratica.documenti) ? pratica.documenti : [];
@@ -173,6 +173,8 @@ async function registraInvito({ nome, sha256, negoziazione, email, dati }) {
       stato: 'bozza',
       versioni: [],
       commenti: [],
+      concessi: [],
+      firmatoV6: false,
       createdAt: new Date().toISOString()
     };
     documenti.push(doc);
@@ -186,8 +188,36 @@ async function registraInvito({ nome, sha256, negoziazione, email, dati }) {
     createdAt: new Date().toISOString(),
     origine: doc.versioni.length ? 'modifica-v6' : 'creazione'
   });
+  /* I campi concessi all'ultima versione vincono: "Firma V6" firmerà solo
+   * gli spazi NON concessi (quelli che spettano all'amministrazione). */
+  if (Array.isArray(concessi)) doc.concessi = concessi;
   doc.stato = doc.negoziazione === false ? 'in_firma' : 'in_negoziazione';
   pratica.documenti = documenti;
+  await praPut(pratica);
+  return doc;
+}
+
+/* Registra la firma dell'amministrazione ("Firma V6") su una versione del
+ * documento: nuova versione immutabile con origine 'firma-v6'. La firma va
+ * apposta solo sulla versione finale approvata, mai su bozze in negoziazione.
+ * Prende la pratica per id (l'azione parte dalla panoramica dell'hub, anche
+ * su pratiche non attive). */
+async function registraFirmaV6(praticaId, docId, sha256) {
+  const pratica = (await praAll()).find((p) => p.id === praticaId);
+  if (!pratica || !sha256) return null;
+  const doc = (pratica.documenti || []).find((d) => d.id === docId);
+  if (!doc) return null;
+  doc.versioni = Array.isArray(doc.versioni) ? doc.versioni : [];
+  doc.versioni.push({
+    n: doc.versioni.length + 1,
+    pdfSha256: sha256,
+    email: '',
+    dati: null,
+    createdAt: new Date().toISOString(),
+    origine: 'firma-v6'
+  });
+  doc.firmatoV6 = true;
+  doc.stato = 'in_firma';
   await praPut(pratica);
   return doc;
 }
@@ -321,4 +351,4 @@ async function documentiPratica() {
   return pratica && Array.isArray(pratica.documenti) ? pratica.documenti : [];
 }
 
-export { ACTIVE_KEY, STATI_DOC, activeId, activePratica, attachFilone, cambiaStatoDoc, commenta, createPratica, datasetOf, deletePratica, documentiPratica, importaCommenti, listPratiche, nextPraticaCode, registraInvito, risolviCommento, rispondiCommento, refreshGuesses, setActive, setFiloneAttivo };
+export { ACTIVE_KEY, STATI_DOC, activeId, activePratica, attachFilone, cambiaStatoDoc, commenta, createPratica, datasetOf, deletePratica, documentiPratica, importaCommenti, listPratiche, nextPraticaCode, registraFirmaV6, registraInvito, risolviCommento, rispondiCommento, refreshGuesses, setActive, setFiloneAttivo };

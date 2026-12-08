@@ -41,7 +41,7 @@
         <p id="lucchetto-msg" class="status hidden"></p>
         <button type="submit" class="btn btn-primary lucchetto-btn"><span class="luc-spin hidden" id="lucchetto-btn-spin"></span> <span id="lucchetto-btn-text">Sblocca</span></button>
       </form>
-      <p class="lucchetto-note">I dati restano su questo dispositivo. L'accesso è concesso dall'amministrazione.<br><span id="lucchetto-build">build v30</span><span id="lucchetto-server" class="hidden"><span class="luc-spin" id="lucchetto-server-spin"></span> <span id="lucchetto-server-text"></span></span></p>
+      <p class="lucchetto-note">I dati restano su questo dispositivo. L'accesso è concesso dall'amministrazione.<br><span id="lucchetto-build">build v31</span><span id="lucchetto-server" class="hidden"><span class="luc-spin" id="lucchetto-server-spin"></span> <span id="lucchetto-server-text"></span></span></p>
     </div>
   </div>
   <header class="topbar">
@@ -130,6 +130,10 @@
         <p id="sign-progress" class="hint"></p>
         <p id="sign-field" class="q-pdf sign-field"></p>
         <p class="hint">Se il documento ha più firmatari (es. cliente e direttore), ti chiederemo una firma per ciascuno, una alla volta. La firma viene inserita nei campi firma dei PDF e resta salvata per le prossime volte.</p>
+        <p class="hint">Se il documento andrà in <b>negoziazione</b>, salta le firme: la tua firma va apposta solo sulla versione finale, dopo l'approvazione (la trovi nell'hub V6 Sign).</p>
+        <div class="row">
+          <button id="btn-sign-skip-all" class="btn btn-ghost">⏭️ Salta tutte le firme</button>
+        </div>
         <canvas id="sign-canvas" class="sign-canvas"></canvas>
         <label id="sign-all-row" class="check-row hidden">
           <input id="sign-all" type="checkbox">
@@ -860,6 +864,122 @@
 
       <div class="card">
         <h2>🔗 Invito alla firma</h2>
+        <p class="hint">La card è cresciuta: inviti, pratiche, negoziazione e firma V6 ora vivono nell'hub <b>V6 Sign</b>, con la sequenza guidata pratica → azienda → documento → invito.</p>
+        <button id="btn-vai-sign" class="btn btn-primary btn-wide">🔗 Apri V6 Sign</button>
+      </div>
+    </section>
+
+    <!-- NEGOZIAZIONE (contrattazione pratiche) -->
+    <section id="screen-negoziazione" class="screen hidden">
+
+      <div class="card neg-card">
+        <div class="row neg-head-row">
+          <button id="btn-neg-back" class="btn">← Libreria</button>
+          <div id="neg-head" class="neg-head"></div>
+        </div>
+        <div class="neg-grid">
+          <aside id="neg-versioni" class="neg-rail"></aside>
+          <div id="neg-viewer" class="neg-viewer"></div>
+          <aside id="neg-thread" class="neg-thread-panel"></aside>
+        </div>
+        <div id="neg-status" class="status hidden"></div>
+      </div>
+    </section>
+
+    <!-- PROFILO AZIENDA -->
+    <!-- HUB V6 SIGN: console di amministrazione delle firme -->
+    <section id="screen-signhub" class="screen hidden">
+
+      <div class="card">
+        <h2>📊 Panoramica pratiche</h2>
+        <p class="hint">Il ciclo di vita di ogni firma: bozza → in negoziazione → approvata → firmata V6 → firmata dalla controparte. Da qui apri la negoziazione, rendi attiva una pratica e firmi la versione finale dopo l'approvazione.</p>
+        <div id="sign-pratiche"></div>
+        <div id="sign-hub-status" class="status hidden"></div>
+      </div>
+
+      <div class="card">
+        <h2>➕ Nuova sequenza</h2>
+        <p class="hint">Pratica → azienda → primo documento → invito. La pratica è il dossier del cliente: i documenti compilati prendono i suoi dati da soli e la negoziazione parte tracciata fin dall'inizio.</p>
+        <div class="row">
+          <label>Cliente (anagrafica)
+            <select id="wiz-party"><option value="">— scegli il cliente —</option></select>
+          </label>
+          <label>&nbsp;
+            <label class="check-row"><input id="wiz-nuova" type="checkbox"><span>Nuova azienda (non in anagrafica)</span></label>
+          </label>
+        </div>
+        <div id="wiz-nuova-fields" class="hidden">
+          <div class="row">
+            <label>Ragione sociale
+              <input id="wiz-nuova-nome" type="text" placeholder="Es. Rossi Srl">
+            </label>
+            <label>Email
+              <input id="wiz-nuova-email" type="email" placeholder="info@rossisrl.it">
+            </label>
+          </div>
+          <div class="row">
+            <label>P.IVA (opzionale)
+              <input id="wiz-nuova-piva" type="text" placeholder="IT01234567890">
+            </label>
+          </div>
+        </div>
+        <button id="btn-wiz-pratica" class="btn btn-primary">📁 Apri la pratica</button>
+        <div class="row">
+          <label>Primo documento (dall'archivio)
+            <select id="wiz-doc"><option value="">— scegli il documento —</option></select>
+          </label>
+          <label>&nbsp;
+            <button id="btn-wiz-compila" class="btn">📝 Compila ora</button>
+          </label>
+        </div>
+        <p class="hint">Non hai ancora il PDF? Compilalo col PDF Compilatore (dalla Home) e torna qui: lo trovi nell'archivio.</p>
+        <div id="wiz-fields" class="inv-fields hidden"></div>
+        <div class="row">
+          <label>Email del firmatario
+            <input id="wiz-email" type="email" placeholder="firmatario@azienda.it">
+          </label>
+          <label>Validità
+            <select id="wiz-days">
+              <option value="1">24 ore</option>
+              <option value="5" selected>5 giorni</option>
+              <option value="15">15 giorni</option>
+              <option value="30">30 giorni</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Mittente
+            <input id="wiz-company" type="text" value="V6 Impresa">
+          </label>
+        </div>
+        <label>Messaggio personale (opzionale)
+          <textarea id="wiz-note" rows="2" placeholder="Es. Buongiorno, le invio il contratto da firmare."></textarea>
+        </label>
+        <label class="check-row" title="La controparte potra' chiedere modifiche al documento prima di firmarlo">
+          <input id="wiz-negoziazione" type="checkbox" checked>
+          <span>💬 Contrattazione prima della firma — la controparte può richiedere modifiche</span>
+        </label>
+        <p class="hint">✍️ La firma di V6 va apposta DOPO l'approvazione, sulla versione finale: la trovi nella panoramica quando la negoziazione è chiusa.</p>
+        <button id="btn-wiz-send" class="btn btn-primary btn-wide">✉️ Invia l'invito</button>
+        <div id="wiz-status" class="status hidden"></div>
+      </div>
+
+      <div class="card hidden" id="card-firma-v6">
+        <h2>✍️ Firma V6 — versione finale</h2>
+        <p class="hint">Apponi la firma dell'amministrazione sugli spazi che NON sono concessi al firmatario. La firma congela una nuova versione del documento: poi reinvita la controparte per far firmare la versione finale.</p>
+        <div id="fv-targets"></div>
+        <canvas id="fv-canvas" class="sign-canvas"></canvas>
+        <div class="row space-between">
+          <div class="row">
+            <button id="btn-v6-clear" class="btn btn-secondary">🧽 Pulisci</button>
+          </div>
+          <button id="btn-v6-applica" class="btn btn-primary">Applica la firma →</button>
+        </div>
+        <div id="fv-status" class="status hidden"></div>
+      </div>
+
+      <div class="card">
+        <h2>🔗 Invito alla firma</h2>
         <p class="hint">Manda a un firmatario (azienda esterna o secondo firmatario) un invito per firmare con <b>V6 Sign</b>. L'email contiene SOLO il link: il documento resta sul server e si può vedere e firmare solo dentro l'app. L'invito è monouso e scade; sul PDF firmato resta la riga di audit con l'email del firmatario.</p>
         <div class="row">
           <label>Documento (dall'archivio)
@@ -916,24 +1036,6 @@
       </div>
     </section>
 
-    <!-- NEGOZIAZIONE (contrattazione pratiche) -->
-    <section id="screen-negoziazione" class="screen hidden">
-
-      <div class="card neg-card">
-        <div class="row neg-head-row">
-          <button id="btn-neg-back" class="btn">← Libreria</button>
-          <div id="neg-head" class="neg-head"></div>
-        </div>
-        <div class="neg-grid">
-          <aside id="neg-versioni" class="neg-rail"></aside>
-          <div id="neg-viewer" class="neg-viewer"></div>
-          <aside id="neg-thread" class="neg-thread-panel"></aside>
-        </div>
-        <div id="neg-status" class="status hidden"></div>
-      </div>
-    </section>
-
-    <!-- PROFILO AZIENDA -->
     <section id="screen-profile" class="screen hidden">
 
       <div class="card">

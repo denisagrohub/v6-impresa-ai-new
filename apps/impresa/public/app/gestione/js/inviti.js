@@ -81,6 +81,46 @@ export async function renderInvito() {
   if (current) sel.value = current;
 }
 
+/* Analisi condivisa di un PDF dell'archivio: spazi firma e campi compilabili.
+ * Usata dalla card Invito e dal wizard dell'hub V6 Sign. */
+export async function analizzaDocumento(bytes) {
+  await loadPdfLib();
+  const [qs, targets] = await Promise.all([
+    extractQuestions(bytes).catch(() => []),
+    extractSignatureTargets(bytes).catch(() => [])
+  ]);
+  return { qs, targets };
+}
+
+/* Checklist condivisa dei campi da concedere al firmatario. */
+export function costruisciChecklist(wrap, targets, qs) {
+  wrap.innerHTML = '';
+  const title = document.createElement('p');
+  title.className = 'hint';
+  title.textContent = 'Concedi SOLO i campi che il firmatario può compilare e le firme che gli spettano (il resto del documento resta com\'è):';
+  wrap.appendChild(title);
+  if (targets.length) {
+    const g = document.createElement('div');
+    g.className = 'inv-group';
+    g.textContent = '✍️ Firme rilevate (' + targets.length + ')';
+    wrap.appendChild(g);
+    const seen = new Set();
+    for (const t of targets) {
+      if (seen.has(t.name)) continue;
+      seen.add(t.name);
+      wrap.appendChild(fieldCheck(t.name, true));
+    }
+  }
+  if (qs.length) {
+    const g = document.createElement('div');
+    g.className = 'inv-group';
+    g.textContent = '📝 Campi compilabili (' + qs.length + ')';
+    wrap.appendChild(g);
+    for (const q of qs) wrap.appendChild(fieldCheck(q.field.name, false));
+  }
+  wrap.classList.remove('hidden');
+}
+
 export async function onInvitoDocChange() {
   hideStatus();
   const wrap = $('inv-fields');
@@ -99,44 +139,16 @@ export async function onInvitoDocChange() {
       say('Documento non trovato in archivio.', 'err');
       return;
     }
-    await loadPdfLib();
     st.doc = name;
     st.bytes = rec.bytes instanceof Uint8Array ? rec.bytes : new Uint8Array(rec.bytes);
-    const [qs, targets] = await Promise.all([
-      extractQuestions(st.bytes).catch(() => []),
-      extractSignatureTargets(st.bytes).catch(() => [])
-    ]);
+    const { qs, targets } = await analizzaDocumento(st.bytes);
     st.sigTargets = targets;
     st.textFields = qs;
     if (!targets.length && !qs.length) {
       say('In questo PDF non risultano campi vuoti né spazi firma da concedere: serve un modulo AcroForm.', 'err');
       return;
     }
-    wrap.innerHTML = '';
-    const title = document.createElement('p');
-    title.className = 'hint';
-    title.textContent = 'Concedi SOLO i campi che il firmatario può compilare e le firme che gli spettano (il resto del documento resta com\'è):';
-    wrap.appendChild(title);
-    if (targets.length) {
-      const g = document.createElement('div');
-      g.className = 'inv-group';
-      g.textContent = '✍️ Firme rilevate (' + targets.length + ')';
-      wrap.appendChild(g);
-      const seen = new Set();
-      for (const t of targets) {
-        if (seen.has(t.name)) continue;
-        seen.add(t.name);
-        wrap.appendChild(fieldCheck(t.name, true));
-      }
-    }
-    if (qs.length) {
-      const g = document.createElement('div');
-      g.className = 'inv-group';
-      g.textContent = '📝 Campi compilabili (' + qs.length + ')';
-      wrap.appendChild(g);
-      for (const q of qs) wrap.appendChild(fieldCheck(q.field.name, false));
-    }
-    wrap.classList.remove('hidden');
+    costruisciChecklist(wrap, targets, qs);
   } catch (err) {
     say('Errore leggendo il PDF: ' + err.message, 'err');
   } finally {
@@ -164,7 +176,7 @@ function fieldCheck(name, checked) {
  * controparte (col token del suo invito) vede la pratica e scrive le
  * richieste di modifica, e il certificato porta la riga pratica. Fail-open:
  * il server è il ponte, la fonte di verità resta la pratica in locale. */
-async function bindPraticaServer(body, doc, email) {
+async function bindPraticaServer(pdfSha256, doc, email) {
   const token = lucchettoToken();
   const pratica = await activePratica();
   if (!token || !pratica || !doc || !(doc.versioni || []).length) return;
@@ -176,11 +188,11 @@ async function bindPraticaServer(body, doc, email) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: JSON.stringify({
-        pdfSha256: body.pdfSha256,
+        pdfSha256,
         praticaId: pratica.id,
         docId: doc.id,
         versioneN: v.n,
-        nome: st.doc,
+        nome: doc.nome,
         email
       }),
       signal: ctrl.signal
@@ -209,92 +221,49 @@ async function postInvite(token, body) {
   }
 }
 
-export async function sendInvito() {
-  hideStatus();
-  if (!st.bytes || !st.doc) {
+/* ---------- invio (motore condiviso) ---------- */
+
+/* Motore unico d'invio: usato sia dalla card Invito ( wrapper sendInvito,
+ * che legge i suoi input) sia dal wizard dell'hub V6 Sign. say(text, kind)
+ * è la callback di stato del chiamante. Ritorna { ok, expiresAt, doc } o
+ * { ok: false, message }. */
+export async function inviaInvito({ docName, bytes, email, fields, days, note, company, requireIdentity, negoziazione, say }) {
+  if (!bytes || !docName) {
     say('Scegli prima il documento dall\'archivio.', 'err');
-    return;
+    return { ok: false, message: 'documento mancante' };
   }
-  const email = $('inv-email').value.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     say('Inserisci l\'email del firmatario.', 'err');
-    return;
+    return { ok: false, message: 'email mancante' };
   }
-  const chosen = [...document.querySelectorAll('#inv-fields input[type=checkbox]:checked')].map((c) => c.value);
-  if (!chosen.length) {
+  if (!Array.isArray(fields) || !fields.length) {
     say('Concedi almeno un campo o una firma al firmatario.', 'err');
-    return;
+    return { ok: false, message: 'campi mancanti' };
   }
   const token = lucchettoToken();
   if (!token) {
     say('Sessione amministratore scaduta: ricarica l\'app e reinserisci il codice d\'accesso.', 'err');
-    return;
+    return { ok: false, message: 'sessione scaduta' };
   }
   const body = {
     email,
-    pdfName: st.doc,
-    pdfSha256: await sha256Hex(st.bytes),
-    fields: chosen,
-    days: parseInt($('inv-days').value, 10) || 5,
-    pdfBase64: bytesToB64(st.bytes),
-    note: $('inv-note').value.trim(),
-    company: $('inv-company').value.trim() || COMPANY_DEFAULT,
-    requireIdentity: !!($('inv-identity') && !$('inv-identity').disabled && $('inv-identity').checked)
+    pdfName: docName,
+    pdfSha256: await sha256Hex(bytes),
+    fields,
+    days: parseInt(days, 10) || 5,
+    pdfBase64: bytesToB64(bytes),
+    note: note || '',
+    company: (company || '').trim() || COMPANY_DEFAULT,
+    requireIdentity: !!requireIdentity
   };
-  const btn = $('btn-invito-send');
-  btn.disabled = true;
-  try {
-    let r = await postInvite(token, body);
-    if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
-      showLoader('Accendo il server V6…');
-      const awake = await wakeServer();
-      hideLoader();
-      if (awake) r = await postInvite(token, body);
-    }
-    if (r.ok) {
-      const exp = r.data && r.data.expiresAt ? new Date(r.data.expiresAt).toLocaleString('it-IT') : '';
-      /* Traccia l'invito nel Registro documenti: se il firmatario segnala che il
-       * documento non era più disponibile (riavvio server) o l'invito è scaduto,
-       * qui si vede subito quale riga rigenerare. */
-      try {
-        await regAdd({
-          code: '',
-          doc: '🔗 Invito firma — ' + st.doc,
-          parti: email,
-          emesso: new Date().toISOString().slice(0, 10),
-          firmato: '',
-          stato: 'Invito',
-          collegato: '',
-          hash: '',
-          note: 'Validità ' + body.days + ' gg' + (exp ? ' · scade ' + exp : '') + ' · monouso (V6 Sign)'
-        });
-        renderRegistry();
-      } catch (_) { /* il registro non deve mai bloccare l'invito */ }
-      /* Pratiche (fase 2): congela la versione del documento nella pratica
-       * attiva (hash del PDF + dati al momento dell'invio). Con la
-       * contrattazione attiva il documento va in in_negoziazione: le richieste
-       * della controparte partiranno da qui. Fail-open come il registro. */
-      let praticaInfo = '';
-      try {
-        const negBox = $('inv-negoziazione');
-        const doc = await registraInvito({
-          nome: st.doc,
-          sha256: body.pdfSha256,
-          negoziazione: !(negBox && !negBox.checked),
-          email
-        });
-        if (doc && doc.versioni) {
-          const v = doc.versioni[doc.versioni.length - 1];
-          praticaInfo = ' · 📁 ' + (state.praticaCode || 'pratica') + ' · versione ' + v.n + ' · ' + doc.stato.replace('_', ' ');
-          await bindPraticaServer(body, doc, email);
-        }
-      } catch (_) { /* la pratica non deve mai bloccare l'invito */ }
-      $('inv-email').value = '';
-      $('inv-note').value = '';
-      say('✅ Invito inviato a ' + email + ' per “' + st.doc + '”' + praticaInfo + (exp ? ' · scade il ' + exp : '') + '. Il firmatario aprirà il link e firmerà dentro V6 Sign.', 'ok');
-      void refreshPraticaHint();
-      return;
-    }
+  let r = await postInvite(token, body);
+  if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
+    showLoader('Accendo il server V6…');
+    const awake = await wakeServer();
+    hideLoader();
+    if (awake) r = await postInvite(token, body);
+  }
+  if (!r.ok) {
     if (r.status === 401) {
       say('Sessione amministratore scaduta o non valida: ricarica l\'app e reinserisci il codice d\'accesso.', 'err');
     } else if (r.status === 429) {
@@ -303,6 +272,74 @@ export async function sendInvito() {
       say('Il server non ha ancora SMTP/inviti configurati: imposta le variabili su Render (SMTP_*, APP_TOKEN_SECRET) e riprova.', 'err');
     } else {
       say('Invito non inviato (' + (r.status || 'rete') + ')' + (r.data && r.data.error ? ': ' + r.data.error : '') + '.', 'err');
+    }
+    return { ok: false, message: 'invito non inviato (' + (r.status || 'rete') + ')' };
+  }
+  const exp = r.data && r.data.expiresAt ? new Date(r.data.expiresAt).toLocaleString('it-IT') : '';
+  /* Traccia l'invito nel Registro documenti: se il firmatario segnala che il
+   * documento non era più disponibile (riavvio server) o l'invito è scaduto,
+   * qui si vede subito quale riga rigenerare. */
+  try {
+    await regAdd({
+      code: '',
+      doc: '🔗 Invito firma — ' + docName,
+      parti: email,
+      emesso: new Date().toISOString().slice(0, 10),
+      firmato: '',
+      stato: 'Invito',
+      collegato: '',
+      hash: '',
+      note: 'Validità ' + body.days + ' gg' + (exp ? ' · scade ' + exp : '') + ' · monouso (V6 Sign)'
+    });
+    renderRegistry();
+  } catch (_) { /* il registro non deve mai bloccare l'invito */ }
+  /* Pratiche: congela la versione del documento nella pratica attiva (hash del
+   * PDF + dati al momento dell'invio) e salva i campi concessi al firmatario
+   * (servirà a "Firma V6" per firmare solo gli spazi rimasti). Con la
+   * contrattazione attiva il documento va in in_negoziazione. Fail-open. */
+  let praticaInfo = '';
+  let doc = null;
+  try {
+    doc = await registraInvito({
+      nome: docName,
+      sha256: body.pdfSha256,
+      negoziazione: negoziazione !== false,
+      email,
+      concessi: fields
+    });
+    if (doc && doc.versioni) {
+      const v = doc.versioni[doc.versioni.length - 1];
+      praticaInfo = ' · 📁 ' + (state.praticaCode || 'pratica') + ' · versione ' + v.n + ' · ' + doc.stato.replace('_', ' ');
+      await bindPraticaServer(body.pdfSha256, doc, email);
+    }
+  } catch (_) { /* la pratica non deve mai bloccare l'invito */ }
+  say('✅ Invito inviato a ' + email + ' per “' + docName + '”' + praticaInfo + (exp ? ' · scade il ' + exp : '') + '. Il firmatario aprirà il link e firmerà dentro V6 Sign.', 'ok');
+  return { ok: true, expiresAt: exp, doc };
+}
+
+export async function sendInvito() {
+  hideStatus();
+  const btn = $('btn-invito-send');
+  btn.disabled = true;
+  try {
+    const chosen = [...document.querySelectorAll('#inv-fields input[type=checkbox]:checked')].map((c) => c.value);
+    const negBox = $('inv-negoziazione');
+    const r = await inviaInvito({
+      docName: st.doc,
+      bytes: st.bytes,
+      email: $('inv-email').value.trim(),
+      fields: chosen,
+      days: $('inv-days').value,
+      note: $('inv-note').value.trim(),
+      company: $('inv-company').value.trim(),
+      requireIdentity: !!(($('inv-identity') && !$('inv-identity').disabled && $('inv-identity').checked)),
+      negoziazione: !(negBox && !negBox.checked),
+      say
+    });
+    if (r.ok) {
+      $('inv-email').value = '';
+      $('inv-note').value = '';
+      void refreshPraticaHint();
     }
   } finally {
     btn.disabled = false;

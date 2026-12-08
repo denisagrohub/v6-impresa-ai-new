@@ -1163,6 +1163,14 @@ body.lucchetto-locked > :not(#lucchetto-overlay) {
 .inv-field { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 3px 0; cursor: pointer; }
 .inv-field input { width: auto; margin: 0; }
 
+/* Hub V6 Sign (console di firma) */
+.hub-pratica { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; background: var(--card); }
+.hub-pratica-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.hub-doc { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--border); padding: 8px 0 2px; margin-top: 8px; }
+.hub-doc-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hub-doc-nome { font-weight: 600; font-size: 14.5px; }
+#fv-canvas { margin: 10px 0; }
+
 /* Negoziazione pratiche (contrattazione) */
 .neg-card .neg-head-row { align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .neg-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
