@@ -46,7 +46,12 @@ export interface ChatMessage {
   /* Solo per tipo 'call': azione speciale del bot, es. 'promemoria-debrief'
    * (il bot scrive a fine+30min per ricordare il debrief della call). */
   azione?: string;
+  /* File allegato (m.file/m.image/m.audio/m.video): url e' mxc://, il download
+   * passa dal homeserver col token di sessione (media autenticato). */
+  allegato?: { nome: string; url: string; mimetype: string; size: number; msgtype: string };
 }
+
+const MSGTYPE_ALLEGATI = ['m.file', 'm.image', 'm.audio', 'm.video'];
 
 const SESSION_KEY = 'v6chat.session';
 
@@ -121,6 +126,8 @@ export interface TimelineEvent {
     versione?: number;
     aggiornamento?: boolean;
     azione?: string;
+    url?: string;
+    info?: { mimetype?: string; size?: number };
   };
 }
 
@@ -273,7 +280,8 @@ export class V6ChatClient {
           content.msgtype === 'm.emote' ||
           content.msgtype === 'm.notice' ||
           content.msgtype === 'it.v6.debrief' ||
-          content.msgtype === 'it.v6.call'
+          content.msgtype === 'it.v6.call' ||
+          MSGTYPE_ALLEGATI.includes(content.msgtype || '')
         );
       })
       .map((ev) => {
@@ -281,14 +289,28 @@ export class V6ChatClient {
           event_id: string;
           sender: string;
           origin_server_ts: number;
-          content?: { body?: string; msgtype?: string; versione?: number; aggiornamento?: boolean; azione?: string };
+          content?: {
+            body?: string;
+            msgtype?: string;
+            versione?: number;
+            aggiornamento?: boolean;
+            azione?: string;
+            url?: string;
+            info?: { mimetype?: string; size?: number };
+          };
         };
+        const msgtype = e.content?.msgtype || '';
         const tipo: ChatMessage['tipo'] =
-          e.content?.msgtype === 'it.v6.debrief'
-            ? 'debrief'
-            : e.content?.msgtype === 'it.v6.call'
-              ? 'call'
-              : 'normale';
+          msgtype === 'it.v6.debrief' ? 'debrief' : msgtype === 'it.v6.call' ? 'call' : 'normale';
+        const allegato = MSGTYPE_ALLEGATI.includes(msgtype) && e.content?.url
+          ? {
+              nome: e.content?.body || 'file',
+              url: e.content.url,
+              mimetype: e.content?.info?.mimetype || 'application/octet-stream',
+              size: e.content?.info?.size || 0,
+              msgtype,
+            }
+          : undefined;
         return {
           id: e.event_id,
           roomId,
@@ -299,9 +321,83 @@ export class V6ChatClient {
           versione: e.content?.versione,
           aggiornamento: e.content?.aggiornamento,
           azione: e.content?.azione,
+          allegato,
         };
       })
       .reverse();
+  }
+
+  /* Upload di un file verso il homeserver (media autenticato) e invio del
+   * messaggio in chat. Limite 10 MB: su Synapse serve un cap chiaro. */
+  async inviaFile(roomId: string, file: File): Promise<ChatMessage> {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error('File troppo grande: il limite è 10 MB');
+    }
+    const res = await fetch(
+      `${this.session.baseUrl}/_matrix/client/v3/media/upload?filename=${encodeURIComponent(file.name)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.session.accessToken}`,
+          'Content-Type': file.type || 'application/octet-stream',
+        },
+        body: file,
+      },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.content_uri) {
+      throw new Error(data.error || 'Upload non riuscito: riprova tra poco.');
+    }
+    const msgtype = file.type.startsWith('image/')
+      ? 'm.image'
+      : file.type.startsWith('audio/')
+        ? 'm.audio'
+        : file.type.startsWith('video/')
+          ? 'm.video'
+          : 'm.file';
+    const txnId = nextTxnId();
+    const inviato = await this.put<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
+      {
+        msgtype,
+        body: file.name,
+        url: data.content_uri,
+        info: { mimetype: file.type || 'application/octet-stream', size: file.size },
+      },
+    );
+    return {
+      id: inviato.event_id,
+      roomId,
+      sender: this.session.userId,
+      body: file.name,
+      ts: Date.now(),
+      allegato: {
+        nome: file.name,
+        url: data.content_uri,
+        mimetype: file.type || 'application/octet-stream',
+        size: file.size,
+        msgtype,
+      },
+    };
+  }
+
+  /* Scarica un allegato (mxc://) col token di sessione: Synapse serve media
+   * autenticato, il link nudo non basterebbe. */
+  async scaricaAllegato(mxcUrl: string, nome: string): Promise<void> {
+    const senza = mxcUrl.replace(/^mxc:\/\//, '');
+    const res = await fetch(`${this.session.baseUrl}/_matrix/client/v1/media/download/${senza}`, {
+      headers: { Authorization: `Bearer ${this.session.accessToken}` },
+    });
+    if (!res.ok) throw new Error('Download non riuscito');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
   async sendMessage(roomId: string, body: string): Promise<ChatMessage> {

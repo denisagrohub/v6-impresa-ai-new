@@ -59,6 +59,7 @@ La gerarchia è **superadmin > admin (reparto) > chief > agente**, più **estern
 - `V6CHAT_CHIEF_UTENTI` — facoltativa: chief di fallback se il registro è irraggiungibile;
 - `V6CHAT_BOT_TOKEN` — access token di un account bot che legge/scrive il registro e, se **server admin**, fornisce le statistiche organizzazione (tavoli e chat per admin/chief) via admin API Synapse;
 - `V6CHAT_REGISTRATION_SECRET` — lo shared secret di registrazione Synapse, per creare gli account esterni dall'app;
+- `GROQ_API_KEY` o `MISTRAL_API_KEY` — l'assistente AI del debrief: **Groq** (llama, endpoint OpenAI-compatibile) ha la precedenza, Mistral è la riserva; `GROQ_MODEL` cambia modello. Il super amministratore può scegliere **motore e chiave per ogni reparto** dal pannello Organizzazione (salvate nel registro, la chiave non torna mai al client);
 - `V6CHAT_HOMESERVER` — facoltativa (default `https://v6chat-synapse.onrender.com`).
 
 Chi non è in nessuna lista è un **agente**: partecipa ai tavoli dove è stato invitato e crea chat di lavoro, ma non crea tavoli e non invita nessuno.
@@ -130,6 +131,11 @@ Note:
 ### V6 Call (fase futura)
 
 La roadmap del telefono aziendale V6 (fork Linphone con pelle V6, provisioning QR, account store, licenza) è in [docs/V6-CALL.md](docs/V6-CALL.md).
+
+### Calendario V6 (doppio calendario) e allegati
+
+- Ogni call programmata vive nel registro con un **ID** e compare nella vista **Calendario** della sidebar (prossime e passate, con partecipanti, note e apri chat): è il calendario **V6**. Il bottone "Mio calendario" su ogni call apre il link Google precompilato: è il calendario **personale**, con Meet generato al salvataggio.
+- Le chat accettano **allegati** (📎 nel composer, max 10 MB): file, immagini, audio e video caricati sul homeserver con **media autenticato** — il download esce solo a chi ha la sessione (il PDF compilato del debrief si può allegare al thread a mano).
 
 ## Invitare gli agenti ai tavoli
 

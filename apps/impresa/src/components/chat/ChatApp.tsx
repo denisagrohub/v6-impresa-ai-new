@@ -24,12 +24,16 @@ import {
   etichettaRuolo,
   generaPassword,
   linkCalendario,
+  listaCallV6,
   preparaDebrief,
   programmaCall,
   ruoliAssegnabili,
+  salvaAiReparto,
   scaricaDebriefPdf,
+  type CallV6,
   type ChiSono,
   type Contatto,
+  type ProviderAi,
   type Ruolo,
   type UtenteOrganizzazione,
 } from '@/lib/chat/ruoli';
@@ -51,6 +55,7 @@ type ViewMode =
   | { kind: 'loading' }
   | { kind: 'tavoli'; spaceId: string | null }
   | { kind: 'rubrica' }
+  | { kind: 'calendario' }
   | { kind: 'chat'; roomId: string };
 
 export default function ChatApp({ initialSession }: Props) {
@@ -188,6 +193,17 @@ export default function ChatApp({ initialSession }: Props) {
                               ? 'call'
                               : 'normale',
                         azione: ev.content?.azione,
+                        allegato:
+                          ev.content?.url &&
+                          ['m.file', 'm.image', 'm.audio', 'm.video'].includes(ev.content?.msgtype || '')
+                            ? {
+                                nome: ev.content?.body || 'file',
+                                url: ev.content.url,
+                                mimetype: ev.content?.info?.mimetype || 'application/octet-stream',
+                                size: ev.content?.info?.size || 0,
+                                msgtype: ev.content?.msgtype || 'm.file',
+                              }
+                            : undefined,
                       },
                     ];
                   });
@@ -389,6 +405,39 @@ export default function ChatApp({ initialSession }: Props) {
     }
   }
 
+  /* Upload di un file in chat (max 10 MB, il limite sta anche nel client). */
+  async function handleAllega(file: File) {
+    if (view.kind !== 'chat' || !clientRef.current) return;
+    keepGatewayAwake();
+    const roomId = view.roomId;
+    const pending: ChatMessage = {
+      id: `pending-${Date.now()}`,
+      roomId,
+      sender: clientRef.current.userId,
+      body: file.name,
+      ts: Date.now(),
+      pending: true,
+      allegato: { nome: file.name, url: '', mimetype: file.type, size: file.size, msgtype: 'm.file' },
+    };
+    setMessages((prev) => [...prev, pending]);
+    try {
+      const inviato = await clientRef.current.inviaFile(roomId, file);
+      setMessages((prev) => prev.map((m) => (m.id === pending.id ? inviato : m)));
+    } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== pending.id));
+      setError(err instanceof Error ? err.message : 'Upload non riuscito');
+    }
+  }
+
+  async function handleScaricaAllegato(m: ChatMessage) {
+    if (!clientRef.current || !m.allegato?.url) return;
+    try {
+      await clientRef.current.scaricaAllegato(m.allegato.url, m.allegato.nome);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Download non riuscito');
+    }
+  }
+
   /* Gate debrief: il bot legge il transcript e pubblica il riassunto (o la
    * versione aggiornata); senza AI sul server si apre la scrittura manuale. */
   async function handlePreparaDebrief() {
@@ -545,9 +594,14 @@ export default function ChatApp({ initialSession }: Props) {
         pushState={pushState}
         pushAvailable={pushConfigured()}
         rubricaAttiva={view.kind === 'rubrica'}
+        calendarioAttiva={view.kind === 'calendario'}
         onApriRubrica={() => {
           setSidebarOpen(false);
           setView({ kind: 'rubrica' });
+        }}
+        onApriCalendario={() => {
+          setSidebarOpen(false);
+          setView({ kind: 'calendario' });
         }}
         onEnablePush={handleEnablePush}
         open={sidebarOpen}
@@ -590,6 +644,14 @@ export default function ChatApp({ initialSession }: Props) {
           />
         )}
 
+        {view.kind === 'calendario' && (
+          <CalendarioView
+            token={session.accessToken}
+            onApriChat={(roomId) => void openRoom(roomId)}
+            onOpenSidebar={() => setSidebarOpen(true)}
+          />
+        )}
+
         {nuovoTavolo && (
           <NuovoTavoloDialog
             chi={chi}
@@ -618,6 +680,8 @@ export default function ChatApp({ initialSession }: Props) {
             durataChiamata={durataChiamata}
             onChiama={(peer) => void handleChiama(view.roomId, peer)}
             onRiattacca={() => void gestoreChiamataRef.current?.riattacca()}
+            onAllega={(file) => handleAllega(file)}
+            onScaricaAllegato={(m) => void handleScaricaAllegato(m)}
             onPreparaDebrief={() => void handlePreparaDebrief()}
           />
         )}
@@ -692,7 +756,9 @@ interface SidebarProps {
   pushState: 'off' | 'on' | 'blocked' | 'na';
   pushAvailable: boolean;
   rubricaAttiva: boolean;
+  calendarioAttiva: boolean;
   onApriRubrica: () => void;
+  onApriCalendario: () => void;
   onEnablePush: () => void;
   open: boolean;
   onClose: () => void;
@@ -709,7 +775,9 @@ function Sidebar({
   pushState,
   pushAvailable,
   rubricaAttiva,
+  calendarioAttiva,
   onApriRubrica,
+  onApriCalendario,
   onEnablePush,
   open,
   onClose,
@@ -754,6 +822,23 @@ function Sidebar({
               </svg>
             </span>
             <span className="font-medium text-white">Rubrica</span>
+          </button>
+          <button
+            onClick={onApriCalendario}
+            className={`mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
+              calendarioAttiva ? 'bg-white/10 text-white' : 'text-white/80'
+            }`}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-brand-orangeSoft">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                />
+              </svg>
+            </span>
+            <span className="font-medium text-white">Calendario</span>
           </button>
           <div className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/40">Tavoli</div>
           {tavoli.length === 0 && (
@@ -1046,6 +1131,8 @@ interface ChatViewProps {
   durataChiamata: number | null;
   onChiama: (peer: string) => void;
   onRiattacca: () => void;
+  onAllega: (file: File) => Promise<void>;
+  onScaricaAllegato: (m: ChatMessage) => void;
   onPreparaDebrief: () => void;
 }
 
@@ -1068,11 +1155,23 @@ function ChatView({
   durataChiamata,
   onChiama,
   onRiattacca,
+  onAllega,
+  onScaricaAllegato,
   onPreparaDebrief,
 }: ChatViewProps) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [gateIgnorato, setGateIgnorato] = useState(false);
+  const [allegando, setAllegando] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  async function allega(file: File | null) {
+    if (!file || allegando) return;
+    setAllegando(true);
+    await onAllega(file);
+    setAllegando(false);
+    if (fileRef.current) fileRef.current.value = '';
+  }
 
   /* Gate 1 — discussione ricca: quanti messaggi normali dall'ultimo debrief. */
   const dallUltimoDebrief = useMemo(() => {
@@ -1230,6 +1329,52 @@ function ChatView({
             );
           }
 
+          /* Allegato: bolla dedicata con nome, dimensione e download (media
+           * autenticato: il file esce solo a chi ha la sessione). */
+          if (m.allegato) {
+            const kb = m.allegato.size > 0 ? ` · ${Math.max(1, Math.round(m.allegato.size / 1024))} KB` : '';
+            const icona =
+              m.allegato.msgtype === 'm.image'
+                ? '🖼️'
+                : m.allegato.msgtype === 'm.audio'
+                  ? '🎧'
+                  : m.allegato.msgtype === 'm.video'
+                    ? '🎬'
+                    : '📎';
+            return (
+              <div key={m.id}>
+                {showDay && (
+                  <div className="my-4 flex items-center gap-3">
+                    <div className="h-px flex-1 bg-brand-border" />
+                    <span className="text-[11px] font-medium text-brand-muted">{day}</span>
+                    <div className="h-px flex-1 bg-brand-border" />
+                  </div>
+                )}
+                <div className={`flex items-end gap-2 ${m.sender === currentUserId ? 'justify-end' : 'justify-start'}`}>
+                  {m.sender !== currentUserId && <Avatar userId={m.sender} size="sm" />}
+                  <div
+                    className={`max-w-[78%] rounded-2xl border border-brand-border bg-brand-card px-3.5 py-2.5 shadow-panel sm:max-w-[65%] ${
+                      m.pending ? 'opacity-60' : ''
+                    }`}
+                  >
+                    <div className="mb-0.5 text-[11px] font-semibold text-brand-terracotta">{displayName(m.sender)}</div>
+                    <button
+                      onClick={() => onScaricaAllegato(m)}
+                      disabled={m.pending || !m.allegato?.url}
+                      className="flex w-full items-center gap-2 rounded-lg bg-brand-sand px-2.5 py-2 text-left transition hover:bg-brand-border/50 disabled:cursor-default"
+                    >
+                      <span aria-hidden className="text-lg">{icona}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-brand-navy">{m.allegato.nome}</span>
+                        <span className="block text-[10px] text-brand-muted">{m.pending ? 'invio…' : 'tocca per scaricare'}{kb}</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
           const mine = m.sender === currentUserId;
           const grouped = prev && prev.sender === m.sender && m.ts - prev.ts < 5 * 60 * 1000 && !showDay;
           return (
@@ -1290,6 +1435,31 @@ function ChatView({
         }}
         className="flex items-end gap-2 border-t border-brand-border bg-brand-card px-4 py-3"
       >
+        <input
+          ref={fileRef}
+          type="file"
+          className="hidden"
+          onChange={(e) => void allega(e.target.files?.[0] || null)}
+        />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={allegando}
+          className="btn-ghost shrink-0 p-2"
+          title="Allega un file (max 10 MB)"
+        >
+          {allegando ? (
+            <span className="block h-5 w-5 animate-spin rounded-full border-2 border-brand-muted border-t-transparent" />
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 10-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20 13"
+              />
+            </svg>
+          )}
+        </button>
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -1657,6 +1827,10 @@ function OrganizzazioneDialog({ chi, token, onChiudi, onAssegnato }: Organizzazi
           </div>
         )}
 
+        {chi?.ruolo === 'superadmin' && (
+          <AiRepartiPanel chi={chi} token={token} onSalvato={onAssegnato} />
+        )}
+
         <div className="mt-4 flex justify-end">
           <button type="button" onClick={onChiudi} className="btn-ghost">
             Chiudi
@@ -1869,6 +2043,240 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/* Calendario V6 in-app: le call programmate che riguardano l'utente, con il
+ * loro ID di registro. Ogni call apre la chat e può essere aggiunta anche al
+ * calendario personale (link Google): il doppio calendario. */
+function CalendarioView({
+  token,
+  onApriChat,
+  onOpenSidebar,
+}: {
+  token: string;
+  onApriChat: (roomId: string) => void;
+  onOpenSidebar: () => void;
+}) {
+  const [call, setCall] = useState<CallV6[] | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancellato = false;
+    const carica = async () => {
+      const res = await listaCallV6(token);
+      if (cancellato) return;
+      if (res.ok && res.call) {
+        setCall(res.call);
+        setErrore(null);
+      } else if (!call) {
+        setErrore(res.error || 'Calendario non disponibile');
+      }
+    };
+    void carica();
+    const interval = window.setInterval(() => void carica(), 120000);
+    return () => {
+      cancellato = true;
+      window.clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  const adesso = Date.now();
+  const prossime = (call || []).filter((c) => c.fine >= adesso);
+  const passate = (call || []).filter((c) => c.fine < adesso).reverse();
+  const fmtData = (ms: number) =>
+    new Date(ms).toLocaleString('it-IT', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  function card(c: CallV6, passata: boolean) {
+    return (
+      <div
+        key={c.callId}
+        className={`card-surface p-4 ${passata ? 'opacity-70' : ''}`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="truncate font-semibold text-brand-navy">{c.titolo}</div>
+            <div className="text-xs text-brand-muted">
+              {fmtData(c.inizio)} → {new Date(c.fine).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
+              {c.da ? ` · creata da ${displayName(c.da)}` : ''}
+            </div>
+            {c.partecipanti.length > 0 && (
+              <div className="mt-1 text-[11px] text-brand-muted">{c.partecipanti.map(displayName).join(', ')}</div>
+            )}
+            {c.note && <div className="mt-1 text-xs text-brand-text">{c.note}</div>}
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            {!passata && (
+              <a
+                href={linkCalendario({ titolo: c.titolo, inizio: c.inizio, fine: c.fine, note: c.note })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-ghost px-2.5 py-1.5 text-xs"
+              >
+                📅 Mio calendario
+              </a>
+            )}
+            <button onClick={() => onApriChat(c.roomId)} className="btn-primary px-2.5 py-1.5 text-xs">
+              Apri chat
+            </button>
+          </div>
+        </div>
+        <div className="mt-2 text-[10px] uppercase tracking-wide text-brand-muted">ID {c.callId}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6">
+      <button onClick={onOpenSidebar} className="btn-ghost -ml-2 mb-2 p-2 lg:hidden">
+        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+      <h2 className="text-xl font-bold text-brand-navy">Calendario V6</h2>
+      <p className="mt-1 text-sm text-brand-muted">
+        Le call programmate dei tuoi tavoli, con il loro ID: si tengono d&apos;occhio qui e, con un tap, finiscono anche
+        nel tuo calendario personale con Meet.
+      </p>
+
+      {errore && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-snug text-amber-800">
+          {errore} — serve il bot V6 configurato sul servizio API.
+        </div>
+      )}
+
+      {!call && !errore && <div className="mt-6 text-sm text-brand-muted">Carico il calendario…</div>}
+
+      {call && (
+        <>
+          <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Prossime</h3>
+          {prossime.length === 0 ? (
+            <div className="card-surface mt-2 p-6 text-center text-sm text-brand-muted">
+              Nessuna call programmata: si programmano dal pulsante 📅 dentro una chat.
+            </div>
+          ) : (
+            <div className="mt-2 space-y-2">{prossime.map((c) => card(c, false))}</div>
+          )}
+          {passate.length > 0 && (
+            <>
+              <h3 className="mt-6 text-xs font-semibold uppercase tracking-wider text-brand-muted">Passate</h3>
+              <div className="mt-2 space-y-2">{passate.map((c) => card(c, true))}</div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* Configurazione AI per reparto (solo superadmin): provider Groq o Mistral per
+ * ogni reparto, chiave facoltativa (vuota = usa quella del server), modello.
+ * Le config vivono nel registro su Synapse, come i ruoli. */
+function AiRepartiPanel({ chi, token, onSalvato }: { chi: ChiSono | null; token: string; onSalvato: () => void }) {
+  const reparti = Array.from(new Set((chi?.contatti || []).map((c) => c.reparto).filter(Boolean))) as string[];
+  const [reparto, setReparto] = useState('');
+  const [provider, setProvider] = useState<'' | ProviderAi>('');
+  const [chiave, setChiave] = useState('');
+  const [model, setModel] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const [esito, setEsito] = useState<{ ok: boolean; testo: string } | null>(null);
+
+  async function salva() {
+    setSalvando(true);
+    setEsito(null);
+    const res = await salvaAiReparto(token, { reparto: reparto.trim(), provider, key: chiave.trim(), model: model.trim() });
+    setSalvando(false);
+    if (res.ok) {
+      setEsito({ ok: true, testo: 'Configurazione salvata nel registro' });
+      setChiave('');
+      onSalvato();
+    } else {
+      setEsito({ ok: false, testo: res.error || 'Salvataggio non riuscito' });
+    }
+  }
+
+  return (
+    <div className="mt-5 rounded-xl border border-brand-border p-4">
+      <h3 className="text-sm font-bold text-brand-navy">Assistente AI per reparto</h3>
+      <p className="mt-1 text-xs leading-snug text-brand-muted">
+        Il debrief di ogni reparto può usare un motore diverso: <strong>Groq</strong> (llama, veloce) o{' '}
+        <strong>Mistral</strong>. Senza chiave si usa quella già configurata sul server
+        {chi?.aiBase ? ` (ora: ${chi.aiBase})` : ' (ora: nessuna)'}. Senza reparto vale per tutti.
+      </p>
+      {(chi?.ai || []).length > 0 && (
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {chi!.ai!.map((a) => (
+            <span
+              key={a.reparto || 'default'}
+              className="rounded-full bg-brand-navy/5 px-2.5 py-1 text-[11px] font-medium text-brand-navy"
+            >
+              {a.reparto || 'default'}: {a.provider}
+              {a.model ? ` (${a.model})` : ''}
+              {a.conChiave ? ' · chiave propria' : ''}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        <div>
+          <label className="block text-[11px] font-semibold uppercase tracking-wide text-brand-muted">Reparto</label>
+          <input
+            className="input-field mt-1"
+            value={reparto}
+            onChange={(e) => setReparto(e.target.value)}
+            list="v6-reparti"
+            placeholder="(tutti) o nome reparto"
+          />
+          <datalist id="v6-reparti">
+            {reparti.map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
+        </div>
+        <div>
+          <label className="block text-[11px] font-semibold uppercase tracking-wide text-brand-muted">Motore</label>
+          <select
+            className="input-field mt-1"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value as '' | ProviderAi)}
+          >
+            <option value="">Rimuovi (usa default)</option>
+            <option value="groq">Groq</option>
+            <option value="mistral">Mistral</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-semibold uppercase tracking-wide text-brand-muted">Chiave (facoltativa)</label>
+          <input
+            type="password"
+            className="input-field mt-1"
+            value={chiave}
+            onChange={(e) => setChiave(e.target.value)}
+            placeholder="se vuota usa quella del server"
+          />
+        </div>
+      </div>
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+        <div className="sm:col-span-2">
+          <label className="block text-[11px] font-semibold uppercase tracking-wide text-brand-muted">Modello (facoltativo)</label>
+          <input
+            className="input-field mt-1"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder={provider === 'mistral' ? 'mistral-small-latest' : 'llama-3.3-70b-versatile'}
+          />
+        </div>
+        <div className="flex items-end">
+          <button type="button" onClick={() => void salva()} disabled={salvando} className="btn-primary w-full">
+            {salvando ? 'Salvo…' : 'Salva'}
+          </button>
+        </div>
+      </div>
+      {esito && (
+        <p className={`mt-2 text-xs ${esito.ok ? 'text-green-700' : 'text-brand-terracotta'}`}>{esito.testo}</p>
+      )}
     </div>
   );
 }

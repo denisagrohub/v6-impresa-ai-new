@@ -40,6 +40,10 @@ export interface ChiSono {
   puoGestireRuoli?: boolean;
   contatti?: Contatto[];
   organizzazione?: Organizzazione | null;
+  /* AI dei reparti (solo superadmin): provider scelto in app per ogni reparto;
+   * aiBase e' il provider delle env del server. Mai le chiavi. */
+  aiBase?: string | null;
+  ai?: AiReparto[];
   /* Identità del bot V6 (debrief e annunci di call): l'app lo invita in ogni
    * nuova chat perché possa leggere il transcript e scrivere i riassunti. */
   bot?: string;
@@ -47,6 +51,66 @@ export interface ChiSono {
 
 export function chatApiBase(): string {
   return process.env.NEXT_PUBLIC_V6CHAT_API || 'https://v6-document-api.onrender.com/api';
+}
+
+export type ProviderAi = 'groq' | 'mistral';
+
+export interface AiReparto {
+  reparto: string;
+  provider: ProviderAi;
+  model: string;
+  conChiave: boolean;
+}
+
+/* Salva (o rimuove, con provider '') la config AI di un reparto: solo
+ * superadmin, la chiave puo' restare vuota per usare quella del server. */
+export async function salvaAiReparto(
+  matrixToken: string,
+  dati: { reparto: string; provider: string; key: string; model?: string },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, ...dati }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Una call programmata del calendario V6 (registro su Synapse, con ID). */
+export interface CallV6 {
+  callId: string;
+  roomId: string;
+  titolo: string;
+  inizio: number;
+  fine: number;
+  partecipanti: string[];
+  note: string;
+  da: string;
+  stato: string;
+  promemoria: boolean;
+}
+
+/* Il calendario V6 in-app: le call che riguardano l'utente (il superadmin
+ * vede tutte). Affianca il calendario personale (link Google per call). */
+export async function listaCallV6(matrixToken: string): Promise<{ ok: boolean; call?: CallV6[]; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/calendario`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true, call: Array.isArray(data.call) ? data.call : [] };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
 }
 
 export async function chiSono(matrixToken: string): Promise<ChiSono | null> {
