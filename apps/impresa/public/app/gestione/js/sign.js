@@ -289,6 +289,8 @@ export async function sendWizInvito() {
       company: $('wiz-company').value.trim(),
       requireIdentity: false,
       negoziazione: $('wiz-negoziazione').checked,
+      seq: $('wiz-seq').value,
+      signers: $('wiz-signers').value,
       say
     });
     if (r.ok) {

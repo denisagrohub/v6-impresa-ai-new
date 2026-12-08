@@ -152,6 +152,7 @@
         <div id="cosign-box" class="hidden">
           <h3>👥 Firma condivisa</h3>
           <p class="muted">Questo documento è già stato firmato da (l'ordine entra nel certificato):</p>
+          <div id="cosign-pos" class="cosign-riga" style="margin-bottom:6px"></div>
           <div id="cosign-list"></div>
         </div>
         <details id="neg-box" class="hidden">
@@ -201,6 +202,7 @@
         <p>Il documento firmato è stato inviato a V6 Impresa (<span id="done-to" class="muted"></span>). Sul PDF è stata apposta la riga di audit "Firmato elettronicamente con V6 Sign".</p>
         <p class="muted">L'invito è stato chiuso: non è più utilizzabile. Puoi salvare una copia del PDF firmato sul dispositivo.</p>
         <button id="btn-download" class="btn gold">⬇️ Salva il PDF firmato</button>
+        <button id="btn-final" class="btn hidden">👥 Scarica il documento completo (tutte le firme)</button>
         <div id="done-status" class="status hidden"></div>
       </div>
       <footer>V6 Sign · i documenti restano sul tuo dispositivo · accesso solo tramite invito</footer>

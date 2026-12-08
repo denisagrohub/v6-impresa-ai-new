@@ -193,7 +193,8 @@ async function bindPraticaServer(pdfSha256, doc, email) {
         docId: doc.id,
         versioneN: v.n,
         nome: doc.nome,
-        email
+        email,
+        stato: doc.stato
       }),
       signal: ctrl.signal
     });
@@ -227,7 +228,7 @@ async function postInvite(token, body) {
  * che legge i suoi input) sia dal wizard dell'hub V6 Sign. say(text, kind)
  * è la callback di stato del chiamante. Ritorna { ok, expiresAt, doc } o
  * { ok: false, message }. */
-export async function inviaInvito({ docName, bytes, email, fields, days, note, company, requireIdentity, negoziazione, say }) {
+export async function inviaInvito({ docName, bytes, email, fields, days, note, company, requireIdentity, negoziazione, seq, signers, say }) {
   if (!bytes || !docName) {
     say('Scegli prima il documento dall\'archivio.', 'err');
     return { ok: false, message: 'documento mancante' };
@@ -254,7 +255,12 @@ export async function inviaInvito({ docName, bytes, email, fields, days, note, c
     pdfBase64: bytesToB64(bytes),
     note: note || '',
     company: (company || '').trim() || COMPANY_DEFAULT,
-    requireIdentity: !!requireIdentity
+    requireIdentity: !!requireIdentity,
+    /* Fase B: negoziazione pre-firma e routing ordinato multi-firmatario
+     * (seq = posizione del firmatario, signers = totale atteso sul documento). */
+    negoziazione: negoziazione !== false,
+    seq: Math.max(parseInt(seq, 10) || 1, 1),
+    signers: Math.max(parseInt(signers, 10) || parseInt(seq, 10) || 1, 1)
   };
   let r = await postInvite(token, body);
   if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {

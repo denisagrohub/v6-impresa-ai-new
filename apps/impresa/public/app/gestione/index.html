@@ -41,7 +41,7 @@
         <p id="lucchetto-msg" class="status hidden"></p>
         <button type="submit" class="btn btn-primary lucchetto-btn"><span class="luc-spin hidden" id="lucchetto-btn-spin"></span> <span id="lucchetto-btn-text">Sblocca</span></button>
       </form>
-      <p class="lucchetto-note">I dati restano su questo dispositivo. L'accesso è concesso dall'amministrazione.<br><span id="lucchetto-build">build v32</span><span id="lucchetto-server" class="hidden"><span class="luc-spin" id="lucchetto-server-spin"></span> <span id="lucchetto-server-text"></span></span></p>
+      <p class="lucchetto-note">I dati restano su questo dispositivo. L'accesso è concesso dall'amministrazione.<br><span id="lucchetto-build">build v33</span><span id="lucchetto-server" class="hidden"><span class="luc-spin" id="lucchetto-server-spin"></span> <span id="lucchetto-server-text"></span></span></p>
     </div>
   </div>
   <header class="topbar">
@@ -959,6 +959,14 @@
           <input id="wiz-negoziazione" type="checkbox" checked>
           <span>💬 Contrattazione prima della firma — la controparte può richiedere modifiche</span>
         </label>
+        <div class="row" title="Firma multi-ordinata: ogni firmatario riceve il proprio invito e firma solo dopo chi lo precede">
+          <label>Questo è il firmatario n°
+            <input id="wiz-seq" type="number" min="1" max="10" value="1">
+          </label>
+          <label>di
+            <input id="wiz-signers" type="number" min="1" max="10" value="1">
+          </label>
+        </div>
         <p class="hint">✍️ La firma di V6 va apposta DOPO l'approvazione, sulla versione finale: la trovi nella panoramica quando la negoziazione è chiusa.</p>
         <button id="btn-wiz-send" class="btn btn-primary btn-wide">✉️ Invia l'invito</button>
         <div id="wiz-status" class="status hidden"></div>

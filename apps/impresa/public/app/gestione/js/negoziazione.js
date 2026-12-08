@@ -156,6 +156,23 @@ function renderHead(pratica, doc, docs) {
   apri.addEventListener('click', async () => {
     try {
       await cambiaStatoDoc(doc.id, 'in_firma');
+      /* Fase B: mirror autorevole sul server — sblocca il gate firma di V6 Sign
+       * sulla versione legata (fail-open: il server e' il ponte, non la fonte). */
+      const ultima = (doc.versioni || [])[doc.versioni.length - 1];
+      const tk = lucchettoToken();
+      if (ultima && ultima.pdfSha256 && tk) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 8000);
+          await fetch(apiBase() + '/app/pratica/stato', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
+            body: JSON.stringify({ sha256: ultima.pdfSha256, stato: 'in_firma' }),
+            signal: ctrl.signal
+          });
+          clearTimeout(t);
+        } catch (_) { /* il mirror non deve mai bloccare l'approvazione */ }
+      }
       await renderNegoziazione();
       say('\u2705 Negoziazione chiusa: \u201c' + doc.nome + '\u201d \u00e8 in firma. Le richieste restano tracciate nel thread.', 'ok');
     } catch (err) {
