@@ -2239,7 +2239,7 @@ function ProgrammaMessaggioDialog({
             disabled={!testo.trim() || invio}
             onClick={() => {
               setInvio(true);
-              void onProgramma(testo.trim(), new Date(quando).getTime());
+              void onProgramma(testo.trim(), new Date(quando).getTime()).finally(() => setInvio(false));
             }}
           >
             {invio ? 'Programmo…' : 'Programma'}
