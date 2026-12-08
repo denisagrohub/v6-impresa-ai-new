@@ -9,7 +9,7 @@ SERVER_NAME="${SYNAPSE_SERVER_NAME:?SYNAPSE_SERVER_NAME non impostata}"
 mkdir -p "$DATA_DIR"
 
 if [ ! -f "$DATA_DIR/homeserver.yaml" ]; then
-  REG_SECRET=$(openssl rand -hex 32)
+  REG_SECRET="${V6CHAT_REGISTRATION_SECRET:-$(openssl rand -hex 32)}"
   MACAROON=$(openssl rand -hex 32)
   FORM=$(openssl rand -hex 32)
 
@@ -58,6 +58,12 @@ with open("${DATA_DIR}/homeserver.yaml") as f:
     config = yaml.safe_load(f)
 
 config["listeners"][0]["port"] = int("${PORT}")
+
+# Il registration secret puo' essere fissato da env: cosi' l'API e il bot
+# usano lo stesso valore senza dover leggere il file dentro il disco.
+_env_secret = os.environ.get("V6CHAT_REGISTRATION_SECRET")
+if _env_secret:
+    config["registration_shared_secret"] = _env_secret
 
 config["retention"] = {
     "enabled": True,
