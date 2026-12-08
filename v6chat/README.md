@@ -47,13 +47,34 @@ v6chat/scripts/create_user.sh https://v6chat-synapse.onrender.com <shared_secret
 
 L'ultimo argomento è `admin` o `notadmin`.
 
+## Chi può fare cosa (governance)
+
+Il default di Matrix lascia l'invito a livello 0: **chiunque sia dentro** un tavolo potrebbe invitare chiunque abbia un account. Per una chat aziendale non va bene, quindi i tavoli si creano con lo script `tavolo.sh`, che imposta i poteri enterprise:
+
+| Azione | Amministratore (tu) | Agente |
+|---|---|---|
+| Creare account | ✅ (script `create_user.sh`) | ❌ (registrazione chiusa) |
+| Creare un tavolo | ✅ (script `tavolo.sh crea`) | ❌ (nessun pulsante nella PWA; da altri client comunque sconsigliato) |
+| Creare chat di lavoro dentro un tavolo | ✅ | ✅ (bottone "Nuova chat di lavoro") |
+| Invitare nel tavolo / nelle chat | ✅ (script `tavolo.sh invita`, livello 100) | ❌ (livello 50 richiesto per invitare) |
+| Leggere e scrivere | ✅ | ✅ |
+
+Nota onesta: un agente con un client Matrix esterno (es. Element desktop) potrebbe ancora **creare uno spazio proprio** — ma resterebbe vuoto e invisibile agli altri finché l'amministratore non invita qualcuno dentro. Gli inviti nei tuoi tavoli restano bloccati dai poteri. Gli estranei non possono autoregistrarsi: ogni account esterno esiste solo se lo crei tu.
+
+### Creare un tavolo con i poteri enterprise
+
+```bash
+# 1. crea il tavolo (spazio privato, invito riservato all'amministratore)
+v6chat/scripts/tavolo.sh crea https://v6chat-synapse.onrender.com <admin_user> <password> 'Commerciale' 'Trattative e clienti'
+# 2. crea la prima chat di lavoro dentro il tavolo
+v6chat/scripts/tavolo.sh chat https://v6chat-synapse.onrender.com <admin_user> <password> '<tavolo_id>' 'accessondata room'
+# 3. invita gli agenti (con o senza il suffisso @nome:server)
+v6chat/scripts/tavolo.sh invita https://v6chat-synapse.onrender.com <admin_user> <password> '<tavolo_id>' marco giulia
+```
+
 ## Invitare gli agenti ai tavoli
 
-Da Element Web (loggati come admin):
-
-1. Nuovo spazio (il "tavolo") → privacy **privato, solo su invito**.
-2. Dentro lo spazio crea le room di lavoro (es. "accessondata room").
-3. Impostazioni spazio → Persone → Invita → `@tony:v6chat-synapse.onrender.com`.
+Il metodo consigliato è lo script `tavolo.sh` (sezione sopra). Da Element Web (loggati come admin) si può fare a mano, ma attenzione: gli spazi creati da Element hanno i poteri di default, dove ogni membro può invitare. Se usi Element, dopo la creazione alza il livello di invito dalle impostazioni della room (Impostazioni → Autorizzazioni → "Invita" → Moderatore).
 
 Chi non è invitato non vede l'esistenza del tavolo.
 
