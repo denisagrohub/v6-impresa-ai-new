@@ -40,9 +40,18 @@
     .hidden { display: none !important; }
     .btn {
       display: inline-block; border: 0; border-radius: 10px; padding: 12px 18px; font-size: 15px;
-      font-weight: 600; cursor: pointer; width: 100%; margin-top: 10px;
+      min-height: 44px; font-weight: 600; cursor: pointer; width: 100%; margin-top: 10px;
       background: linear-gradient(135deg, var(--indigo), var(--indigo-dark)); color: #fff;
       box-shadow: 0 2px 8px rgba(49,46,129,.25); transition: transform .12s, box-shadow .12s, opacity .12s;
+    }
+    :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation-duration: .01ms !important; }
+    }
+    .trust { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .trust span {
+      font-size: 12px; font-weight: 600; color: var(--indigo-dark);
+      background: #f2f2fc; border: 1px solid #e3e3f2; border-radius: 999px; padding: 5px 11px;
     }
     .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(49,46,129,.32); }
     .btn:active:not(:disabled) { transform: translateY(0); }
@@ -148,6 +157,11 @@
         <h2 style="margin-top:10px">📄 <span id="inv-doc"></span></h2>
         <p class="meta">Destinatario: <b id="inv-email"></b></p>
         <p class="meta">Scadenza: <b id="inv-exp"></b></p>
+        <div class="trust" aria-label="Garanzie di firma">
+          <span>🔒 Firma elettronica avanzata (eIDAS)</span>
+          <span>⛓️ Catena hash dei firmatari</span>
+          <span>⏱️ Orario certificato (OpenTimestamps)</span>
+        </div>
         <p class="muted">In questo invito sono previsti <b id="inv-nfields"></b>. L'impronta del documento corrisponde all'invito: nessun altro file può sostituirlo. Il documento è visibile e firmabile <b>solo qui</b>, dentro V6 Sign.</p>
         <div id="cosign-box" class="hidden">
           <h3>👥 Firma condivisa</h3>
@@ -198,7 +212,8 @@
     <!-- Completamento -->
     <section id="view-done" class="hidden">
       <div class="card" style="text-align:center">
-        <h2>✅ Firma completata</h2>
+        <div style="font-size:52px;line-height:1" aria-hidden="true">✅</div>
+        <h2 style="margin-top:6px">Firma completata</h2>
         <p>Il documento firmato è stato inviato a V6 Impresa (<span id="done-to" class="muted"></span>). Sul PDF è stata apposta la riga di audit "Firmato elettronicamente con V6 Sign".</p>
         <p class="muted">L'invito è stato chiuso: non è più utilizzabile. Puoi salvare una copia del PDF firmato sul dispositivo.</p>
         <button id="btn-download" class="btn gold">⬇️ Salva il PDF firmato</button>

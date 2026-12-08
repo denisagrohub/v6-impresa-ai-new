@@ -532,18 +532,49 @@ async function boot() {
 /* Gate firma autorevole (Fase B): se il server riporta la pratica in
  * negoziazione (o già firmata da tutti), 'Inizia' si disabilita: si può
  * leggere il documento e chiedere modifiche, ma la firma si sblocca solo
- * quando V6 approva la versione (POST /app/pratica/stato). */
+ * quando V6 approva la versione (POST /app/pratica/stato). Mentre il gate
+ * è chiuso un leggero polling (ogni 30s) ri-verifica lo stato: appena V6
+ * approva, la firma si sblocca da sola senza dover ricaricare la pagina. */
+const GATE_POLL_MS = 30000;
+let gatePollTimer = null;
+
+function fermaGatePoll() {
+  if (gatePollTimer) {
+    clearInterval(gatePollTimer);
+    gatePollTimer = null;
+  }
+}
+
+async function riapriGateSeApprovata() {
+  if (!state.token) return;
+  try {
+    const r = await verifyInvite(state.token);
+    if (r.ok && r.data && r.data.ok && r.data.stato !== state.info.stato) {
+      state.info.stato = r.data.stato;
+      applicaGateStato();
+      if (state.info.stato !== 'in_negoziazione' && state.info.stato !== 'firmato') {
+        status('open-status', '✅ Approvato: il documento è pronto, puoi firmare.', 'ok');
+      }
+    }
+  } catch (_) { /* offline: si riprova al prossimo giro */ }
+}
+
 function applicaGateStato() {
   const btn = $('btn-start');
   if (!btn || !state.info) return;
+  fermaGatePoll();
   if (state.info.stato === 'in_negoziazione') {
     btn.disabled = true;
     btn.textContent = '⏸️ Firma in attesa di approvazione';
-    status('open-status', '⏸️ Il documento è in negoziazione: V6 Impresa deve approvare la versione prima della firma. Puoi leggerlo e chiedere una modifica qui sotto.', 'info');
+    status('open-status', '⏸️ Il documento è in negoziazione: V6 Impresa deve approvare la versione prima della firma. Puoi leggerlo e chiedere una modifica qui sotto. Appena è approvato, la firma si sblocca da sola.', 'info');
+    gatePollTimer = setInterval(() => { void riapriGateSeApprovata(); }, GATE_POLL_MS);
   } else if (state.info.stato === 'firmato') {
     btn.disabled = true;
     btn.textContent = '✅ Documento già firmato';
     status('open-status', '✅ Questo documento risulta già firmato da tutti: non serve la tua firma.', 'info');
+  } else {
+    btn.disabled = false;
+    btn.textContent = '▶️ Inizia';
   }
 }
 
@@ -1501,6 +1532,7 @@ async function deliverSigned() {
   if (notify && notify.toLowerCase() !== state.info.email.toLowerCase()) destinatari.push(notify);
   const payload = {
     to: destinatari,
+    token: state.token,
     subject: 'Copia firmata e certificato — ' + state.info.doc.name,
     body: 'La firma è completa: grazie.\nIn allegato trovi la copia firmata del documento "' + state.info.doc.name +
       '" con il certificato di firma V6 (firmatari, orari, impronte e ancoraggio temporale)' +
