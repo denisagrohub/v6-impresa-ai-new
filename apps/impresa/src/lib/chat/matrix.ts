@@ -15,6 +15,8 @@ export interface RoomInfo {
   memberCount: number;
   lastActivity: number;
   encrypted: boolean;
+  /* 'bianco' = trattativa con controparte esterna (stiletto visivo dedicato). */
+  tipo?: string;
 }
 
 export interface ChatMessage {
@@ -95,6 +97,7 @@ export interface TimelineEvent {
     membership?: string;
     room_type?: string;
     via?: string[];
+    tipo?: string;
   };
 }
 
@@ -162,6 +165,10 @@ export class V6ChatClient {
       lastActivity: Date.now(),
       encrypted: false,
     };
+    for (const ev of events['it.v6.tipo'] || []) {
+      const content = (ev as { content?: { tipo?: string } }).content || {};
+      if (content.tipo) info.tipo = content.tipo;
+    }
     for (const ev of events['m.room.create'] || []) {
       const content = (ev as { content?: { room_type?: string } }).content || {};
       info.isSpace = content.room_type === 'm.space';
@@ -258,6 +265,9 @@ export class V6ChatClient {
     topic?: string;
     invitati?: string[];
     moderatori?: string[];
+    /* 'bianco': trattativa con controparte esterna — l'evento di stato it.v6.tipo
+     * viaggia con la creazione, cosi' la card ha il colore dedicato per tutti. */
+    tipo?: string;
   }): Promise<string> {
     const users: Record<string, number> = { [this.session.userId]: 100 };
     for (const m of opts.moderatori || []) {
@@ -270,6 +280,10 @@ export class V6ChatClient {
       preset: 'private_chat',
       room_version: '10',
       creation_content: { type: 'm.space' },
+      initial_state:
+        opts.tipo
+          ? [{ type: 'it.v6.tipo', state_key: '', content: { tipo: opts.tipo } }]
+          : [],
       invite: (opts.invitati || []).filter(Boolean),
       power_level_content_override: {
         users_default: 0,

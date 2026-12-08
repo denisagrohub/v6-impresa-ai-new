@@ -1,27 +1,45 @@
-/* Livelli V6 Chat (chat agenti) e account esterni.
+/* Ruoli V6 Chat (chat agenti) e account esterni.
  *
- * Il registro dei livelli vive sul server V6 (env V6CHAT_ADMIN_UTENTI /
- * V6CHAT_CHIEF_UTENTI): la PWA presenta il token di sessione Matrix e il
- * server chiede all'homeserver chi lo possiede (whoami) — il client non
- * dichiara mai il proprio nome. Chi non è in lista è un agente semplice:
- * partecipa ai tavoli dove è stato invitato e crea chat di lavoro, ma non
- * crea tavoli e non invita nessuno. Fail-open: se il server non risponde
- * tutti restano agenti (niente creazione tavoli, tutto il resto funziona).
+ * I ruoli vivono sul server V6 in un registro su Synapse (eventi di stato
+ * it.v6.chat.ruolo letti dal bot): la PWA presenta il token di sessione
+ * Matrix e il server chiede all'homeserver chi lo possiede (whoami) — il
+ * client non dichiara mai il proprio ruolo. Gerarchia:
+ *   superadmin > admin (reparto) > chief > agente   (+ esterno: controparte)
+ * Fail-open: se il server non risponde tutti restano agenti semplici
+ * (niente creazione tavoli, tutto il resto funziona).
  */
 
-export type Ruolo = 'admin' | 'chief' | 'agente';
+export type Ruolo = 'superadmin' | 'admin' | 'chief' | 'agente' | 'esterno';
 
 export interface Contatto {
   utente: string;
   ruolo: Ruolo;
+  reparto?: string;
+}
+
+/* Statistiche organizzazione (solo per chi gestisce i ruoli): per ogni
+ * amministratore e chief, quanti tavoli ha e quante chat contengono. */
+export interface UtenteOrganizzazione {
+  utente: string;
+  ruolo: Ruolo;
+  reparto?: string;
+  tavoli: number | null;
+  chat: number | null;
+}
+
+export interface Organizzazione {
+  utenti: UtenteOrganizzazione[];
 }
 
 export interface ChiSono {
   utente: string;
   ruolo: Ruolo;
+  reparto?: string;
   puoCreareTavolo: boolean;
   puoCreareEsterni: boolean;
+  puoGestireRuoli?: boolean;
   contatti?: Contatto[];
+  organizzazione?: Organizzazione | null;
 }
 
 export function chatApiBase(): string {
@@ -41,9 +59,12 @@ export async function chiSono(matrixToken: string): Promise<ChiSono | null> {
     return {
       utente: data.utente,
       ruolo: data.ruolo,
+      reparto: data.reparto || undefined,
       puoCreareTavolo: !!data.puoCreareTavolo,
       puoCreareEsterni: !!data.puoCreareEsterni,
+      puoGestireRuoli: !!data.puoGestireRuoli,
       contatti: Array.isArray(data.contatti) ? data.contatti : undefined,
+      organizzazione: data.organizzazione || null,
     };
   } catch {
     return null;
@@ -77,6 +98,34 @@ export async function creaUtenteEsterno(
   }
 }
 
+export interface AssegnaRuoloEsito {
+  ok: boolean;
+  error?: string;
+}
+
+/* Assegna un ruolo dall'app: il server valida la matrice (superadmin tutto
+ * ovunque, amministratore solo nel proprio reparto) e scrive nel registro
+ * su Synapse, che è la fonte autorevole. */
+export async function assegnaRuolo(
+  matrixToken: string,
+  utente: string,
+  ruolo: Ruolo,
+  reparto = '',
+): Promise<AssegnaRuoloEsito> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/ruolo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, utente, ruolo, reparto }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 export function generaPassword(): string {
   const alfabeto = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const buf = new Uint32Array(14);
@@ -85,7 +134,18 @@ export function generaPassword(): string {
 }
 
 export function etichettaRuolo(ruolo: Ruolo): string {
+  if (ruolo === 'superadmin') return 'Super amministratore';
   if (ruolo === 'admin') return 'Amministrazione';
   if (ruolo === 'chief') return 'Chief agent';
+  if (ruolo === 'esterno') return 'Controparte';
   return 'Agente';
+}
+
+/* Ruoli assegnabili da chi gestisce i ruoli: il superadmin assegna tutto
+ * (compresi gli amministratori di reparto), un amministratore solo
+ * chief/agente/esterno — il server rispetta la stessa matrice. */
+export function ruoliAssegnabili(ruoloRichiedente: Ruolo): Ruolo[] {
+  if (ruoloRichiedente === 'superadmin') return ['superadmin', 'admin', 'chief', 'agente', 'esterno'];
+  if (ruoloRichiedente === 'admin') return ['chief', 'agente', 'esterno'];
+  return [];
 }

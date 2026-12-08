@@ -17,11 +17,15 @@ import {
 import LoginScreen from './LoginScreen';
 import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
 import {
+  assegnaRuolo,
   chiSono,
   creaUtenteEsterno,
   etichettaRuolo,
   generaPassword,
+  ruoliAssegnabili,
   type ChiSono,
+  type Ruolo,
+  type UtenteOrganizzazione,
 } from '@/lib/chat/ruoli';
 
 interface Props {
@@ -44,6 +48,7 @@ export default function ChatApp({ initialSession }: Props) {
   const [pushState, setPushState] = useState<'off' | 'on' | 'blocked' | 'na'>('off');
   const [chi, setChi] = useState<ChiSono | null>(null);
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
+  const [organizzazione, setOrganizzazione] = useState(false);
   const clientRef = useRef<V6ChatClient | null>(null);
   const openRoomRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -131,7 +136,7 @@ export default function ChatApp({ initialSession }: Props) {
                   if (!room) return prev;
                   return { ...prev, [room.id]: { ...room, lastActivity: ev.origin_server_ts || Date.now() } };
                 });
-              } else if (['m.room.name', 'm.room.topic', 'm.space.child', 'm.room.member', 'm.room.create'].includes(ev.type)) {
+              } else if (['m.room.name', 'm.room.topic', 'm.space.child', 'm.room.member', 'm.room.create', 'it.v6.tipo'].includes(ev.type)) {
                 refreshRoomInfo(ev.room_id);
               }
             }
@@ -169,6 +174,19 @@ export default function ChatApp({ initialSession }: Props) {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  /* La controparte esterna vede solo il suo tavolo e la sua chat: la apriamo
+   * direttamente, senza farla passare dall'elenco dei tavoli. */
+  const esternoChatApertaRef = useRef(false);
+  useEffect(() => {
+    if (!chi || chi.ruolo !== 'esterno' || esternoChatApertaRef.current) return;
+    if (view.kind !== 'tavoli' || view.spaceId !== null) return;
+    const chat = Object.values(rooms).find((r) => !r.isSpace);
+    if (chat) {
+      esternoChatApertaRef.current = true;
+      void openRoom(chat.id);
+    }
+  }, [chi, rooms, view.kind, openRoom]);
 
   const tavoli = useMemo(
     () => Object.values(rooms).filter((r) => r.isSpace).sort((a, b) => a.name.localeCompare(b.name)),
@@ -244,6 +262,7 @@ export default function ChatApp({ initialSession }: Props) {
     descrizione: string;
     invitati: string[];
     esterno?: { nome: string; password: string };
+    tipo?: string;
   }) {
     if (!clientRef.current || !session) return;
     const invitati = [...dati.invitati];
@@ -260,6 +279,7 @@ export default function ChatApp({ initialSession }: Props) {
       topic: dati.descrizione,
       invitati,
       moderatori,
+      tipo: dati.tipo,
     });
     await refreshRoomInfo(tavoloId);
     setView({ kind: 'tavoli', spaceId: tavoloId });
@@ -304,6 +324,17 @@ export default function ChatApp({ initialSession }: Props) {
 
   return (
     <div className="flex h-screen overflow-hidden">
+      {organizzazione && session && (
+        <OrganizzazioneDialog
+          chi={chi}
+          token={session.accessToken}
+          onChiudi={() => setOrganizzazione(false)}
+          onAssegnato={() => {
+            if (session) void chiSono(session.accessToken).then((c) => setChi(c));
+          }}
+        />
+      )}
+
       <Sidebar
         tavoli={tavoli}
         standaloneRooms={standaloneRooms}
@@ -335,6 +366,7 @@ export default function ChatApp({ initialSession }: Props) {
             roomsOfSpace={roomsOfCurrentSpace}
             chi={chi}
             onNuovoTavolo={() => setNuovoTavolo(true)}
+            onApriOrganizzazione={() => setOrganizzazione(true)}
             onOpenRoom={openRoom}
             onOpenTavolo={(id) => setView({ kind: 'tavoli', spaceId: id || null })}
             onCreateChat={() => view.spaceId && handleCreateChatInSpace(view.spaceId)}
@@ -464,6 +496,9 @@ function Sidebar({
                 <span className="block truncate font-medium text-white">{t.name}</span>
                 <span className="block text-[11px] text-white/40">{t.memberCount} membri</span>
               </span>
+              {t.tipo === 'bianco' && (
+                <span className="h-2 w-2 shrink-0 rounded-full bg-brand-terracotta" title="Tavolo bianco" />
+              )}
             </button>
           ))}
 
@@ -535,6 +570,7 @@ interface TavoliViewProps {
   roomsOfSpace: RoomInfo[];
   chi: ChiSono | null;
   onNuovoTavolo: () => void;
+  onApriOrganizzazione: () => void;
   onOpenRoom: (id: string) => void;
   onOpenTavolo: (id: string | null) => void;
   onCreateChat: () => void;
@@ -560,6 +596,7 @@ function TavoliView({
   roomsOfSpace,
   chi,
   onNuovoTavolo,
+  onApriOrganizzazione,
   onOpenRoom,
   onOpenTavolo,
   onCreateChat,
@@ -574,14 +611,24 @@ function TavoliView({
               Ogni tavolo è un&apos;area di lavoro privata. Entra per vedere le chat di lavoro.
             </p>
           </div>
-          {chi?.puoCreareTavolo && (
-            <button onClick={onNuovoTavolo} className="btn-primary">
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-              </svg>
-              Nuovo tavolo
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {chi?.puoGestireRuoli && (
+              <button onClick={onApriOrganizzazione} className="btn-ghost">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+                Organizzazione
+              </button>
+            )}
+            {chi?.puoCreareTavolo && (
+              <button onClick={onNuovoTavolo} className="btn-primary">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                Nuovo tavolo
+              </button>
+            )}
+          </div>
         </div>
         {tavoli.length === 0 ? (
           <div className="card-surface mt-8 p-8 text-center">
@@ -593,18 +640,32 @@ function TavoliView({
           <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {tavoli.map((t) => {
               const c = contiChat(t, rooms);
+              const bianco = t.tipo === 'bianco';
               return (
                 <button
                   key={t.id}
                   onClick={() => onOpenTavolo(t.id)}
-                  className="card-surface p-5 text-left transition hover:shadow-hover"
+                  className={`card-surface p-5 text-left transition hover:shadow-hover ${
+                    bianco ? 'border-2 border-brand-terracotta/40' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-navy text-sm font-bold text-brand-orangeSoft">
+                    <div
+                      className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-brand-orangeSoft ${
+                        bianco ? 'bg-brand-terracotta' : 'bg-brand-navy'
+                      }`}
+                    >
                       {initials(`tavolo:${t.name}`)}
                     </div>
                     <div className="min-w-0">
-                      <div className="truncate font-semibold text-brand-navy">{t.name}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-semibold text-brand-navy">{t.name}</span>
+                        {bianco && (
+                          <span className="shrink-0 rounded-full bg-brand-terracotta/10 px-2 py-0.5 text-[10px] font-semibold text-brand-terracotta">
+                            Tavolo bianco
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-brand-muted">{t.memberCount} membri</div>
                     </div>
                   </div>
@@ -639,7 +700,14 @@ function TavoliView({
       </button>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-brand-navy">{space.name}</h2>
+          <h2 className="flex items-center gap-2 text-xl font-bold text-brand-navy">
+            {space.name}
+            {space.tipo === 'bianco' && (
+              <span className="rounded-full bg-brand-terracotta/10 px-2.5 py-1 text-[11px] font-semibold text-brand-terracotta">
+                Tavolo bianco · controparte esterna
+              </span>
+            )}
+          </h2>
           {space.topic && <p className="mt-0.5 text-sm text-brand-muted">{space.topic}</p>}
         </div>
         <button onClick={onCreateChat} className="btn-primary">
@@ -808,6 +876,7 @@ interface DatiTavolo {
   descrizione: string;
   invitati: string[];
   esterno?: { nome: string; password: string };
+  tipo?: string;
 }
 
 interface NuovoTavoloDialogProps {
@@ -854,6 +923,7 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
           esternoAttivo && esternoNome.trim()
             ? { nome: esternoNome.trim().toLowerCase(), password: esternoPass }
             : undefined,
+        tipo: esternoAttivo ? 'bianco' : undefined,
       });
     } catch (err) {
       setErrore(err instanceof Error ? err.message : 'Creazione non riuscita');
@@ -1004,6 +1074,174 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface OrganizzazioneDialogProps {
+  chi: ChiSono | null;
+  token: string;
+  onChiudi: () => void;
+  onAssegnato: () => void;
+}
+
+/* Pannello Organizzazione (super amministratore e amministratori di reparto):
+ * per ogni admin/chief quanti tavoli ha e quante chat contengono (le
+ * statistiche arrivano dal server via admin API Synapse; se il bot non e'
+ * configurato si vedono solo i ruoli, che bastano per assegnarli). L'assegna
+ * ruolo scrive nel registro su Synapse: il server valida la matrice
+ * (superadmin tutto ovunque, admin solo chief/agente/esterno del proprio
+ * reparto) e blocca l'auto-modifica. */
+function OrganizzazioneDialog({ chi, token, onChiudi, onAssegnato }: OrganizzazioneDialogProps) {
+  const statistiche = chi?.organizzazione?.utenti;
+  const righe: UtenteOrganizzazione[] =
+    statistiche ||
+    (chi?.contatti || []).map((c) => ({ utente: c.utente, ruolo: c.ruolo, reparto: c.reparto, tavoli: null, chat: null }));
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-brand-navy">Organizzazione</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          {chi?.ruolo === 'superadmin'
+            ? 'Vedi tutti i reparti: assegni ogni ruolo a chiunque, compresi gli amministratori di reparto.'
+            : 'Vedi il tuo reparto: assegni i ruoli chief, agente e controparte al suo interno.'}
+        </p>
+
+        {!statistiche && (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-snug text-amber-800">
+            Le statistiche tavoli/chat non sono disponibili: serve il bot V6 Chat (token server admin) configurato sul
+            servizio API. L&apos;assegnazione dei ruoli funziona comunque.
+          </div>
+        )}
+
+        {righe.length === 0 ? (
+          <div className="card-surface mt-4 p-6 text-center text-sm text-brand-muted">
+            Nessun utente nel registro, per ora.
+          </div>
+        ) : (
+          <div className="mt-4 space-y-2">
+            {righe.map((v) => (
+              <RigaOrganizzazione
+                key={v.utente}
+                voce={v}
+                mioUtente={chi?.utente || ''}
+                ruoloRichiedente={chi?.ruolo || 'agente'}
+                token={token}
+                onAssegnato={onAssegnato}
+              />
+            ))}
+          </div>
+        )}
+
+        <div className="mt-4 flex justify-end">
+          <button type="button" onClick={onChiudi} className="btn-ghost">
+            Chiudi
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface RigaOrganizzazioneProps {
+  voce: UtenteOrganizzazione;
+  mioUtente: string;
+  ruoloRichiedente: Ruolo;
+  token: string;
+  onAssegnato: () => void;
+}
+
+function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegnato }: RigaOrganizzazioneProps) {
+  const [ruolo, setRuolo] = useState<Ruolo>(voce.ruolo);
+  const [reparto, setReparto] = useState(voce.reparto || '');
+  const [salvando, setSalvando] = useState(false);
+  const [esito, setEsito] = useState<{ ok: boolean; testo: string } | null>(null);
+
+  const stessoUtente = voce.utente === mioUtente;
+  const opzioni = stessoUtente ? [] : ruoliAssegnabili(ruoloRichiedente);
+  const repartoRichiesto = ['admin', 'chief', 'esterno'].includes(ruolo);
+  const invariato = ruolo === voce.ruolo && reparto === (voce.reparto || '');
+
+  async function salva() {
+    if (salvando) return;
+    setSalvando(true);
+    setEsito(null);
+    const res = await assegnaRuolo(token, voce.utente, ruolo, repartoRichiesto ? reparto.trim() : '');
+    setSalvando(false);
+    if (res.ok) {
+      setEsito({ ok: true, testo: 'Ruolo aggiornato' });
+      onAssegnato();
+    } else {
+      setEsito({ ok: false, testo: res.error || 'Assegnazione non riuscita' });
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-brand-border p-3.5">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold text-brand-navy">{displayName(voce.utente)}</div>
+          <div className="truncate text-[11px] text-brand-muted">{voce.utente}</div>
+        </div>
+        <div className="text-right text-xs text-brand-muted">
+          {voce.tavoli === null || voce.tavoli === undefined ? (
+            '&mdash;'
+          ) : (
+            <span>
+              <span className="font-semibold text-brand-navy">{voce.tavoli}</span>{' '}
+              {voce.tavoli === 1 ? 'tavolo' : 'tavoli'} · <span className="font-semibold text-brand-navy">{voce.chat}</span>{' '}
+              {voce.chat === 1 ? 'chat' : 'chat'}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {opzioni.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <select
+            value={ruolo}
+            onChange={(e) => setRuolo(e.target.value as Ruolo)}
+            className="input-field w-auto py-1.5 text-sm"
+            disabled={salvando}
+            aria-label={`Ruolo di ${voce.utente}`}
+          >
+            {opzioni.map((r) => (
+              <option key={r} value={r}>
+                {etichettaRuolo(r)}
+              </option>
+            ))}
+          </select>
+          {repartoRichiesto && (
+            <input
+              type="text"
+              value={reparto}
+              onChange={(e) => setReparto(e.target.value)}
+              placeholder="Reparto"
+              className="input-field w-auto py-1.5 text-sm"
+              maxLength={60}
+              disabled={salvando}
+              aria-label={`Reparto di ${voce.utente}`}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => void salva()}
+            className="btn-primary px-3 py-1.5 text-xs"
+            disabled={salvando || invariato || (repartoRichiesto && !reparto.trim())}
+          >
+            {salvando ? 'Salvo…' : 'Assegna'}
+          </button>
+          {stessoUtente && <span className="text-[11px] text-brand-muted">il tuo ruolo lo cambia solo un super admin</span>}
+        </div>
+      )}
+
+      {esito && (
+        <p className={`mt-2 text-xs ${esito.ok ? 'text-green-700' : 'text-red-700'}`}>{esito.testo}</p>
+      )}
     </div>
   );
 }

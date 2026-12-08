@@ -51,14 +51,25 @@ L'ultimo argomento è `admin` o `notadmin`.
 
 Il default di Matrix lascia l'invito a livello 0: **chiunque sia dentro** un tavolo potrebbe invitare chiunque abbia un account. Per una chat aziendale non va bene, quindi i tavoli si creano sempre con i poteri enterprise (nella PWA con il bottone "Nuovo tavolo", da terminale con lo script `tavolo.sh`): creatore e amministrazione a 100, membri a 0, **invito/kick/ban a livello 50**, creazione di chat di lavoro dentro il tavolo aperta a tutti i membri.
 
-I livelli vivono nelle env del servizio API V6 (quello su Render che serve anche V6 Sign):
+I ruoli si assegnano **dall'app** (pannello "Organizzazione", visibile al super amministratore e agli amministratori di reparto) e vivono in un **registro su Synapse**: eventi di stato `it.v6.chat.ruolo` in una stanza `#v6chat-registro:<server>` letta e scritta dal bot (`V6CHAT_BOT_TOKEN`). Synapse ha disco persistente, quindi i ruoli sopravvivono ai riavvii del servizio API (la cui RAM è volatile su Render free). La verifica è comunque lato server (whoami sull'homeserver col token di sessione): il client non dichiara mai il proprio ruolo.
 
-- `V6CHAT_ADMIN_UTENTI` — gli ID Matrix dell'amministrazione (es. `@denis:v6chat-synapse.onrender.com`), separati da virgole o spazi;
-- `V6CHAT_CHIEF_UTENTI` — i **chief agent**: il livello che l'amministrazione assegna agli agenti che possono aprire trattative (tavoli bianchi) e creare le controparti esterne;
+La gerarchia è **superadmin > admin (reparto) > chief > agente**, più **esterno** per le controparti. Le env restano solo la fondazione e l'infrastruttura del servizio API V6 (quello su Render che serve anche V6 Sign):
+
+- `V6CHAT_ADMIN_UTENTI` — la **fondazione**: i superadmin permanenti (es. `@denis:v6chat-synapse.onrender.com`), separati da virgole o spazi. Il superadmin di fondazione non si può demuovere dall'app (tetto di sicurezza: c'è sempre almeno un proprietario del sistema);
+- `V6CHAT_CHIEF_UTENTI` — facoltativa: chief di fallback se il registro è irraggiungibile;
+- `V6CHAT_BOT_TOKEN` — access token di un account bot che legge/scrive il registro e, se **server admin**, fornisce le statistiche organizzazione (tavoli e chat per admin/chief) via admin API Synapse;
 - `V6CHAT_REGISTRATION_SECRET` — lo shared secret di registrazione Synapse, per creare gli account esterni dall'app;
 - `V6CHAT_HOMESERVER` — facoltativa (default `https://v6chat-synapse.onrender.com`).
 
-Chi non è in nessuna lista è un **agente**: partecipa ai tavoli dove è stato invitato e crea chat di lavoro, ma non crea tavoli e non invita nessuno. La verifica è lato server (whoami sull'homeserver col token di sessione): il client non dichiara mai il proprio livello.
+Chi non è in nessuna lista è un **agente**: partecipa ai tavoli dove è stato invitato e crea chat di lavoro, ma non crea tavoli e non invita nessuno.
+
+### Matrice assegnazione ruoli (pannello Organizzazione)
+
+- **Super amministratore**: assegna qualsiasi ruolo a chiunque, in qualsiasi reparto (compresi gli amministratori di reparto) e tocca anche la fondazione;
+- **Amministratore di reparto**: assegna solo chief/agente/esterno **nel proprio reparto** e vede le statistiche del proprio reparto;
+- L'auto-modifica del proprio ruolo è bloccata a livello endpoint.
+
+Quando una controparte esterna viene creata dall'app, entra nel registro come `esterno` nel reparto di chi l'ha creata: in app vede solo il suo tavolo bianco e la sua chat (che le si apre direttamente), e i tavoli bianchi hanno colore e badge dedicati per tutti.
 
 | Azione | Amministrazione | Chief agent | Agente |
 |---|---|---|---|
