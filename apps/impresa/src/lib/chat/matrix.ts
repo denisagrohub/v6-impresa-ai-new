@@ -43,6 +43,9 @@ export interface ChatMessage {
   tipo?: 'normale' | 'debrief' | 'call';
   versione?: number;
   aggiornamento?: boolean;
+  /* Solo per tipo 'call': azione speciale del bot, es. 'promemoria-debrief'
+   * (il bot scrive a fine+30min per ricordare il debrief della call). */
+  azione?: string;
 }
 
 const SESSION_KEY = 'v6chat.session';
@@ -117,6 +120,7 @@ export interface TimelineEvent {
     tipo?: string;
     versione?: number;
     aggiornamento?: boolean;
+    azione?: string;
   };
 }
 
@@ -277,7 +281,7 @@ export class V6ChatClient {
           event_id: string;
           sender: string;
           origin_server_ts: number;
-          content?: { body?: string; msgtype?: string; versione?: number; aggiornamento?: boolean };
+          content?: { body?: string; msgtype?: string; versione?: number; aggiornamento?: boolean; azione?: string };
         };
         const tipo: ChatMessage['tipo'] =
           e.content?.msgtype === 'it.v6.debrief'
@@ -294,6 +298,7 @@ export class V6ChatClient {
           tipo,
           versione: e.content?.versione,
           aggiornamento: e.content?.aggiornamento,
+          azione: e.content?.azione,
         };
       })
       .reverse();
@@ -312,6 +317,17 @@ export class V6ChatClient {
       body,
       ts: Date.now(),
     };
+  }
+
+  /* Eventi di signaling per le chiamate WebRTC interne (convenzione Matrix
+   * legacy: m.call.invite / answer / candidates / hangup viaggiano come eventi
+   * nella room, cosi' la chiamata resta 1:1 dentro la chat senza server extra). */
+  async inviaEventoCall(roomId: string, tipo: string, content: unknown): Promise<void> {
+    const txnId = nextTxnId();
+    await this.put(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(tipo)}/${txnId}`,
+      content,
+    );
   }
 
   async createRoom(opts: { name: string; topic?: string; parentId?: string | null; invitati?: string[] }): Promise<string> {

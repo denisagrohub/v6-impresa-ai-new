@@ -152,6 +152,79 @@ export async function segnalaCall(
   }
 }
 
+/* Programma una call: il bot la annuncia in chat, la registra nel registro
+ * (da cui parte il promemoria del debrief mezz'ora dopo la fine) e l'agente
+ * la salva nel calendario con il link templato (Meet incluso). */
+export async function programmaCall(
+  matrixToken: string,
+  roomId: string,
+  dati: { titolo: string; inizio: number; fine: number; partecipanti?: string[]; note?: string },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, azione: 'programmata', ...dati }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Link templato di Google Calendar: apre la app Calendario con titolo, orari,
+ * invitati e la richiesta di generare la conference Meet (conferenceData). */
+export function linkCalendario(dati: {
+  titolo: string;
+  inizio: number;
+  fine: number;
+  note?: string;
+  emails?: string[];
+}): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  const fmt = (ms: number) => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`;
+  };
+  const q = new URLSearchParams();
+  q.set('action', 'TEMPLATE');
+  q.set('text', dati.titolo);
+  q.set('dates', `${fmt(dati.inizio)}/${fmt(dati.fine)}`);
+  if (dati.note) q.set('details', dati.note);
+  if (dati.emails && dati.emails.length) q.set('add', dati.emails.join(','));
+  q.set('conferenceData', '1');
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
+}
+
+/* Scarica il debrief compilabile in PDF (AcroForm, via senza AI): blob -> download. */
+export async function scaricaDebriefPdf(matrixToken: string, roomId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/debrief/pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `debrief-${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 export interface AssegnaRuoloEsito {
   ok: boolean;
   error?: string;

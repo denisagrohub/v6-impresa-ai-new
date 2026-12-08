@@ -116,14 +116,20 @@ Ogni chat è una discussione su un argomento: a tre **gate** la chat propone il 
 
 1. **Discussione ricca** — dopo 40 messaggi senza debrief appare un banner "Prepara il debrief";
 2. **Aggiornamento** — dopo il debrief, con nuovi messaggi, la versione successiva è un **debrief aggiornato**: l'assistente riceve anche il precedente ed evidenzia cosa è cambiato (nuove decisioni, azioni completate, nuovi aperti);
-3. **Call** — il bottone **📞 Call** apre un nuovo meeting Google Meet e il **bot V6** annuncia l'avvio in chat; quando l'agente preme **Termina call**, il bot lo segnala e la chat propone il debrief con le decisioni prese.
+3. **Call** — il bottone **📅 Programma** non chiama subito: apre il dialog di programmazione (titolo, domani 10:00–11:00 come default, partecipanti della chat, email cliente facoltative); alla conferma il server registra la call come stato `it.v6.call.programmata` (chat + registro, con annuncio del bot) e si apre **Google Calendar precompilato** con il Meet generato al salvataggio dell'evento. A **fine + 30 minuti** il bot scrive in chat il promemoria del debrief (precisione ± minuti, dipende dai ping di risveglio del servizio API);
+4. **Chiamata interna** — nelle chat 1:1 il bottone **📞 Chiama** apre una chiamata WebRTC audio direttamente nell'app (signaling via eventi Matrix `m.call.*` nella room, STUN Google): al riattacco la chat propone il debrief.
 
-Chi scrive il debrief è il **bot V6** (`V6CHAT_BOT_TOKEN`): l'app lo invita in ogni chat che crea, legge il transcript e pubblica il riassunto come messaggio `it.v6.debrief` con numero di versione. La generazione usa l'**API Mistral** (`MISTRAL_API_KEY` sul servizio API, model `mistral-small-latest`). Senza chiave AI il flusso funziona uguale ma il debrief si scrive **a mano** dal dialog in app (fail-open).
+Chi scrive il debrief è il **bot V6** (`V6CHAT_BOT_TOKEN`): l'app lo invita in ogni chat che crea, legge il transcript e pubblica il riassunto come messaggio `it.v6.debrief` con numero di versione. La generazione usa l'**API Mistral** (`MISTRAL_API_KEY` sul servizio API, model `mistral-small-latest`). Senza chiave AI il flusso funziona uguale ma il debrief si scrive **a mano** dal dialog in app (fail-open) — oppure si scarica il **PDF compilabile** (AcroForm, `POST /api/chat/debrief/pdf`) per compilarlo fuori dall'app e archiviarlo con la pratica.
 
 Note:
 - le chat esistenti **prima** del bot non lo hanno dentro: per il debrief automatico va invitato a mano (l'app suggerisce l'ID del bot);
 - chi chiede il debrief deve essere nella chat (verifica lato server col suo token) e c'è un rate limit per IP;
-- senza `MISTRAL_API_KEY` il server risponde `ai_non_configurata` e l'app apre il dialog di scrittura manuale.
+- senza `MISTRAL_API_KEY` il server risponde `ai_non_configurata` e l'app apre il dialog di scrittura manuale col PDF compilabile;
+- il promemoria del debrief a fine+30min è gestito da uno sweeper sul servizio API che gira a ogni ping di `/api/health` (throttato a 60s): la precisione è ± minuti e dipende da ping esterni (cron-job.org ogni 5–10 min consigliato su Render free).
+
+### V6 Call (fase futura)
+
+La roadmap del telefono aziendale V6 (fork Linphone con pelle V6, provisioning QR, account store, licenza) è in [docs/V6-CALL.md](docs/V6-CALL.md).
 
 ## Invitare gli agenti ai tavoli
 

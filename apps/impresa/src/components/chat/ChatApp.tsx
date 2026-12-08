@@ -23,14 +23,17 @@ import {
   creaUtenteEsterno,
   etichettaRuolo,
   generaPassword,
+  linkCalendario,
   preparaDebrief,
+  programmaCall,
   ruoliAssegnabili,
-  segnalaCall,
+  scaricaDebriefPdf,
   type ChiSono,
   type Contatto,
   type Ruolo,
   type UtenteOrganizzazione,
 } from '@/lib/chat/ruoli';
+import { GestoreChiamata, type StatoChiamata } from '@/lib/chat/chiamata';
 import {
   formattaUltimoAccesso,
   nomeUtenteDaContatto,
@@ -61,15 +64,32 @@ export default function ChatApp({ initialSession }: Props) {
   const [pushState, setPushState] = useState<'off' | 'on' | 'blocked' | 'na'>('off');
   const [chi, setChi] = useState<ChiSono | null>(null);
   const [presenze, setPresenze] = useState<Record<string, StatoPresenza | null>>({});
-  const [callAttiva, setCallAttiva] = useState<string | null>(null);
+  const [chiamata, setChiamata] = useState<StatoChiamata | null>(null);
+  const [adesso, setAdesso] = useState(Date.now());
+  const [programmaCallOpen, setProgrammaCallOpen] = useState(false);
   const [gateCall, setGateCall] = useState<string | null>(null);
   const [debriefManuale, setDebriefManuale] = useState<string | null>(null);
   const [debriefInCorso, setDebriefInCorso] = useState(false);
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
   const [organizzazione, setOrganizzazione] = useState(false);
   const clientRef = useRef<V6ChatClient | null>(null);
+  const gestoreChiamataRef = useRef<GestoreChiamata | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const openRoomRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  /* Durata della chiamata in corso (pill rossa, tick al secondo). */
+  useEffect(() => {
+    if (chiamata?.stato !== 'attiva') return;
+    setAdesso(Date.now());
+    const interval = window.setInterval(() => setAdesso(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [chiamata?.stato]);
+
+  const durataChiamata =
+    chiamata?.stato === 'attiva' && chiamata.iniziataAlle
+      ? Math.max(0, Math.floor((adesso - chiamata.iniziataAlle) / 1000))
+      : null;
 
   openRoomRef.current = view.kind === 'chat' ? view.roomId : null;
 
@@ -109,6 +129,22 @@ export default function ChatApp({ initialSession }: Props) {
 
     let cancelled = false;
 
+    /* Gestore chiamate WebRTC 1:1: il signaling viaggia negli eventi Matrix
+     * della room, creato prima del boot cosi' il long-poll non perde eventi
+     * m.call.* che arrivano mentre sync iniziale gira. */
+    gestoreChiamataRef.current = new GestoreChiamata({
+      invia: (roomId, tipo, content) => client.inviaEventoCall(roomId, tipo, content),
+      onCambia: (stato) => setChiamata(stato),
+      onFlussoRemoto: (flusso) => {
+        if (audioRef.current) audioRef.current.srcObject = flusso;
+      },
+      onFine: (roomId) => {
+        setGateCall(roomId);
+        void ricaricaMessaggi(roomId);
+      },
+      mioId: client.userId,
+    });
+
     async function boot() {
       try {
         const joined = await client.getJoinedRooms();
@@ -145,6 +181,13 @@ export default function ChatApp({ initialSession }: Props) {
                         sender: ev.sender || '',
                         body: ev.content?.body || '',
                         ts: ev.origin_server_ts || Date.now(),
+                        tipo:
+                          ev.content?.msgtype === 'it.v6.debrief'
+                            ? 'debrief'
+                            : ev.content?.msgtype === 'it.v6.call'
+                              ? 'call'
+                              : 'normale',
+                        azione: ev.content?.azione,
                       },
                     ];
                   });
@@ -154,6 +197,8 @@ export default function ChatApp({ initialSession }: Props) {
                   if (!room) return prev;
                   return { ...prev, [room.id]: { ...room, lastActivity: ev.origin_server_ts || Date.now() } };
                 });
+              } else if (ev.type?.startsWith('m.call.')) {
+                void gestoreChiamataRef.current?.gestisci(ev);
               } else if (['m.room.name', 'm.room.topic', 'm.space.child', 'm.room.member', 'm.room.create', 'it.v6.tipo'].includes(ev.type)) {
                 refreshRoomInfo(ev.room_id);
               }
@@ -301,26 +346,47 @@ export default function ChatApp({ initialSession }: Props) {
     }
   }
 
-  /* Call Meet: apre un nuovo meeting e il bot annuncia l'avvio in chat; alla
-   * chiusura il bot segnala che è il momento del debrief. */
-  async function handleAvviaCall() {
-    if (view.kind !== 'chat' || !session || !clientRef.current) return;
+  /* Programma una call (non la chiama subito): il server la registra come
+   * stato 'it.v6.call.programmata' (bot la annuncia in chat e ricorda il
+   * debrief a fine+30min), poi si apre il calendario precompilato per
+   * salvare l'evento con Meet generato da Google. */
+  async function handleProgrammaCall(dati: {
+    titolo: string;
+    inizio: number;
+    fine: number;
+    partecipanti: string[];
+    note: string;
+    emails: string[];
+  }) {
+    if (view.kind !== 'chat' || !session) return;
     const roomId = view.roomId;
-    window.open('https://meet.google.com/new', '_blank', 'noopener');
-    setCallAttiva(roomId);
-    const res = await segnalaCall(session.accessToken, roomId, 'avviata');
-    if (!res.ok) setError(res.error || 'Segnalazione call non riuscita');
+    const res = await programmaCall(session.accessToken, roomId, {
+      titolo: dati.titolo,
+      inizio: dati.inizio,
+      fine: dati.fine,
+      partecipanti: dati.partecipanti,
+      note: dati.note,
+    });
+    if (!res.ok) {
+      setError(res.error || 'Programmazione non riuscita');
+      return;
+    }
+    setProgrammaCallOpen(false);
+    window.open(
+      linkCalendario({ titolo: dati.titolo, inizio: dati.inizio, fine: dati.fine, note: dati.note, emails: dati.emails }),
+      '_blank',
+      'noopener',
+    );
     await ricaricaMessaggi(roomId);
   }
 
-  async function handleTerminaCall() {
-    if (view.kind !== 'chat' || !session || !clientRef.current) return;
-    const roomId = view.roomId;
-    setCallAttiva(null);
-    const res = await segnalaCall(session.accessToken, roomId, 'terminata');
-    if (!res.ok) setError(res.error || 'Segnalazione call non riuscita');
-    setGateCall(roomId);
-    await ricaricaMessaggi(roomId);
+  /* Chiamata interna WebRTC (solo chat 1:1): audio direttamente in app. */
+  async function handleChiama(roomId: string, peer: string) {
+    try {
+      await gestoreChiamataRef.current?.chiama(roomId, peer);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Chiamata non riuscita');
+    }
   }
 
   /* Gate debrief: il bot legge il transcript e pubblica il riassunto (o la
@@ -544,22 +610,48 @@ export default function ChatApp({ initialSession }: Props) {
             bottomRef={bottomRef}
             onOpenSidebar={() => setSidebarOpen(true)}
             onSend={handleSend}
-            callAttiva={callAttiva === view.roomId}
             gateDebrief={gateCall === view.roomId}
             debriefInCorso={debriefInCorso}
-            onAvviaCall={() => void handleAvviaCall()}
-            onTerminaCall={() => void handleTerminaCall()}
+            onProgramma={() => setProgrammaCallOpen(true)}
+            puoChiamare={(currentRoom.membri?.length || 0) === 2 && !currentRoom.isSpace}
+            chiamataStato={chiamata && chiamata.roomId === view.roomId ? chiamata.stato : null}
+            durataChiamata={durataChiamata}
+            onChiama={(peer) => void handleChiama(view.roomId, peer)}
+            onRiattacca={() => void gestoreChiamataRef.current?.riattacca()}
             onPreparaDebrief={() => void handlePreparaDebrief()}
+          />
+        )}
+
+        {programmaCallOpen && view.kind === 'chat' && (
+          <ProgrammaCallDialog
+            chi={chi}
+            nomeChat={currentRoom?.name || ''}
+            onChiudi={() => setProgrammaCallOpen(false)}
+            onProgramma={(dati) => void handleProgrammaCall(dati)}
+          />
+        )}
+
+        {chiamata?.stato === 'in-arrivo' && (
+          <ChiamataInArrivo
+            peer={chiamata.peer}
+            onRispondi={() => {
+              gestoreChiamataRef.current?.rispondi().catch((err) => setError(err instanceof Error ? err.message : 'Risposta non riuscita'));
+            }}
+            onRifiuta={() => void gestoreChiamataRef.current?.rifiuta()}
           />
         )}
 
         {debriefManuale && (
           <DebriefDialog
+            token={session.accessToken}
+            roomId={debriefManuale}
             versione={messages.filter((m) => m.tipo === 'debrief').length + 1}
             onChiudi={() => setDebriefManuale(null)}
             onPubblica={(testo) => void handlePubblicaDebriefManuale(testo)}
           />
         )}
+
+        <audio ref={audioRef} autoPlay className="hidden" />
 
         {view.kind === 'chat' && !currentRoom && (
           <div className="flex flex-1 items-center justify-center text-brand-muted">Chat non disponibile</div>
@@ -944,11 +1036,16 @@ interface ChatViewProps {
   bottomRef: React.RefObject<HTMLDivElement | null>;
   onOpenSidebar: () => void;
   onSend: (body: string) => Promise<void>;
-  callAttiva: boolean;
   gateDebrief: boolean;
   debriefInCorso: boolean;
-  onAvviaCall: () => void;
-  onTerminaCall: () => void;
+  onProgramma: () => void;
+  /* Chiamata WebRTC interna: solo nelle chat 1:1 (una controparte per volta,
+   * come WhatsApp). */
+  puoChiamare: boolean;
+  chiamataStato: 'in-corso' | 'in-arrivo' | 'attiva' | null;
+  durataChiamata: number | null;
+  onChiama: (peer: string) => void;
+  onRiattacca: () => void;
   onPreparaDebrief: () => void;
 }
 
@@ -963,11 +1060,14 @@ function ChatView({
   bottomRef,
   onOpenSidebar,
   onSend,
-  callAttiva,
   gateDebrief,
   debriefInCorso,
-  onAvviaCall,
-  onTerminaCall,
+  onProgramma,
+  puoChiamare,
+  chiamataStato,
+  durataChiamata,
+  onChiama,
+  onRiattacca,
   onPreparaDebrief,
 }: ChatViewProps) {
   const [draft, setDraft] = useState('');
@@ -985,10 +1085,30 @@ function ChatView({
     }
     return messages.slice(ultimo + 1).filter((m) => !m.tipo || m.tipo === 'normale').length;
   }, [messages]);
+
+  /* Gate 3 — il bot ha ricordato il debrief della call (fine + 30 min):
+   * dal fondo, appena si trova un debrief la proposta è già soddisfatta. */
+  const promemoriaAperto = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.tipo === 'debrief') return false;
+      if (m.tipo === 'call' && m.azione === 'promemoria-debrief') return true;
+    }
+    return false;
+  }, [messages]);
+
   useEffect(() => {
     setGateIgnorato(false);
   }, [messages.length, room.id]);
-  const mostraGate = !gateIgnorato && (gateDebrief || dallUltimoDebrief >= SOGLIA_DEBRIEF);
+  const mostraGate = !gateIgnorato && (gateDebrief || promemoriaAperto || dallUltimoDebrief >= SOGLIA_DEBRIEF);
+
+  /* L'altro membro della chat 1:1 (destinatario della chiamata WebRTC). */
+  const peer = useMemo(() => {
+    if (!puoChiamare || !room.membri) return null;
+    return room.membri.find((m) => m !== currentUserId) || null;
+  }, [puoChiamare, room.membri, currentUserId]);
+
+  const durataFormattata = durataChiamata === null ? '' : `${Math.floor(durataChiamata / 60)}:${String(durataChiamata % 60).padStart(2, '0')}`;
 
   async function send() {
     if (!draft.trim() || sending) return;
@@ -1018,22 +1138,45 @@ function ChatView({
         {room.encrypted && (
           <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-medium text-amber-700">Cifrata</span>
         )}
-        {callAttiva ? (
+        {chiamataStato === 'attiva' && (
           <button
-            onClick={onTerminaCall}
-            className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
-            title="Call in corso: premi quando finisce"
+            onClick={onRiattacca}
+            className="flex shrink-0 items-center gap-2 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
+            title="Chiamata in corso: premi per riattaccare"
           >
-            🔴 Termina call
+            <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+            {durataFormattata}
+            · Riattacca
           </button>
-        ) : (
+        )}
+        {chiamataStato === 'in-corso' && (
           <button
-            onClick={onAvviaCall}
+            onClick={onRiattacca}
             className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
-            title="Avvia una call Meet: il bot la annuncia in chat"
+            title="Chiamo: premi per annullare"
           >
-            📞 Call
+            Chiamo… · Annulla
           </button>
+        )}
+        {!chiamataStato && (
+          <>
+            <button
+              onClick={onProgramma}
+              className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+              title="Programma una call Meet: il bot la annuncia e ricorda il debrief"
+            >
+              📅 Programma
+            </button>
+            {puoChiamare && peer && (
+              <button
+                onClick={() => onChiama(peer)}
+                className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+                title="Chiama con l'audio interno all'app (solo chat 1:1)"
+              >
+                📞 Chiama
+              </button>
+            )}
+          </>
         )}
       </header>
 
@@ -1127,7 +1270,9 @@ function ChatView({
           <span className="min-w-0 flex-1 text-sm text-brand-navy">
             {gateDebrief
               ? '📞 Call terminata: buon momento per il debrief con le decisioni prese.'
-              : `📊 Discussione ricca: ${dallUltimoDebrief} messaggi dall'ultimo debrief.`}
+              : promemoriaAperto
+                ? '⏰ Il bot ricorda: la call è finita mezz\'ora fa — è il momento del debrief.'
+                : `📊 Discussione ricca: ${dallUltimoDebrief} messaggi dall'ultimo debrief.`}
           </span>
           <button onClick={onPreparaDebrief} className="btn-primary px-3 py-1.5 text-xs" disabled={debriefInCorso}>
             {debriefInCorso ? 'Preparo…' : 'Prepara il debrief'}
@@ -1729,17 +1874,30 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
 }
 
 /* Debrief scritto a mano quando il server non ha l'AI configurata: stesso
- * messaggio it.v6.debrief, così resta nel documento della chat. */
+ * messaggio it.v6.debrief, così resta nel documento della chat. In alternativa
+ * si può scaricare il PDF compilabile (AcroForm) e tenerlo con la pratica. */
 function DebriefDialog({
+  token,
+  roomId,
   versione,
   onChiudi,
   onPubblica,
 }: {
+  token: string;
+  roomId: string;
   versione: number;
   onChiudi: () => void;
   onPubblica: (testo: string) => void;
 }) {
   const [testo, setTesto] = useState('');
+  const [scaricando, setScaricando] = useState(false);
+
+  async function scaricaPdf() {
+    setScaricando(true);
+    const res = await scaricaDebriefPdf(token, roomId);
+    setScaricando(false);
+    if (!res.ok) alert(res.error || 'Download non riuscito: riprova tra poco.');
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
@@ -1765,6 +1923,182 @@ function DebriefDialog({
           </button>
           <button type="button" onClick={() => onPubblica(testo.trim())} className="btn-primary flex-1" disabled={!testo.trim()}>
             Pubblica
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => void scaricaPdf()}
+          disabled={scaricando}
+          className="btn-ghost mt-3 w-full text-xs"
+        >
+          {scaricando ? 'Preparo il PDF…' : '📄 Scarica PDF compilabile'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* Programma una call Meet (non la chiama subito): titolo, domani 10:00-11:00
+ * come default, partecipanti della chat e — facoltative — le email della
+ * controparte per l'invito del calendario. Al salvataggio il server registra
+ * la call in chat (con annuncio del bot) e si apre Google Calendar
+ * precompilato con il Meet generato al salvataggio dell'evento. */
+function ProgrammaCallDialog({
+  chi,
+  nomeChat,
+  onChiudi,
+  onProgramma,
+}: {
+  chi: ChiSono | null;
+  nomeChat: string;
+  onChiudi: () => void;
+  onProgramma: (dati: { titolo: string; inizio: number; fine: number; partecipanti: string[]; note: string; emails: string[] }) => void;
+}) {
+  const domani = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const isoDomani = `${domani.getFullYear()}-${String(domani.getMonth() + 1).padStart(2, '0')}-${String(domani.getDate()).padStart(2, '0')}`;
+  const [titolo, setTitolo] = useState(nomeChat ? `Call: ${nomeChat}` : 'Call V6');
+  const [data, setData] = useState(isoDomani);
+  const [oraInizio, setOraInizio] = useState('10:00');
+  const [oraFine, setOraFine] = useState('11:00');
+  const [note, setNote] = useState('');
+  const [emails, setEmails] = useState('');
+  const [partecipanti, setPartecipanti] = useState<string[]>([]);
+  const [invio, setInvio] = useState(false);
+  const [errore, setErrore] = useState<string | null>(null);
+  const contatti = (chi?.contatti || []).filter((c) => c.utente !== chi?.utente);
+
+  function toggle(u: string) {
+    setPartecipanti((prev) => (prev.includes(u) ? prev.filter((x) => x !== u) : [...prev, u]));
+  }
+
+  function submit() {
+    const inizio = new Date(`${data}T${oraInizio}`).getTime();
+    const fine = new Date(`${data}T${oraFine}`).getTime();
+    if (!Number.isFinite(inizio) || !Number.isFinite(fine)) {
+      setErrore('Data od ora non valide.');
+      return;
+    }
+    if (fine <= inizio) {
+      setErrore("L'orario di fine deve essere dopo l'inizio.");
+      return;
+    }
+    setInvio(true);
+    onProgramma({
+      titolo,
+      inizio,
+      fine,
+      partecipanti,
+      note,
+      emails: emails
+        .split(/[;,\s]+/)
+        .map((e) => e.trim())
+        .filter(Boolean),
+    });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-brand-navy">Programma una call</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Fissa l'appuntamento nel calendario (con Meet generato da Google): il bot la annuncia in chat e, mezz'ora dopo
+          la fine, ricorda di fare il debrief.
+        </p>
+        <label className="mt-4 block text-xs font-semibold uppercase tracking-wide text-brand-muted">Titolo</label>
+        <input className="input-field mt-1" value={titolo} onChange={(e) => setTitolo(e.target.value)} autoFocus />
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wide text-brand-muted">Data</label>
+            <input type="date" className="input-field mt-1" value={data} onChange={(e) => setData(e.target.value)} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wide text-brand-muted">Inizio</label>
+            <input type="time" className="input-field mt-1" value={oraInizio} onChange={(e) => setOraInizio(e.target.value)} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wide text-brand-muted">Fine</label>
+            <input type="time" className="input-field mt-1" value={oraFine} onChange={(e) => setOraFine(e.target.value)} />
+          </div>
+        </div>
+        {contatti.length > 0 && (
+          <div className="mt-3">
+            <label className="block text-xs font-semibold uppercase tracking-wide text-brand-muted">Partecipanti della chat</label>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {contatti.map((c) => (
+                <button
+                  key={c.utente}
+                  type="button"
+                  onClick={() => toggle(c.utente)}
+                  className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                    partecipanti.includes(c.utente)
+                      ? 'bg-brand-orange text-white'
+                      : 'bg-brand-navy/5 text-brand-navy hover:bg-brand-navy/10'
+                  }`}
+                >
+                  {displayName(c.utente)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <label className="mt-3 block text-xs font-semibold uppercase tracking-wide text-brand-muted">Note (facoltative)</label>
+        <textarea
+          className="input-field mt-1 min-h-16 resize-y"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Ordine del giorno, documenti da preparare…"
+        />
+        <label className="mt-3 block text-xs font-semibold uppercase tracking-wide text-brand-muted">
+          Email cliente per l'invito (facoltative)
+        </label>
+        <input
+          className="input-field mt-1"
+          value={emails}
+          onChange={(e) => setEmails(e.target.value)}
+          placeholder="nome@azienda.it, altra@azienda.it"
+        />
+        {errore && <p className="mt-2 text-sm text-brand-terracotta">{errore}</p>}
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={onChiudi} className="btn-ghost flex-1">
+            Annulla
+          </button>
+          <button type="button" onClick={submit} className="btn-primary flex-1" disabled={!titolo.trim() || invio}>
+            {invio ? 'Programmo…' : 'Programma e apri il calendario'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Chiamata WebRTC in arrivo: modal globale che funziona anche se sei in
+ * un'altra chat della lista (come la schermata di WhatsApp). */
+function ChiamataInArrivo({ peer, onRispondi, onRifiuta }: { peer: string; onRispondi: () => void; onRifiuta: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-6">
+      <div className="card-surface w-full max-w-sm rounded-2xl p-6 text-center">
+        <div className="mx-auto w-fit">
+          <Avatar userId={peer} />
+        </div>
+        <div className="mt-3 text-lg font-bold text-brand-navy">{displayName(peer)}</div>
+        <div className="mt-1 animate-pulse text-sm text-brand-muted">Chiamata in arrivo…</div>
+        <div className="mt-5 flex gap-3">
+          <button
+            type="button"
+            onClick={onRifiuta}
+            className="flex-1 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
+          >
+            Rifiuta
+          </button>
+          <button
+            type="button"
+            onClick={onRispondi}
+            className="flex-1 rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-green-700"
+          >
+            Rispondi
           </button>
         </div>
       </div>
