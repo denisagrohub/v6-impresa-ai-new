@@ -21,6 +21,7 @@
     header {
       background: linear-gradient(135deg, var(--indigo-dark), var(--ink)); color: #fff;
       padding: 14px 18px; display: flex; align-items: center; gap: 12px;
+      box-shadow: inset 0 -2px 0 var(--gold);
     }
     header img { width: 34px; height: 34px; border-radius: 8px; }
     header .brand { font-size: 19px; font-weight: 700; letter-spacing: .02em; }
@@ -28,8 +29,8 @@
     header .tag { margin-left: auto; font-size: 12px; opacity: .75; }
     main { max-width: 560px; margin: 0 auto; padding: 18px 16px 48px; }
     .card {
-      background: #fff; border: 1px solid #e3e3f2; border-radius: 14px; padding: 18px;
-      box-shadow: 0 4px 18px rgba(30,27,75,.07); margin-bottom: 14px;
+      background: #fff; border: 1px solid #e3e3f2; border-radius: 16px; padding: 20px;
+      box-shadow: 0 6px 24px rgba(30,27,75,.08); margin-bottom: 14px;
     }
     h2 { margin: 0 0 8px; font-size: 17px; }
     p { margin: 6px 0; line-height: 1.45; font-size: 14.5px; }
@@ -41,7 +42,10 @@
       display: inline-block; border: 0; border-radius: 10px; padding: 12px 18px; font-size: 15px;
       font-weight: 600; cursor: pointer; width: 100%; margin-top: 10px;
       background: linear-gradient(135deg, var(--indigo), var(--indigo-dark)); color: #fff;
+      box-shadow: 0 2px 8px rgba(49,46,129,.25); transition: transform .12s, box-shadow .12s, opacity .12s;
     }
+    .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(49,46,129,.32); }
+    .btn:active:not(:disabled) { transform: translateY(0); }
     .btn:disabled { opacity: .55; cursor: default; }
     .btn.gold { background: linear-gradient(135deg, #d4af37, #b8941e); color: #201a05; }
     .btn.ghost { background: #eef; color: var(--indigo-dark); }
@@ -78,6 +82,19 @@
     .neg-mia { border-left: 3px solid var(--gold); background: #fff; border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-size: 13.5px; }
     .neg-mia b { color: var(--indigo-dark); }
     footer { text-align: center; font-size: 12px; color: #9a9ac2; padding: 14px 0 26px; }
+    #cosign-box { border: 1px solid #d7ecd9; border-radius: 12px; padding: 12px 14px; margin-top: 12px; background: #f4fbf5; }
+    #cosign-box h3 { margin: 0 0 4px; font-size: 14.5px; color: var(--ok); }
+    .cosign-riga { font-size: 13.5px; margin-top: 6px; padding-left: 4px; }
+    .cosign-riga b { color: var(--ok); }
+    #doc-view {
+      margin-top: 10px; border: 1px solid #e3e3f2; border-radius: 12px;
+      background: #fafaff; padding: 10px; max-height: 62vh; overflow: auto;
+    }
+    .doc-page {
+      width: 100%; height: auto; display: block; margin: 0 auto 12px;
+      box-shadow: 0 2px 10px rgba(30,27,75,.18); background: #fff; border-radius: 2px;
+    }
+    #doc-view-pages:last-child { margin-bottom: 0; }
   </style>
 </head>
 <body>
@@ -132,6 +149,11 @@
         <p class="meta">Destinatario: <b id="inv-email"></b></p>
         <p class="meta">Scadenza: <b id="inv-exp"></b></p>
         <p class="muted">In questo invito sono previsti <b id="inv-nfields"></b>. L'impronta del documento corrisponde all'invito: nessun altro file può sostituirlo. Il documento è visibile e firmabile <b>solo qui</b>, dentro V6 Sign.</p>
+        <div id="cosign-box" class="hidden">
+          <h3>👥 Firma condivisa</h3>
+          <p class="muted">Questo documento è già stato firmato da (l'ordine entra nel certificato):</p>
+          <div id="cosign-list"></div>
+        </div>
         <details id="neg-box" class="hidden">
           <summary>✍️ Chiedi una modifica prima di firmare</summary>
           <p class="muted">La richiesta arriva a V6 Impresa dentro la pratica del documento, con la versione a cui si riferisce. Puoi comunque firmare quando vuoi: la firma resta tua decisione.</p>
@@ -149,6 +171,11 @@
           <div id="neg-mie"></div>
           <div id="neg-status" class="status hidden"></div>
         </details>
+        <button id="btn-doc-view" class="btn ghost">👁️ Leggi il documento</button>
+        <div id="doc-view" class="hidden">
+          <div id="doc-view-status" class="status hidden"></div>
+          <div id="doc-view-pages"></div>
+        </div>
         <button id="btn-start" class="btn">▶️ Inizia</button>
         <div id="open-status" class="status hidden"></div>
       </div>
