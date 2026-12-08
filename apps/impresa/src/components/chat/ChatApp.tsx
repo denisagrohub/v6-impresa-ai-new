@@ -27,6 +27,13 @@ import {
   type Ruolo,
   type UtenteOrganizzazione,
 } from '@/lib/chat/ruoli';
+import {
+  nomeUtenteDaContatto,
+  rubricaDisponibile,
+  scegliContattoTelefono,
+  testoCredenziali,
+  type ContattoTelefono,
+} from '@/lib/chat/rubrica';
 
 interface Props {
   initialSession: Session | null;
@@ -896,8 +903,16 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
   const [esternoAttivo, setEsternoAttivo] = useState(false);
   const [esternoNome, setEsternoNome] = useState('');
   const [esternoPass, setEsternoPass] = useState(() => generaPassword());
+  const [contatto, setContatto] = useState<ContattoTelefono | null>(null);
+  const [rubricaOk, setRubricaOk] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
+
+  /* La rubrica del telefono esiste solo su Chrome/Android: la verifichiamo
+   * al mount per non creare differenze di hydration con il rendering server. */
+  useEffect(() => {
+    setRubricaOk(rubricaDisponibile());
+  }, []);
 
   const contatti = chi?.contatti || [];
 
@@ -908,6 +923,17 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
       else next.add(id);
       return next;
     });
+  }
+
+  /* Sceglie la controparte dalla rubrica del telefono: precompila il nome
+   * utente dell'account (derivato da email o nome) e tiene email/telefono
+   * per inviare le credenziali con un tap. */
+  async function scegliDallaRubrica() {
+    const c = await scegliContattoTelefono();
+    if (!c) return;
+    setContatto(c);
+    const utente = nomeUtenteDaContatto(c.nome, c.email);
+    if (utente) setEsternoNome(utente);
   }
 
   async function crea() {
@@ -1022,6 +1048,39 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
                     L&apos;account della controparte viene creato ora e invitato solo in questo tavolo: non vedrà
                     nessun altro tavolo e non potrà invitare nessuno.
                   </p>
+                  {rubricaOk && (
+                    <button
+                      type="button"
+                      onClick={() => void scegliDallaRubrica()}
+                      className="btn-ghost w-full justify-center text-sm"
+                    >
+                      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
+                        />
+                      </svg>
+                      Scegli dalla rubrica del telefono
+                    </button>
+                  )}
+                  {contatto && (
+                    <div className="flex items-center gap-2 rounded-lg bg-brand-navy/5 px-3 py-2 text-sm">
+                      <span className="min-w-0 truncate font-medium text-brand-navy">
+                        {contatto.nome || contatto.email || contatto.tel}
+                      </span>
+                      {contatto.email && contatto.email !== contatto.nome && (
+                        <span className="min-w-0 truncate text-xs text-brand-muted">{contatto.email}</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setContatto(null)}
+                        className="ml-auto shrink-0 text-xs text-brand-muted hover:text-brand-navy"
+                      >
+                        Rimuovi
+                      </button>
+                    </div>
+                  )}
                   <input
                     type="text"
                     className="input-field"
@@ -1050,6 +1109,32 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
                   <p className="text-xs text-brand-muted">
                     Comunica queste credenziali alla controparte con un canale sicuro: le serviranno per accedere.
                   </p>
+                  {contatto && (contatto.email || contatto.tel) && (
+                    <div className="flex flex-wrap gap-2">
+                      {contatto.email && (
+                        <a
+                          className="btn-ghost px-3 py-2 text-xs"
+                          href={`mailto:${contatto.email}?subject=${encodeURIComponent(
+                            'Le tue credenziali V6 Chat',
+                          )}&body=${encodeURIComponent(testoCredenziali(esternoNome, esternoPass))}`}
+                        >
+                          ✉️ Invia per email
+                        </a>
+                      )}
+                      {contatto.tel && (
+                        <a
+                          className="btn-ghost px-3 py-2 text-xs"
+                          href={`https://wa.me/${contatto.tel.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                            testoCredenziali(esternoNome, esternoPass),
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

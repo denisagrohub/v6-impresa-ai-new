@@ -86,6 +86,10 @@ Nota onesta: un agente con un client Matrix esterno potrebbe ancora **creare uno
 
 **Dall'app (consigliato)**: bottone "Nuovo tavolo" nella schermata Tavoli — nome, descrizione, agenti scelti dalla rubrica e, per il tavolo bianco, la controparte esterna (l'account viene creato al momento con password generata).
 
+### Rubrica del telefono (controparte esterna)
+
+Su Android/Chrome (anche come PWA installata) il dialog "Nuovo tavolo" mostra **"Scegli dalla rubrica del telefono"** (Contact Picker API): si seleziona il contatto, il nome utente dell'account si precompila da email o nome (con le regole del server: `a-z0-9._-`) e, una volta generata la password, le credenziali si inviano con un tap via **email** o **WhatsApp** al contatto scelto. Su iOS Safari l'API non esiste: il pulsante non compare e i dati si inseriscono a mano.
+
 **Da terminale (script)**:
 
 ```bash
