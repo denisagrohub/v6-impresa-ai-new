@@ -3,7 +3,7 @@
 import { analisiBack, downloadAnalisiReport, sendAnalisi, startAnalisi } from './analisi.js';
 import { exportBackup, importBackup } from './backup.js';
 import { bpBack, downloadBpReport, sendBp, startBp } from './bp.js';
-import { confirmSignature, downloadPdfs, nextQuestion, prevQuestion, sendEmail, sharePdfs, signPad, skipQuestion, skipSignature, startQuiz, updateFallback } from './compilatore.js';
+import { confirmSignature, downloadPdfs, nextQuestion, prevQuestion, sendEmail, sharePdfs, signPad, skipAllSignatures, skipQuestion, skipSignature, startQuiz, updateFallback } from './compilatore.js';
 import { addContabEvent, contabRegisterImportRows, downloadContabIcs, downloadExpenseReport, exportAccountantZip, handleContabImport } from './contab-extra.js';
 import { addContabMovement, contabDownloadSeries, contabRequestForecast, contabSaveSettings, contabSeries, contabSettings, downloadContabReport, fillContabCats, handleContabFile, handleContabPhoto, renderContabForecast, sendContab } from './contab.js';
 import { addMagDdtRow, addMagItem, addMagMovement, addMagReservation, addMagWarehouse, applyMagScan, createDdt, downloadDdt, downloadMagForecast, downloadMargins, generateLabelsPdf, handleMagAttach, handleMagInvoiceImport, magSaveSettings, registerInvoiceLines, renderMagForecast, renderMagMovType, renderMagazzino, sendDdt, sendMargins, setMagWarehouse, startMagScan, stopMagScan } from './magazzino.js';
@@ -13,6 +13,7 @@ import { dbDelete, dbPut } from './db.js';
 import { assignLibCode, exportRegistryCsv } from './libreria.js';
 import { onFiloneChange, onInvitoDocChange, onPraticaChange, onPraticaDelete, onPraticaNew, sendInvito } from './inviti.js';
 import { openNegoziazione } from './negoziazione.js';
+import { applicaFirmaV6, onWizDocChange, onWizNuovaToggle, onWizPartyChange, onWizPratica, pulisciFirmaV6, renderSignHub, sendWizInvito } from './sign.js';
 import { addPdfFiles, applySettingsFromForm, renderHome, renderServices, renderSettings, testApi } from './services.js';
 import { addParty, profileSave } from './profile.js';
 import { initLucchetto } from './lucchetto.js';
@@ -31,6 +32,7 @@ function bind() {
   $('btn-skip').addEventListener('click', skipQuestion);
   $('btn-send').addEventListener('click', sendEmail);
   $('btn-sign-ok').addEventListener('click', confirmSignature);
+  $('btn-sign-skip-all').addEventListener('click', skipAllSignatures);
   $('btn-sign-clear').addEventListener('click', () => {
     if (signPad) signPad.clear();
   });
@@ -136,7 +138,22 @@ function bind() {
   $('btn-pratica-new').addEventListener('click', onPraticaNew);
   $('btn-pratica-del').addEventListener('click', onPraticaDelete);
   $('btn-pratica-neg').addEventListener('click', openNegoziazione);
-  $('btn-neg-back').addEventListener('click', () => show('libreria'));
+  $('btn-neg-back').addEventListener('click', () => {
+    renderSignHub().then(() => show('signhub'));
+  });
+  $('btn-vai-sign').addEventListener('click', () => {
+    renderSignHub().then(() => show('signhub'));
+  });
+  $('wiz-party').addEventListener('change', onWizPartyChange);
+  $('wiz-nuova').addEventListener('change', onWizNuovaToggle);
+  $('btn-wiz-pratica').addEventListener('click', onWizPratica);
+  $('wiz-doc').addEventListener('change', onWizDocChange);
+  $('btn-wiz-compila').addEventListener('click', () => {
+    renderHome().then(() => show('home'));
+  });
+  $('btn-wiz-send').addEventListener('click', sendWizInvito);
+  $('btn-v6-applica').addEventListener('click', applicaFirmaV6);
+  $('btn-v6-clear').addEventListener('click', pulisciFirmaV6);
   $('btn-prof-save').addEventListener('click', profileSave);
   $('btn-prof-party-add').addEventListener('click', addParty);
   $('btn-backup-export').addEventListener('click', exportBackup);

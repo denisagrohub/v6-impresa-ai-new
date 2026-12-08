@@ -398,6 +398,16 @@ function skipSignature() {
   advanceSignQueue(null, false);
 }
 
+/* Salta l'intera coda di firme: per i documenti che andranno in negoziazione
+ * la firma di V6 va apposta solo sulla versione finale approvata (hub V6
+ * Sign), mai su bozze che possono ancora cambiare. */
+function skipAllSignatures() {
+  state.signQueue = [];
+  state.signQueueIndex = 0;
+  state.signatureDone = true;
+  showEmailStep();
+}
+
 
 /* ---------- email step ---------- */
 
@@ -612,4 +622,4 @@ function downloadPdfs() {
   });
 }
 
-export { advanceSignQueue, buildQuestions, buildSignQueue, compilePdfs, confirmSignature, downloadPdfs, downloadRun, nextQuestion, prevQuestion, renderArchive, renderQuestion, runRow, saveCurrentAnswer, sendEmail, sharePdfs, shareRun, showEmailStep, showEmailStepDirect, showSignScreen, signPad, skipQuestion, skipSignature, startQuiz, stripAccents, trimSignatureDataUrl, updateFallback };
+export { advanceSignQueue, buildQuestions, buildSignQueue, compilePdfs, confirmSignature, downloadPdfs, downloadRun, nextQuestion, prevQuestion, renderArchive, renderQuestion, runRow, saveCurrentAnswer, sendEmail, sharePdfs, shareRun, showEmailStep, showEmailStepDirect, showSignScreen, signPad, skipAllSignatures, skipQuestion, skipSignature, startQuiz, stripAccents, trimSignatureDataUrl, updateFallback };

@@ -74,7 +74,7 @@ const $ = (id) => document.getElementById(id);
 function show(screen) {
   for (const s of document.querySelectorAll('.screen')) s.classList.add('hidden');
   $('screen-' + screen).classList.remove('hidden');
-  const titles = { home: 'Gestione V6', quiz: 'Compilazione', sign: 'Firma', email: 'Email di invio', settings: 'Impostazioni', analisi: 'Analisi Aziendale', 'analisi-quiz': 'Intervista', 'analisi-result': 'Matrice di Kairos', bp: 'Business Plan', 'bp-quiz': 'Dati del piano', 'bp-result': 'Sostenibilità', contab: 'Contabilità & Previsionale', 'contab-forecast': 'Previsionale 12 mesi', magazzino: 'Magazzino & DDT', libreria: 'Libreria Moduli & Registro', negoziazione: 'Negoziazione pratiche', profile: 'Profilo Azienda' };
+  const titles = { home: 'Gestione V6', quiz: 'Compilazione', sign: 'Firma', email: 'Email di invio', settings: 'Impostazioni', analisi: 'Analisi Aziendale', 'analisi-quiz': 'Intervista', 'analisi-result': 'Matrice di Kairos', bp: 'Business Plan', 'bp-quiz': 'Dati del piano', 'bp-result': 'Sostenibilità', contab: 'Contabilità & Previsionale', 'contab-forecast': 'Previsionale 12 mesi', magazzino: 'Magazzino & DDT', libreria: 'Libreria Moduli & Registro', negoziazione: 'Negoziazione pratiche', signhub: 'V6 Sign \u2014 console di firma', profile: 'Profilo Azienda' };
   const titleText = $('title-text');
   if (titleText) titleText.textContent = titles[screen] || '';
   const homeBtn = $('btn-home');

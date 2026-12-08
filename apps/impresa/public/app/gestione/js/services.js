@@ -3,8 +3,8 @@
 import { renderArchive } from './compilatore.js';
 import { renderContab } from './contab.js';
 import { renderLibreria } from './libreria.js';
-import { renderInvito } from './inviti.js';
 import { renderMagazzino } from './magazzino.js';
+import { renderSignHub } from './sign.js';
 import { PROFILE_KEYS, apiBase, applyLogo, extractQuestions, saveSettings, show, state, status } from './core.js';
 import { prefillAnalisi, renderProfile } from './profile.js';
 import { dbAll, dbDelete, dbPut } from './db.js';
@@ -22,6 +22,7 @@ const SERVICES = [
   { id: 'contab', plane: 'gestione', name: 'Contabilit\u00e0 & Previsionale', glyph: '\ud83d\udcb0', gradient: 'svc-gold', available: true, hint: 'Prima nota, cash flow e budget a 12 mesi' },
   { id: 'magazzino', plane: 'gestione', name: 'Magazzino & DDT', glyph: '\ud83d\udce6', gradient: 'svc-indigo', available: true, hint: 'Articoli, giacenze, movimenti e DDT in PDF' },
   { id: 'libreria', plane: 'gestione', name: 'Libreria Moduli', glyph: '\ud83d\udcd6', gradient: 'svc-gold', available: true, hint: 'Catalogo moduli V6, contatore pratiche e registro documenti' },
+  { id: 'signhub', plane: 'gestione', name: 'V6 Sign', glyph: '\ud83d\udd17', gradient: 'svc-gold', available: true, hint: 'Inviti, pratiche, negoziazione e firma V6: il ciclo completo del documento' },
   { id: 'analisi', plane: 'studio', name: 'Analisi Aziendale', glyph: '\ud83d\udcca', gradient: 'svc-indigo', available: true, hint: 'Diagnosi Kairos e piano di intervento sui clienti' },
   { id: 'bp', plane: 'studio', name: 'Business Plan', glyph: '\ud83d\udcc8', gradient: 'svc-gold', available: true, hint: 'VAN, TIR, Payback e DSCR del progetto' },
   { id: 'cassetto-fiscale', plane: 'studio', name: 'Valutazione Cassetto Fiscale', glyph: '\ud83d\uddc2\ufe0f', gradient: 'svc-gold', available: false, hint: 'In arrivo' },
@@ -92,7 +93,10 @@ function openService(s) {
   if (s.id === 'libreria') {
     show('libreria');
     renderLibreria();
-    renderInvito();
+    return;
+  }
+  if (s.id === 'signhub') {
+    renderSignHub().then(() => show('signhub'));
     return;
   }
   if (s.id === 'telefonia') {
