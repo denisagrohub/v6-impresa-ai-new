@@ -90,6 +90,15 @@ Nota onesta: un agente con un client Matrix esterno potrebbe ancora **creare uno
 
 Su Android/Chrome (anche come PWA installata) il dialog "Nuovo tavolo" mostra **"Scegli dalla rubrica del telefono"** (Contact Picker API): si seleziona il contatto, il nome utente dell'account si precompila da email o nome (con le regole del server: `a-z0-9._-`) e, una volta generata la password, le credenziali si inviano con un tap via **email** o **WhatsApp** al contatto scelto. Su iOS Safari l'API non esiste: il pulsante non compare e i dati si inseriscono a mano.
 
+### Rubrica aziendale e presenza (chi è online)
+
+La sidebar ha una voce **Rubrica**: l'elenco dei colleghi (fondazione + registro ruoli) con ruolo, reparto e lo **stato di attività** — pallino verde = online adesso, ambra = assente, grigio = offline, con «Ultimo accesso 5 min fa / oggi alle 14:32». È la **presenza Matrix** dello standard (la stessa base tecnica di «online» e «ultimo accesso» di WhatsApp/Telegram), aggiornata ogni minuto mentre la rubrica è aperta. Toccare un nome apre la **chat diretta**: se esiste già una chat con solo quella persona la riapre invece di crearne un'altra.
+
+Note oneste:
+- la presenza misura l'**attività**, non l'installazione: Matrix non espone «ha l'app installata»; una persona attiva di recente appare come tale, chi non si è mai collegato mostra «—»;
+- l'amministratore di reparto vede nella rubrica il proprio reparto (più superadmin e senza reparto); gli altri vedono tutta l'azienda;
+- se l'homeserver ha la presenza disattivata la rubrica funziona uguale, solo senza pallini (mostra «—» al posto dell'ultimo accesso).
+
 **Da terminale (script)**:
 
 ```bash

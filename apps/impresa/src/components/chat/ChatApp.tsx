@@ -12,6 +12,7 @@ import {
   type ChatMessage,
   type RoomInfo,
   type Session,
+  type StatoPresenza,
   type TimelineEvent,
 } from '@/lib/chat/matrix';
 import LoginScreen from './LoginScreen';
@@ -24,10 +25,12 @@ import {
   generaPassword,
   ruoliAssegnabili,
   type ChiSono,
+  type Contatto,
   type Ruolo,
   type UtenteOrganizzazione,
 } from '@/lib/chat/ruoli';
 import {
+  formattaUltimoAccesso,
   nomeUtenteDaContatto,
   rubricaDisponibile,
   scegliContattoTelefono,
@@ -42,6 +45,7 @@ interface Props {
 type ViewMode =
   | { kind: 'loading' }
   | { kind: 'tavoli'; spaceId: string | null }
+  | { kind: 'rubrica' }
   | { kind: 'chat'; roomId: string };
 
 export default function ChatApp({ initialSession }: Props) {
@@ -54,6 +58,7 @@ export default function ChatApp({ initialSession }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pushState, setPushState] = useState<'off' | 'on' | 'blocked' | 'na'>('off');
   const [chi, setChi] = useState<ChiSono | null>(null);
+  const [presenze, setPresenze] = useState<Record<string, StatoPresenza | null>>({});
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
   const [organizzazione, setOrganizzazione] = useState(false);
   const clientRef = useRef<V6ChatClient | null>(null);
@@ -182,6 +187,27 @@ export default function ChatApp({ initialSession }: Props) {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  /* Presenze della rubrica: mentre la rubrica è aperta le aggiorniamo ogni
+   * minuto (online / ultimo accesso, come le app di messaggistica). */
+  useEffect(() => {
+    if (view.kind !== 'rubrica' || !clientRef.current) return;
+    const utenti = (chi?.contatti || []).map((c) => c.utente);
+    if (utenti.length === 0) return;
+    let cancellato = false;
+    const carica = async () => {
+      const esiti = await Promise.all(
+        utenti.map(async (u) => [u, await clientRef.current!.getPresenza(u)] as const),
+      );
+      if (!cancellato) setPresenze(Object.fromEntries(esiti));
+    };
+    void carica();
+    const interval = window.setInterval(() => void carica(), 60000);
+    return () => {
+      cancellato = true;
+      window.clearInterval(interval);
+    };
+  }, [view.kind, chi]);
+
   /* La controparte esterna vede solo il suo tavolo e la sua chat: la apriamo
    * direttamente, senza farla passare dall'elenco dei tavoli. */
   const esternoChatApertaRef = useRef(false);
@@ -249,6 +275,22 @@ export default function ChatApp({ initialSession }: Props) {
       setView({ kind: 'chat', roomId });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Creazione non riuscita');
+    }
+  }
+
+  /* Chat diretta con un collega della rubrica: se esiste già una chat con
+   * solo lui la riapriamo, invece di accumulare chat vuote. */
+  async function handleApriDM(userId: string) {
+    if (!clientRef.current) return;
+    try {
+      const esistente = Object.values(rooms).find(
+        (r) => !r.isSpace && r.membri && r.membri.length <= 2 && r.membri.includes(userId),
+      );
+      const roomId = esistente ? esistente.id : await clientRef.current.createDM(userId);
+      await refreshRoomInfo(roomId);
+      setView({ kind: 'chat', roomId });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Apertura della chat non riuscita');
     }
   }
 
@@ -349,6 +391,11 @@ export default function ChatApp({ initialSession }: Props) {
         userId={session.userId}
         pushState={pushState}
         pushAvailable={pushConfigured()}
+        rubricaAttiva={view.kind === 'rubrica'}
+        onApriRubrica={() => {
+          setSidebarOpen(false);
+          setView({ kind: 'rubrica' });
+        }}
         onEnablePush={handleEnablePush}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -377,6 +424,16 @@ export default function ChatApp({ initialSession }: Props) {
             onOpenRoom={openRoom}
             onOpenTavolo={(id) => setView({ kind: 'tavoli', spaceId: id || null })}
             onCreateChat={() => view.spaceId && handleCreateChatInSpace(view.spaceId)}
+          />
+        )}
+
+        {view.kind === 'rubrica' && (
+          <RubricaView
+            contatti={chi?.contatti || []}
+            presenze={presenze}
+            mioUtente={session.userId}
+            onApriChat={handleApriDM}
+            onOpenSidebar={() => setSidebarOpen(true)}
           />
         )}
 
@@ -441,6 +498,8 @@ interface SidebarProps {
   userId: string;
   pushState: 'off' | 'on' | 'blocked' | 'na';
   pushAvailable: boolean;
+  rubricaAttiva: boolean;
+  onApriRubrica: () => void;
   onEnablePush: () => void;
   open: boolean;
   onClose: () => void;
@@ -456,6 +515,8 @@ function Sidebar({
   userId,
   pushState,
   pushAvailable,
+  rubricaAttiva,
+  onApriRubrica,
   onEnablePush,
   open,
   onClose,
@@ -484,6 +545,23 @@ function Sidebar({
         </div>
 
         <nav className="scrollbar-thin flex-1 overflow-y-auto px-3 py-4">
+          <button
+            onClick={onApriRubrica}
+            className={`mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
+              rubricaAttiva ? 'bg-white/10 text-white' : 'text-white/80'
+            }`}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-brand-orangeSoft">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+                />
+              </svg>
+            </span>
+            <span className="font-medium text-white">Rubrica</span>
+          </button>
           <div className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/40">Tavoli</div>
           {tavoli.length === 0 && (
             <div className="px-2 pb-3 text-xs text-white/40">
@@ -1327,6 +1405,113 @@ function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegn
       {esito && (
         <p className={`mt-2 text-xs ${esito.ok ? 'text-green-700' : 'text-red-700'}`}>{esito.testo}</p>
       )}
+    </div>
+  );
+}
+
+interface RubricaViewProps {
+  contatti: Contatto[];
+  presenze: Record<string, StatoPresenza | null>;
+  mioUtente: string;
+  onApriChat: (userId: string) => void;
+  onOpenSidebar: () => void;
+}
+
+/* Rubrica aziendale dentro l'app: tutti i colleghi con ruolo/reparto e lo
+ * stato di attività (presenza Matrix — lo stesso meccanismo di «online» e
+ * «ultimo accesso» delle app di messaggistica). Toccare un nome apre la
+ * chat diretta: se esiste già una chat con solo lui, la riapre. */
+function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar }: RubricaViewProps) {
+  const ordinati = [...contatti].sort((a, b) => displayName(a.utente).localeCompare(displayName(b.utente)));
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-3 border-b border-brand-border bg-brand-card px-4 py-3 lg:hidden">
+        <button onClick={onOpenSidebar} className="btn-ghost -ml-2 p-2" title="Tavoli">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <span className="font-bold text-brand-navy">Rubrica</span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6">
+        <h2 className="text-xl font-bold text-brand-navy">Rubrica</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          I colleghi dell&apos;azienda: tocca un nome per aprire la chat. Il pallino mostra chi è online adesso e quando
+          è stato visto l&apos;ultima volta.
+        </p>
+
+        {ordinati.length === 0 ? (
+          <div className="card-surface mt-8 p-8 text-center">
+            <p className="text-sm text-brand-muted">
+              La rubrica è vuota: il server non ha ancora utenti nel registro, oppure non è raggiungibile in questo
+              momento.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-5 space-y-2">
+            {ordinati.map((c) => {
+              const p = presenze[c.utente];
+              const tu = c.utente === mioUtente;
+              const pallino =
+                p?.presenza === 'online' ? 'bg-green-500' : p?.presenza === 'unavailable' ? 'bg-amber-400' : 'bg-gray-300';
+              const testo =
+                p?.presenza === 'online'
+                  ? 'Online'
+                  : p && p.ultimoAccessoAgo > 0
+                    ? `Ultimo accesso ${formattaUltimoAccesso(p.ultimoAccessoAgo)}`
+                    : '—';
+              return (
+                <button
+                  key={c.utente}
+                  onClick={() => !tu && onApriChat(c.utente)}
+                  disabled={tu}
+                  className="card-surface flex w-full items-center gap-3 p-3.5 text-left transition hover:shadow-hover disabled:cursor-default"
+                >
+                  <div className="relative shrink-0">
+                    <Avatar userId={c.utente} />
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white ${pallino}`}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-semibold text-brand-navy">{displayName(c.utente)}</span>
+                      {tu && (
+                        <span className="shrink-0 rounded-full bg-brand-navy/10 px-2 py-0.5 text-[10px] font-semibold text-brand-navy">
+                          Tu
+                        </span>
+                      )}
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          c.ruolo === 'admin' || c.ruolo === 'superadmin'
+                            ? 'bg-brand-navy/10 text-brand-navy'
+                            : c.ruolo === 'chief'
+                              ? 'bg-brand-orange/10 text-brand-orange'
+                              : c.ruolo === 'esterno'
+                                ? 'bg-brand-terracotta/10 text-brand-terracotta'
+                                : 'bg-gray-100 text-gray-600'
+                        }`}
+                      >
+                        {etichettaRuolo(c.ruolo)}
+                      </span>
+                    </div>
+                    <div className="text-xs text-brand-muted">
+                      {[c.reparto, testo].filter(Boolean).join(' · ')}
+                    </div>
+                  </div>
+                  {!tu && (
+                    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-brand-muted" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

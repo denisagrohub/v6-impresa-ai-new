@@ -61,6 +61,23 @@ export function nomeUtenteDaContatto(nome: string, email?: string): string {
   return pulito.length >= 2 ? pulito : '';
 }
 
+/* «Online», «Ultimo accesso 5 min fa», «oggi alle 14:32»… come le app di
+ * messaggistica: traduce l'età dell'ultima attività in testo umano. */
+export function formattaUltimoAccesso(msFa: number): string {
+  const minuti = Math.floor(msFa / 60000);
+  if (minuti < 1) return 'appena ora';
+  if (minuti < 60) return `${minuti} min fa`;
+  const d = new Date(Date.now() - msFa);
+  const ora = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  const oggi = new Date();
+  const stessaGiornata = d.toDateString() === oggi.toDateString();
+  if (stessaGiornata) return `oggi alle ${ora}`;
+  const ieri = new Date(oggi);
+  ieri.setDate(ieri.getDate() - 1);
+  if (d.toDateString() === ieri.toDateString()) return `ieri alle ${ora}`;
+  return `il ${d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })}`;
+}
+
 /* Messaggio pronto per email o WhatsApp con le credenziali d'accesso. */
 export function testoCredenziali(utente: string, password: string): string {
   return [

@@ -17,6 +17,18 @@ export interface RoomInfo {
   encrypted: boolean;
   /* 'bianco' = trattativa con controparte esterna (stiletto visivo dedicato). */
   tipo?: string;
+  /* ID Matrix dei membri che hanno effettuato il join (per riutilizzare le
+   * chat dirette esistenti invece di crearne una per ogni tocco). */
+  membri?: string[];
+}
+
+/* Stato di attività di una persona (presenza Matrix: è il meccanismo con cui
+ * WhatsApp/Telegram mostrano «online» e «ultimo accesso»). */
+export interface StatoPresenza {
+  presenza: 'online' | 'unavailable' | 'offline';
+  attivoOra: boolean;
+  ultimoAccessoAgo: number;
+  messaggio?: string;
 }
 
 export interface ChatMessage {
@@ -191,12 +203,50 @@ export class V6ChatClient {
       }
     }
     for (const ev of events['m.room.member'] || []) {
-      const evAny = ev as { content?: { membership?: string } };
+      const evAny = ev as { state_key?: string; content?: { membership?: string } };
       if (evAny.content && evAny.content.membership === 'join') {
         info.memberCount += 1;
+        if (evAny.state_key) {
+          if (!info.membri) info.membri = [];
+          info.membri.push(evAny.state_key);
+        }
       }
     }
     return info;
+  }
+
+  /* Presenza di una persona: null se l'homeserver non risponde o ha la
+   * presenza disattivata (l'interfaccia mostra «—» e nessun errore). */
+  async getPresenza(userId: string): Promise<StatoPresenza | null> {
+    try {
+      const data = await this.get<{
+        presence: string;
+        currently_active?: boolean;
+        last_active_ago?: number;
+        status_msg?: string;
+      }>(`/_matrix/client/v3/presence/${encodeURIComponent(userId)}/status`);
+      return {
+        presenza:
+          data.presence === 'online' ? 'online' : data.presence === 'unavailable' ? 'unavailable' : 'offline',
+        attivoOra: !!data.currently_active,
+        ultimoAccessoAgo: data.last_active_ago ?? 0,
+        messaggio: data.status_msg || undefined,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /* Chat diretta con una persona (senza nome: il titolo è il contatto).
+   * is_direct + preset trusted_private_chat sono la convenzione Matrix. */
+  async createDM(userId: string): Promise<string> {
+    const data = await this.post<{ room_id: string }>('/_matrix/client/v3/createRoom', {
+      name: displayName(userId),
+      preset: 'trusted_private_chat',
+      is_direct: true,
+      invite: [userId],
+    });
+    return data.room_id;
   }
 
   async getMessages(roomId: string, limit = 60): Promise<ChatMessage[]> {
