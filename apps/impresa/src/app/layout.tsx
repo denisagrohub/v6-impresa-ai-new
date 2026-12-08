@@ -1,14 +1,21 @@
 import type { Metadata } from "next";
-import { Inter, Merriweather } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 
-const inter = Inter({ subsets: ["latin"], display: "swap" });
-const merriweather = Merriweather({
-  subsets: ["latin"],
-  weight: ["400", "700", "900"],
+/* Font self-hosted: la build non dipende piu' da Google Fonts (su Vercel
+ * il fetch a build-time di next/font/google e' caduto piu' volte, bloccando
+ * il deploy). File variabili woff2 latin, stessi pesi di prima. */
+const inter = localFont({
+  src: "./fonts/inter-variable.woff2",
+  weight: "400 900",
+  display: "swap",
+});
+const merriweather = localFont({
+  src: "./fonts/merriweather-variable.woff2",
+  weight: "400 900",
   display: "swap",
 });
 
