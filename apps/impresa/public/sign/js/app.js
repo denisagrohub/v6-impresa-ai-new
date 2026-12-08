@@ -549,7 +549,7 @@ async function startSigning() {
       }
     } catch (_) { /* best-effort */ }
     show('view-form');
-    renderQuestion();
+    await renderQuestion();
     if (resumed) {
       status('form-status', '↻ Pratica ripresa: ' + resumed + ' di ' + state.questions.length + ' passi già completati.', 'info');
     }
@@ -558,7 +558,7 @@ async function startSigning() {
   }
 }
 
-function renderQuestion() {
+async function renderQuestion() {
   hideStatus('form-status');
   const q = state.questions[state.qIndex];
   const total = state.questions.length;
@@ -587,6 +587,15 @@ function renderQuestion() {
     for (const opt of q.options) sel.append(new Option(opt, opt));
     holder.appendChild(sel);
   } else if (q.type === 'sign') {
+    /* La libreria della firma si scarica qui, prima di costruire il pad:
+     * senza questo caricamento 'new SignaturePad' esplode e l'utente resta
+     * davanti a un riquadro muto che non accetta il dito. */
+    try {
+      await loadSignPad();
+    } catch (err) {
+      status('form-status', '❌ Impossibile caricare la libreria firma: controlla la connessione e riprova.', 'err');
+      return;
+    }
     renderSignaturePad(holder, q);
   }
 }
@@ -706,7 +715,7 @@ async function advance() {
   state.qIndex++;
   saveProgress();
   if (state.qIndex < state.questions.length) {
-    renderQuestion();
+    await renderQuestion();
   } else {
     await finish();
   }
@@ -783,7 +792,7 @@ async function caricaNegoziazione() {
     clearTimeout(t);
     if (!res.ok) { box.classList.add('hidden'); return; }
     const data = await res.json();
-    if (!data || !data.ok) { box.classList.add('hidden'); return; }
+    if (!data || !data.ok || !data.bound) { box.classList.add('hidden'); return; }
     state.mieRichieste = (data.comments || []).filter((c) => c.autore === 'controparte');
     box.classList.remove('hidden');
     renderMieRichieste();
@@ -1389,6 +1398,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 $('btn-identity-go').addEventListener('click', startIdentity);
 $('btn-next').addEventListener('click', advance);
+$('btn-back').addEventListener('click', () => show('view-open'));
 $('btn-start').addEventListener('click', startSigning);
 $('btn-neg-send').addEventListener('click', inviaRichiestaModifica);
 $('btn-download').addEventListener('click', downloadSigned);
