@@ -248,14 +248,39 @@ export class V6ChatClient {
     return data.room_id;
   }
 
-  async createTavolo(name: string, topic?: string): Promise<string> {
+  /* Tavolo (spazio privato) con poteri enterprise: il creatore e i moderatori
+   * indicati a 100, membri a 0, invitare/kickare richiede 50 (solo chi compone
+   * il tavolo porta gente dentro), creare chat di lavoro dentro e' permesso a
+   * tutti i membri (m.space.child a 0). Gli invitati si passano gia' qui:
+   * arrivano nell'atto della creazione. */
+  async createTavolo(opts: {
+    name: string;
+    topic?: string;
+    invitati?: string[];
+    moderatori?: string[];
+  }): Promise<string> {
+    const users: Record<string, number> = { [this.session.userId]: 100 };
+    for (const m of opts.moderatori || []) {
+      if (m && m !== this.session.userId) users[m] = 100;
+    }
     const data = await this.post<{ room_id: string }>('/_matrix/client/v3/createRoom', {
-      name,
-      topic: topic || '',
+      name: opts.name,
+      topic: opts.topic || '',
       visibility: 'private',
       preset: 'private_chat',
       room_version: '10',
       creation_content: { type: 'm.space' },
+      invite: (opts.invitati || []).filter(Boolean),
+      power_level_content_override: {
+        users_default: 0,
+        events_default: 0,
+        state_default: 50,
+        invite: 50,
+        kick: 50,
+        ban: 50,
+        'm.space.child': 0,
+        users,
+      },
     });
     return data.room_id;
   }

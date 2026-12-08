@@ -49,22 +49,36 @@ L'ultimo argomento è `admin` o `notadmin`.
 
 ## Chi può fare cosa (governance)
 
-Il default di Matrix lascia l'invito a livello 0: **chiunque sia dentro** un tavolo potrebbe invitare chiunque abbia un account. Per una chat aziendale non va bene, quindi i tavoli si creano con lo script `tavolo.sh`, che imposta i poteri enterprise:
+Il default di Matrix lascia l'invito a livello 0: **chiunque sia dentro** un tavolo potrebbe invitare chiunque abbia un account. Per una chat aziendale non va bene, quindi i tavoli si creano sempre con i poteri enterprise (nella PWA con il bottone "Nuovo tavolo", da terminale con lo script `tavolo.sh`): creatore e amministrazione a 100, membri a 0, **invito/kick/ban a livello 50**, creazione di chat di lavoro dentro il tavolo aperta a tutti i membri.
 
-| Azione | Amministratore (tu) | Agente |
-|---|---|---|
-| Creare account | ✅ (script `create_user.sh`) | ❌ (registrazione chiusa) |
-| Creare un tavolo | ✅ (script `tavolo.sh crea`) | ❌ (nessun pulsante nella PWA; da altri client comunque sconsigliato) |
-| Creare chat di lavoro dentro un tavolo | ✅ | ✅ (bottone "Nuova chat di lavoro") |
-| Invitare nel tavolo / nelle chat | ✅ (script `tavolo.sh invita`, livello 100) | ❌ (livello 50 richiesto per invitare) |
-| Leggere e scrivere | ✅ | ✅ |
+I livelli vivono nelle env del servizio API V6 (quello su Render che serve anche V6 Sign):
 
-Nota onesta: un agente con un client Matrix esterno (es. Element desktop) potrebbe ancora **creare uno spazio proprio** — ma resterebbe vuoto e invisibile agli altri finché l'amministratore non invita qualcuno dentro. Gli inviti nei tuoi tavoli restano bloccati dai poteri. Gli estranei non possono autoregistrarsi: ogni account esterno esiste solo se lo crei tu.
+- `V6CHAT_ADMIN_UTENTI` — gli ID Matrix dell'amministrazione (es. `@denis:v6chat-synapse.onrender.com`), separati da virgole o spazi;
+- `V6CHAT_CHIEF_UTENTI` — i **chief agent**: il livello che l'amministrazione assegna agli agenti che possono aprire trattative (tavoli bianchi) e creare le controparti esterne;
+- `V6CHAT_REGISTRATION_SECRET` — lo shared secret di registrazione Synapse, per creare gli account esterni dall'app;
+- `V6CHAT_HOMESERVER` — facoltativa (default `https://v6chat-synapse.onrender.com`).
+
+Chi non è in nessuna lista è un **agente**: partecipa ai tavoli dove è stato invitato e crea chat di lavoro, ma non crea tavoli e non invita nessuno. La verifica è lato server (whoami sull'homeserver col token di sessione): il client non dichiara mai il proprio livello.
+
+| Azione | Amministrazione | Chief agent | Agente |
+|---|---|---|---|
+| Creare account aziendali | ✅ (script `create_user.sh`) | ❌ | ❌ (registrazione chiusa) |
+| Creare account esterni (controparti) | ✅ (dall'app o script) | ✅ (dall'app, tavolo bianco) | ❌ |
+| Creare un tavolo | ✅ (bottone "Nuovo tavolo") | ✅ (bottone "Nuovo tavolo") | ❌ |
+| Invitare nel proprio tavolo / nelle chat | ✅ (livello 100) | ✅ (livello 100 nei tavoli che crea) | ❌ (livello 50 richiesto) |
+| Creare chat di lavoro dentro un tavolo | ✅ | ✅ | ✅ |
+| Vedere i tavoli e quante chat hanno | ✅ (solo i propri) | ✅ (solo i propri) | ✅ (solo i propri) |
+
+Nota onesta: un agente con un client Matrix esterno potrebbe ancora **creare uno spazio proprio** — ma resta vuoto e invisibile agli altri finché qualcuno non viene invitato, e gli inviti nei tavoli esistenti restano bloccati dai poteri. Gli estranei non possono autoregistrarsi: ogni account esterno esiste solo se amministrazione o chief lo creano.
 
 ### Creare un tavolo con i poteri enterprise
 
+**Dall'app (consigliato)**: bottone "Nuovo tavolo" nella schermata Tavoli — nome, descrizione, agenti scelti dalla rubrica e, per il tavolo bianco, la controparte esterna (l'account viene creato al momento con password generata).
+
+**Da terminale (script)**:
+
 ```bash
-# 1. crea il tavolo (spazio privato, invito riservato all'amministratore)
+# 1. crea il tavolo (spazio privato, invito riservato all'amministrazione)
 v6chat/scripts/tavolo.sh crea https://v6chat-synapse.onrender.com <admin_user> <password> 'Commerciale' 'Trattative e clienti'
 # 2. crea la prima chat di lavoro dentro il tavolo
 v6chat/scripts/tavolo.sh chat https://v6chat-synapse.onrender.com <admin_user> <password> '<tavolo_id>' 'accessondata room'

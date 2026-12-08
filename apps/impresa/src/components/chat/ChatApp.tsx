@@ -16,6 +16,13 @@ import {
 } from '@/lib/chat/matrix';
 import LoginScreen from './LoginScreen';
 import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
+import {
+  chiSono,
+  creaUtenteEsterno,
+  etichettaRuolo,
+  generaPassword,
+  type ChiSono,
+} from '@/lib/chat/ruoli';
 
 interface Props {
   initialSession: Session | null;
@@ -35,6 +42,8 @@ export default function ChatApp({ initialSession }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pushState, setPushState] = useState<'off' | 'on' | 'blocked' | 'na'>('off');
+  const [chi, setChi] = useState<ChiSono | null>(null);
+  const [nuovoTavolo, setNuovoTavolo] = useState(false);
   const clientRef = useRef<V6ChatClient | null>(null);
   const openRoomRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -68,6 +77,12 @@ export default function ChatApp({ initialSession }: Props) {
     if (!session) return;
     const client = new V6ChatClient(session);
     clientRef.current = client;
+
+    /* Livello dell'utente (admin/chief/agente): se il server non risponde
+     * resta null = nessun privilegio, l'uso normale della chat non si tocca. */
+    void chiSono(session.accessToken).then((c) => {
+      if (!cancelled) setChi(c);
+    });
 
     let cancelled = false;
 
@@ -216,7 +231,38 @@ export default function ChatApp({ initialSession }: Props) {
     clearSession();
     setSession(null);
     setRooms({});
+    setChi(null);
     setView({ kind: 'loading' });
+  }
+
+  /* Creazione tavolo (solo amministrazione e chief agent): gli invitati si
+   * scelgono dalla rubrica; per la controparte esterna (tavolo bianco) prima
+   * si crea l'account, poi si invita insieme agli altri. Gli amministratori
+   * entrano sempre come moderatori (livello 100) del nuovo tavolo. */
+  async function handleCreaTavolo(dati: {
+    nome: string;
+    descrizione: string;
+    invitati: string[];
+    esterno?: { nome: string; password: string };
+  }) {
+    if (!clientRef.current || !session) return;
+    const invitati = [...dati.invitati];
+    if (dati.esterno) {
+      const creato = await creaUtenteEsterno(session.accessToken, dati.esterno.nome, dati.esterno.password);
+      if (!creato.ok || !creato.utente) {
+        throw new Error(creato.error || 'Creazione account esterno non riuscita');
+      }
+      invitati.push(creato.utente);
+    }
+    const moderatori = (chi?.contatti || []).filter((c) => c.ruolo === 'admin').map((c) => c.utente);
+    const tavoloId = await clientRef.current.createTavolo({
+      name: dati.nome,
+      topic: dati.descrizione,
+      invitati,
+      moderatori,
+    });
+    await refreshRoomInfo(tavoloId);
+    setView({ kind: 'tavoli', spaceId: tavoloId });
   }
 
   useEffect(() => {
@@ -285,10 +331,24 @@ export default function ChatApp({ initialSession }: Props) {
           <TavoliView
             space={view.spaceId ? rooms[view.spaceId] : null}
             tavoli={tavoli}
+            rooms={rooms}
             roomsOfSpace={roomsOfCurrentSpace}
+            chi={chi}
+            onNuovoTavolo={() => setNuovoTavolo(true)}
             onOpenRoom={openRoom}
             onOpenTavolo={(id) => setView({ kind: 'tavoli', spaceId: id || null })}
             onCreateChat={() => view.spaceId && handleCreateChatInSpace(view.spaceId)}
+          />
+        )}
+
+        {nuovoTavolo && (
+          <NuovoTavoloDialog
+            chi={chi}
+            onChiudi={() => setNuovoTavolo(false)}
+            onCrea={async (dati) => {
+              await handleCreaTavolo(dati);
+              setNuovoTavolo(false);
+            }}
           />
         )}
 
@@ -471,20 +531,58 @@ function Sidebar({
 interface TavoliViewProps {
   space: RoomInfo | null;
   tavoli: RoomInfo[];
+  rooms: Record<string, RoomInfo>;
   roomsOfSpace: RoomInfo[];
+  chi: ChiSono | null;
+  onNuovoTavolo: () => void;
   onOpenRoom: (id: string) => void;
   onOpenTavolo: (id: string | null) => void;
   onCreateChat: () => void;
 }
 
-function TavoliView({ space, tavoli, roomsOfSpace, onOpenRoom, onOpenTavolo, onCreateChat }: TavoliViewProps) {
+/* Chat attive = con attività negli ultimi 30 giorni; le altre restano visibili
+ * come inattive (una trattativa si riapre, non si perde). */
+const ATTIVA_ENTRO_MS = 30 * 24 * 60 * 60 * 1000;
+
+function contiChat(tavolo: RoomInfo, rooms: Record<string, RoomInfo>) {
+  const totali = tavolo.childIds.length;
+  const attive = tavolo.childIds.filter((id) => {
+    const r = rooms[id];
+    return r && Date.now() - r.lastActivity < ATTIVA_ENTRO_MS;
+  }).length;
+  return { totali, attive };
+}
+
+function TavoliView({
+  space,
+  tavoli,
+  rooms,
+  roomsOfSpace,
+  chi,
+  onNuovoTavolo,
+  onOpenRoom,
+  onOpenTavolo,
+  onCreateChat,
+}: TavoliViewProps) {
   if (!space) {
     return (
       <div className="flex-1 overflow-y-auto p-6">
-        <h2 className="text-xl font-bold text-brand-navy">I tuoi tavoli</h2>
-        <p className="mt-1 text-sm text-brand-muted">
-          Ogni tavolo è un&apos;area di lavoro privata. Entra per vedere le chat di lavoro.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-brand-navy">I tuoi tavoli</h2>
+            <p className="mt-1 text-sm text-brand-muted">
+              Ogni tavolo è un&apos;area di lavoro privata. Entra per vedere le chat di lavoro.
+            </p>
+          </div>
+          {chi?.puoCreareTavolo && (
+            <button onClick={onNuovoTavolo} className="btn-primary">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              Nuovo tavolo
+            </button>
+          )}
+        </div>
         {tavoli.length === 0 ? (
           <div className="card-surface mt-8 p-8 text-center">
             <p className="text-sm text-brand-muted">
@@ -493,24 +591,41 @@ function TavoliView({ space, tavoli, roomsOfSpace, onOpenRoom, onOpenTavolo, onC
           </div>
         ) : (
           <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {tavoli.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => onOpenTavolo(t.id)}
-                className="card-surface p-5 text-left transition hover:shadow-hover"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-navy text-sm font-bold text-brand-orangeSoft">
-                    {initials(`tavolo:${t.name}`)}
+            {tavoli.map((t) => {
+              const c = contiChat(t, rooms);
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => onOpenTavolo(t.id)}
+                  className="card-surface p-5 text-left transition hover:shadow-hover"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-navy text-sm font-bold text-brand-orangeSoft">
+                      {initials(`tavolo:${t.name}`)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-brand-navy">{t.name}</div>
+                      <div className="text-xs text-brand-muted">{t.memberCount} membri</div>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold text-brand-navy">{t.name}</div>
-                    <div className="text-xs text-brand-muted">{t.memberCount} membri</div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded-full bg-brand-navy/5 px-2.5 py-1 font-medium text-brand-navy">
+                      {c.totali} {c.totali === 1 ? 'chat' : 'chat'}
+                    </span>
+                    {c.totali > 0 && (
+                      <span
+                        className={`rounded-full px-2.5 py-1 font-medium ${
+                          c.attive > 0 ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'
+                        }`}
+                      >
+                        {c.attive > 0 ? `${c.attive} attive` : 'inattivo'}
+                      </span>
+                    )}
                   </div>
-                </div>
-                {t.topic && <p className="mt-3 line-clamp-2 text-sm text-brand-muted">{t.topic}</p>}
-              </button>
-            ))}
+                  {t.topic && <p className="mt-3 line-clamp-2 text-sm text-brand-muted">{t.topic}</p>}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -684,6 +799,211 @@ function ChatView({ room, messages, loading, currentUserId, bottomRef, onOpenSid
           </svg>
         </button>
       </form>
+    </div>
+  );
+}
+
+interface DatiTavolo {
+  nome: string;
+  descrizione: string;
+  invitati: string[];
+  esterno?: { nome: string; password: string };
+}
+
+interface NuovoTavoloDialogProps {
+  chi: ChiSono | null;
+  onChiudi: () => void;
+  onCrea: (dati: DatiTavolo) => Promise<void>;
+}
+
+/* Composizione di un nuovo tavolo (amministrazione e chief agent): nome,
+ * descrizione, agenti scelti dalla rubrica (con il loro livello) e, per i
+ * tavoli bianchi, la controparte esterna (l'account viene creato al momento:
+ * la registrazione pubblica dell'homeserver è chiusa). */
+function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
+  const [nome, setNome] = useState('');
+  const [descrizione, setDescrizione] = useState('');
+  const [selezionati, setSelezionati] = useState<Set<string>>(new Set());
+  const [esternoAttivo, setEsternoAttivo] = useState(false);
+  const [esternoNome, setEsternoNome] = useState('');
+  const [esternoPass, setEsternoPass] = useState(() => generaPassword());
+  const [errore, setErrore] = useState<string | null>(null);
+  const [creando, setCreando] = useState(false);
+
+  const contatti = chi?.contatti || [];
+
+  function toggle(id: string) {
+    setSelezionati((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function crea() {
+    if (!nome.trim() || creando) return;
+    setErrore(null);
+    setCreando(true);
+    try {
+      await onCrea({
+        nome: nome.trim(),
+        descrizione: descrizione.trim(),
+        invitati: Array.from(selezionati),
+        esterno:
+          esternoAttivo && esternoNome.trim()
+            ? { nome: esternoNome.trim().toLowerCase(), password: esternoPass }
+            : undefined,
+      });
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Creazione non riuscita');
+      setCreando(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[90vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-brand-navy">Nuovo tavolo</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Privato e solo su invito: chi non è invitato non sa che esiste. Solo tu e l&apos;amministrazione potrete
+          invitare altre persone.
+        </p>
+
+        <div className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="tavolo-nome" className="mb-1 block text-sm font-medium text-brand-navy">
+              Nome del tavolo
+            </label>
+            <input
+              id="tavolo-nome"
+              type="text"
+              className="input-field"
+              placeholder="Es. Trattativa Rossi"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              maxLength={80}
+              autoFocus
+            />
+          </div>
+          <div>
+            <label htmlFor="tavolo-desc" className="mb-1 block text-sm font-medium text-brand-navy">
+              Descrizione (facoltativa)
+            </label>
+            <input
+              id="tavolo-desc"
+              type="text"
+              className="input-field"
+              placeholder="Di cosa si occupa questo tavolo"
+              value={descrizione}
+              onChange={(e) => setDescrizione(e.target.value)}
+              maxLength={160}
+            />
+          </div>
+
+          {contatti.length > 0 && (
+            <div>
+              <div className="mb-1.5 text-sm font-medium text-brand-navy">Aggiungi dall&apos;azienda</div>
+              <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
+                {contatti
+                  .filter((c) => c.utente !== undefined)
+                  .map((c) => (
+                    <label
+                      key={c.utente}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition hover:bg-brand-navy/5"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selezionati.has(c.utente)}
+                        onChange={() => toggle(c.utente)}
+                        className="h-4 w-4 accent-brand-orange"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-brand-text">{displayName(c.utente)}</span>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          c.ruolo === 'admin' ? 'bg-brand-navy/10 text-brand-navy' : 'bg-brand-orange/10 text-brand-orange'
+                        }`}
+                      >
+                        {etichettaRuolo(c.ruolo)}
+                      </span>
+                    </label>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {chi?.puoCreareEsterni && (
+            <div className="rounded-xl border border-brand-border bg-brand-sand/60 p-3">
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-brand-navy">
+                <input
+                  type="checkbox"
+                  checked={esternoAttivo}
+                  onChange={(e) => setEsternoAttivo(e.target.checked)}
+                  className="h-4 w-4 accent-brand-orange"
+                />
+                Controparte esterna (tavolo bianco)
+              </label>
+              {esternoAttivo && (
+                <div className="mt-3 space-y-2.5">
+                  <p className="text-xs leading-snug text-brand-muted">
+                    L&apos;account della controparte viene creato ora e invitato solo in questo tavolo: non vedrà
+                    nessun altro tavolo e non potrà invitare nessuno.
+                  </p>
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="nome.utente (es. rossi.rossi)"
+                    value={esternoNome}
+                    onChange={(e) => setEsternoNome(e.target.value)}
+                    maxLength={40}
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      className="input-field font-mono text-sm"
+                      value={esternoPass}
+                      onChange={(e) => setEsternoPass(e.target.value)}
+                      maxLength={40}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEsternoPass(generaPassword())}
+                      className="btn-ghost shrink-0 px-2.5 py-2 text-xs"
+                      title="Genera una nuova password"
+                    >
+                      ⟳
+                    </button>
+                  </div>
+                  <p className="text-xs text-brand-muted">
+                    Comunica queste credenziali alla controparte con un canale sicuro: le serviranno per accedere.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {errore && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{errore}</div>
+          )}
+
+          <div className="flex gap-2 pt-1">
+            <button type="button" onClick={onChiudi} className="btn-ghost flex-1" disabled={creando}>
+              Annulla
+            </button>
+            <button
+              type="button"
+              onClick={() => void crea()}
+              className="btn-primary flex-1"
+              disabled={!nome.trim() || creando || (esternoAttivo && !esternoNome.trim())}
+            >
+              {creando ? 'Creazione…' : 'Crea il tavolo'}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
