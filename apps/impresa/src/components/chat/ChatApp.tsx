@@ -1261,18 +1261,20 @@ function ChatView({
           <>
             <button
               onClick={onProgramma}
-              className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+              className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5"
               title="Programma una call Meet: il bot la annuncia e ricorda il debrief"
             >
-              📅 Programma
+              <span aria-hidden>📅</span>
+              <span className="ml-1 hidden sm:inline">Programma</span>
             </button>
             {puoChiamare && peer && (
               <button
                 onClick={() => onChiama(peer)}
-                className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+                className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5"
                 title="Chiama con l'audio interno all'app (solo chat 1:1)"
               >
-                📞 Chiama
+                <span aria-hidden>📞</span>
+                <span className="ml-1 hidden sm:inline">Chiama</span>
               </button>
             )}
           </>
@@ -2086,8 +2088,16 @@ function CalendarioView({
   const adesso = Date.now();
   const prossime = (call || []).filter((c) => c.fine >= adesso);
   const passate = (call || []).filter((c) => c.fine < adesso).reverse();
-  const fmtData = (ms: number) =>
-    new Date(ms).toLocaleString('it-IT', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const fmtData = (ms: number) => {
+    const d = new Date(ms);
+    const oggi = new Date();
+    const domani = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const stessoGiorno = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+    const ora = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    if (stessoGiorno(d, oggi)) return `Oggi alle ${ora}`;
+    if (stessoGiorno(d, domani)) return `Domani alle ${ora}`;
+    return d.toLocaleString('it-IT', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  };
 
   function card(c: CallV6, passata: boolean) {
     return (
@@ -2487,9 +2497,13 @@ function ProgrammaCallDialog({
 function ChiamataInArrivo({ peer, onRispondi, onRifiuta }: { peer: string; onRispondi: () => void; onRifiuta: () => void }) {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-6">
-      <div className="card-surface w-full max-w-sm rounded-2xl p-6 text-center">
-        <div className="mx-auto w-fit">
-          <Avatar userId={peer} />
+      <div className="card-surface w-full max-w-sm rounded-2xl p-6 text-center shadow-hover">
+        <div className="relative mx-auto h-fit w-fit">
+          <span className="v6-ring absolute inset-0 rounded-full bg-green-500/40" />
+          <span className="v6-ring absolute inset-0 rounded-full bg-green-500/30" style={{ animationDelay: '0.8s' }} />
+          <div className="relative">
+            <Avatar userId={peer} />
+          </div>
         </div>
         <div className="mt-3 text-lg font-bold text-brand-navy">{displayName(peer)}</div>
         <div className="mt-1 animate-pulse text-sm text-brand-muted">Chiamata in arrivo…</div>
