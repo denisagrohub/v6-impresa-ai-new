@@ -414,6 +414,27 @@ export async function esportaChatPdf(matrixToken: string, roomId: string): Promi
   }
 }
 
+/* Password dimenticata: reset self-service con il codice TOTP dell'amministrazione
+ * (fornito fuori canale, es. a voce). Il server disconnette le sessioni attive. */
+export async function resetPasswordChat(
+  utente: string,
+  password: string,
+  totp: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/password/dimenticata`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ utente, password, totp }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 export function generaPassword(): string {
   const alfabeto = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const buf = new Uint32Array(14);
