@@ -133,6 +133,8 @@ export async function chiSono(matrixToken: string): Promise<ChiSono | null> {
       contatti: Array.isArray(data.contatti) ? data.contatti : undefined,
       organizzazione: data.organizzazione || null,
       bot: data.bot || undefined,
+      aiBase: typeof data.aiBase === 'string' ? data.aiBase : undefined,
+      ai: Array.isArray(data.ai) ? data.ai : undefined,
     };
   } catch {
     return null;
@@ -312,6 +314,101 @@ export async function assegnaRuolo(
     const data = await res.json().catch(() => ({}));
     if (res.ok && data && data.ok) return { ok: true };
     return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Messaggio programmato: il server lo conserva nel registro e lo sweeper lo
+ * invia in chat quando arriva l'ora (precisione a minuti, come i promemoria). */
+export async function programmaMessaggio(
+  matrixToken: string,
+  roomId: string,
+  dati: { testo: string; inviaAlle: number },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/messaggio/programmato`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, ...dati }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Voce di audit: chi ha cambiato cosa e quando (ruoli e config AI). */
+export interface VoceAudit {
+  tipo: 'ruolo' | 'ai';
+  utente: string;
+  dettaglio: string;
+  reparto?: string;
+  da: string;
+  ts: number;
+}
+
+/* Registro modifiche (audit log): superadmin e amministrazione vedono i
+ * cambi di ruolo (e il superadmin anche le config AI) letti dal registro. */
+export async function leggiAudit(matrixToken: string): Promise<{ ok: boolean; voci?: VoceAudit[]; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/audit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true, voci: Array.isArray(data.voci) ? data.voci : [] };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Da debrief a V6 Sign: il server genera il PDF del debrief e apre un invito
+ * di firma; ritorna il link (stesso meccanismo degli inviti email, senza email). */
+export async function firmaDebriefConSign(
+  matrixToken: string,
+  roomId: string,
+): Promise<{ ok: boolean; link?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/debrief/firma`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok && data.link) return { ok: true, link: data.link };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Esporta il transcript della chat in PDF (server, pdf-lib): blob -> download. */
+export async function esportaChatPdf(matrixToken: string, roomId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `v6-chat-${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return { ok: true };
   } catch {
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
   }

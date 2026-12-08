@@ -10,23 +10,29 @@ import {
   formatTime,
   initials,
   type ChatMessage,
+  type Dispositivo,
   type RoomInfo,
   type Session,
   type StatoPresenza,
   type TimelineEvent,
 } from '@/lib/chat/matrix';
 import LoginScreen from './LoginScreen';
+import QRCode from 'qrcode';
 import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
 import {
   assegnaRuolo,
   chiSono,
   creaUtenteEsterno,
+  esportaChatPdf,
   etichettaRuolo,
+  firmaDebriefConSign,
   generaPassword,
+  leggiAudit,
   linkCalendario,
   listaCallV6,
   preparaDebrief,
   programmaCall,
+  programmaMessaggio,
   ruoliAssegnabili,
   salvaAiReparto,
   scaricaDebriefPdf,
@@ -36,6 +42,7 @@ import {
   type ProviderAi,
   type Ruolo,
   type UtenteOrganizzazione,
+  type VoceAudit,
 } from '@/lib/chat/ruoli';
 import { GestoreChiamata, type StatoChiamata } from '@/lib/chat/chiamata';
 import {
@@ -77,11 +84,19 @@ export default function ChatApp({ initialSession }: Props) {
   const [debriefInCorso, setDebriefInCorso] = useState(false);
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
   const [organizzazione, setOrganizzazione] = useState(false);
+  const [dispositiviOpen, setDispositiviOpen] = useState(false);
+  const [ricerca, setRicerca] = useState(false);
+  const [qrInvito, setQrInvito] = useState<{ utente: string; password: string } | null>(null);
+  /* "Sta scrivendo..." e "Visto": alimentati dagli eventi effimeri del sync. */
+  const [staScrivendo, setStaScrivendo] = useState<Record<string, { utenti: string[]; ts: number }>>({});
+  const [letture, setLetture] = useState<Record<string, Record<string, number>>>({});
   const clientRef = useRef<V6ChatClient | null>(null);
   const gestoreChiamataRef = useRef<GestoreChiamata | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const openRoomRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const typingRef = useRef<{ roomId: string | null; at: number }>({ roomId: null, at: 0 });
+  const ricevutaRef = useRef<{ roomId: string; eventId: string } | null>(null);
 
   /* Durata della chiamata in corso (pill rossa, tick al secondo). */
   useEffect(() => {
@@ -174,6 +189,45 @@ export default function ChatApp({ initialSession }: Props) {
           (events: TimelineEvent[]) => {
             for (const ev of events) {
               if (!ev.room_id) continue;
+              /* Modifica di un messaggio (m.replace): il testo nuovo vince. */
+              if (ev.type === 'm.room.message' && ev.content?.['m.relates_to']?.rel_type === 'm.replace') {
+                const obiettivo = ev.content['m.relates_to'].event_id || '';
+                if (obiettivo && openRoomRef.current === ev.room_id) {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === obiettivo
+                        ? { ...m, body: ev.content?.['m.new_content']?.body || m.body, modificato: true }
+                        : m,
+                    ),
+                  );
+                }
+                continue;
+              }
+              if (ev.type === 'm.reaction' && ev.event_id) {
+                const obiettivo = ev.content?.['m.relates_to']?.event_id || '';
+                const chiave = ev.content?.['m.relates_to']?.key || '';
+                if (obiettivo && chiave && openRoomRef.current === ev.room_id) {
+                  setMessages((prev) =>
+                    prev.map((m) => {
+                      if (m.id !== obiettivo) return m;
+                      const gruppo = { ...(m.reazioni || {}) };
+                      const corrente = gruppo[chiave] || { count: 0 };
+                      gruppo[chiave] = {
+                        count: corrente.count + 1,
+                        mioEventId: ev.sender === client.userId ? ev.event_id : corrente.mioEventId,
+                      };
+                      return { ...m, reazioni: gruppo };
+                    }),
+                  );
+                }
+                continue;
+              }
+              if (ev.type === 'm.room.redaction' && ev.redacts) {
+                if (openRoomRef.current === ev.room_id) {
+                  setMessages((prev) => prev.filter((m) => m.id !== ev.redacts));
+                }
+                continue;
+              }
               if (ev.type === 'm.room.message' && ev.event_id) {
                 if (openRoomRef.current === ev.room_id) {
                   setMessages((prev) => {
@@ -222,6 +276,24 @@ export default function ChatApp({ initialSession }: Props) {
           },
           () => {
             if (!cancelled) setTimeout(loop, 150);
+          },
+          (effimeri) => {
+            for (const e of effimeri) {
+              if (e.typing) {
+                setStaScrivendo((prev) => ({
+                  ...prev,
+                  [e.roomId]: { utenti: e.typing!.filter((u) => u !== client.userId), ts: Date.now() },
+                }));
+              } else if (e.ricevute) {
+                setLetture((prev) => {
+                  const room = { ...(prev[e.roomId] || {}) };
+                  for (const [eventId, ts] of Object.entries(e.ricevute!)) {
+                    room[eventId] = Math.max(room[eventId] || 0, ts);
+                  }
+                  return { ...prev, [e.roomId]: room };
+                });
+              }
+            }
           },
         );
       };
@@ -275,6 +347,20 @@ export default function ChatApp({ initialSession }: Props) {
     };
   }, [view.kind, chi]);
 
+  /* Il timer che fa scadere "sta scrivendo...": gira solo se qualcuno scrive. */
+  const scrivendoOra =
+    view.kind === 'chat'
+      ? (() => {
+          const voce = staScrivendo[view.roomId];
+          return voce && voce.utenti.length > 0 && Date.now() - voce.ts < 7000 ? voce.utenti : null;
+        })()
+      : null;
+  useEffect(() => {
+    if (!scrivendoOra) return;
+    const interval = window.setInterval(() => setAdesso(Date.now()), 2000);
+    return () => window.clearInterval(interval);
+  }, [scrivendoOra?.length, staScrivendo]);
+
   /* La controparte esterna vede solo il suo tavolo e la sua chat: la apriamo
    * direttamente, senza farla passare dall'elenco dei tavoli. */
   const esternoChatApertaRef = useRef(false);
@@ -309,10 +395,12 @@ export default function ChatApp({ initialSession }: Props) {
   }, [rooms, tavoli]);
   const currentRoom = view.kind === 'chat' ? rooms[view.roomId] : null;
 
-  async function handleSend(body: string) {
+  async function handleSend(body: string, replyTo?: string) {
     if (view.kind !== 'chat' || !clientRef.current || !body.trim()) return;
     keepGatewayAwake();
     const roomId = view.roomId;
+    void clientRef.current.inviaTyping(roomId, false);
+    typingRef.current = { roomId: null, at: 0 };
     const pending: ChatMessage = {
       id: `pending-${Date.now()}`,
       roomId,
@@ -320,15 +408,156 @@ export default function ChatApp({ initialSession }: Props) {
       body,
       ts: Date.now(),
       pending: true,
+      rispostaA: replyTo ? { id: replyTo, autore: '', testo: '' } : undefined,
     };
     setMessages((prev) => [...prev, pending]);
     try {
-      const sent = await clientRef.current.sendMessage(roomId, body);
+      const sent = await clientRef.current.sendMessage(roomId, body, replyTo);
       setMessages((prev) => prev.map((m) => (m.id === pending.id ? sent : m)));
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== pending.id));
       setError(err instanceof Error ? err.message : 'Invio non riuscito');
     }
+  }
+
+  /* "Sta scrivendo..." con throttle: al piu' un segnale ogni 3 secondi. */
+  function handleTyping(roomId: string) {
+    if (!clientRef.current) return;
+    const ora = Date.now();
+    if (typingRef.current.roomId !== roomId || ora - typingRef.current.at > 3000) {
+      typingRef.current = { roomId, at: ora };
+      void clientRef.current.inviaTyping(roomId, true);
+    }
+  }
+
+  /* Ricevuta di lettura: quando la chat e' aperta e visibile, segnala l'ultimo
+   * messaggio come letto (e' il meccanismo del "Visto"). */
+  useEffect(() => {
+    if (view.kind !== 'chat' || !clientRef.current || typeof document === 'undefined') return;
+    if (document.visibilityState !== 'visible') return;
+    const validi = messages.filter((m) => !m.pending);
+    const ultimo = validi[validi.length - 1];
+    if (!ultimo) return;
+    if (ricevutaRef.current?.roomId === view.roomId && ricevutaRef.current?.eventId === ultimo.id) return;
+    ricevutaRef.current = { roomId: view.roomId, eventId: ultimo.id };
+    void clientRef.current.inviaRicevuta(view.roomId, ultimo.id);
+  }, [messages, view]);
+
+  /* Messaggi vocali: upload del blob + bolla audio. */
+  async function handleInviaVocale(blob: Blob, durataSec: number) {
+    if (view.kind !== 'chat' || !clientRef.current) return;
+    keepGatewayAwake();
+    const roomId = view.roomId;
+    const nome = `vocale-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.webm`;
+    const pending: ChatMessage = {
+      id: `pending-${Date.now()}`,
+      roomId,
+      sender: clientRef.current.userId,
+      body: nome,
+      ts: Date.now(),
+      pending: true,
+      allegato: { nome, url: '', mimetype: 'audio/webm', size: blob.size, msgtype: 'm.audio' },
+    };
+    setMessages((prev) => [...prev, pending]);
+    try {
+      const inviato = await clientRef.current.inviaAudio(roomId, blob, durataSec, nome);
+      setMessages((prev) => prev.map((m) => (m.id === pending.id ? inviato : m)));
+    } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== pending.id));
+      setError(err instanceof Error ? err.message : 'Invio del vocale non riuscito');
+    }
+  }
+
+  /* Modifica di un messaggio proprio (m.replace): ottimistica + server. */
+  async function handleModifica(eventId: string, testo: string) {
+    if (view.kind !== 'chat' || !clientRef.current || !testo.trim()) return;
+    const roomId = view.roomId;
+    try {
+      await clientRef.current.modificaMessaggio(roomId, eventId, testo.trim());
+      setMessages((prev) => prev.map((m) => (m.id === eventId ? { ...m, body: testo.trim(), modificato: true } : m)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Modifica non riuscita');
+    }
+  }
+
+  async function handleCancella(m: ChatMessage) {
+    if (!clientRef.current || m.pending) return;
+    try {
+      await clientRef.current.cancellaMessaggio(m.roomId, m.id);
+      setMessages((prev) => prev.filter((x) => x.id !== m.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Cancellazione non riuscita');
+    }
+  }
+
+  /* Reazione con toggle: se la mia c'e' gia' la ridacto, altrimenti la aggiungo. */
+  async function handleReagisci(m: ChatMessage, emoji: string) {
+    if (!clientRef.current || m.pending) return;
+    const mia = m.reazioni?.[emoji]?.mioEventId;
+    try {
+      setMessages((prev) =>
+        prev.map((x) => {
+          if (x.id !== m.id) return x;
+          const gruppo = { ...(x.reazioni || {}) };
+          const corrente = gruppo[emoji] || { count: 0 };
+          if (mia) {
+            const resto = corrente.count - 1;
+            if (resto <= 0) delete gruppo[emoji];
+            else gruppo[emoji] = { count: resto };
+          } else {
+            gruppo[emoji] = { count: corrente.count + 1, mioEventId: `locale-${Date.now()}` };
+          }
+          return { ...x, reazioni: Object.keys(gruppo).length ? gruppo : undefined };
+        }),
+      );
+      if (mia && !mia.startsWith('locale-')) {
+        await clientRef.current.rimuoviReazione(m.roomId, mia);
+      } else if (!mia) {
+        await clientRef.current.inviaReazione(m.roomId, m.id, emoji);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Reazione non riuscita');
+    }
+  }
+
+  /* Notifiche granulari: mute per chat (regola push + fallback locale). */
+  function handleMuto(roomId: string, muto: boolean) {
+    try {
+      if (muto) window.localStorage.setItem(`v6chat.muto.${roomId}`, '1');
+      else window.localStorage.removeItem(`v6chat.muto.${roomId}`);
+    } catch {
+      /* localStorage pieno/bloccato: la regola push resta il canale vero */
+    }
+    void clientRef.current?.impostaMuto(roomId, muto);
+  }
+
+  /* Messaggio programmato: lo sweeper del server lo invia all'ora stabilita. */
+  async function handleProgrammaMessaggio(roomId: string, testo: string, quando: number) {
+    if (!session) return false;
+    const res = await programmaMessaggio(session.accessToken, roomId, { testo, inviaAlle: quando });
+    if (!res.ok) {
+      setError(res.error || 'Programmazione non riuscita');
+      return false;
+    }
+    return true;
+  }
+
+  /* Debrief -> V6 Sign: apre l'invito di firma e lo annuncia in chat. */
+  async function handleFirmaSign(m: ChatMessage) {
+    if (!session) return;
+    const res = await firmaDebriefConSign(session.accessToken, m.roomId);
+    if (!res.ok || !res.link) {
+      setError(res.error || 'Firma con V6 Sign non riuscita');
+      return;
+    }
+    window.open(res.link, '_blank', 'noopener');
+    await handleSend(`\u270D\uFE0F Debrief inviato a V6 Sign per la firma: ${res.link}`);
+  }
+
+  async function handleEsporta(roomId: string) {
+    if (!session) return;
+    const res = await esportaChatPdf(session.accessToken, roomId);
+    if (!res.ok) setError(res.error || 'Export non riuscito');
   }
 
   async function handleCreateChatInSpace(spaceId: string) {
@@ -533,6 +762,10 @@ export default function ChatApp({ initialSession }: Props) {
       tipo: dati.tipo,
     });
     await refreshRoomInfo(tavoloId);
+    if (dati.esterno) {
+      const utenteEsterno = invitati[invitati.length - 1];
+      if (utenteEsterno) setQrInvito({ utente: utenteEsterno, password: dati.esterno.password });
+    }
     setView({ kind: 'tavoli', spaceId: tavoloId });
   }
 
@@ -602,6 +835,14 @@ export default function ChatApp({ initialSession }: Props) {
         onApriCalendario={() => {
           setSidebarOpen(false);
           setView({ kind: 'calendario' });
+        }}
+        onApriRicerca={() => {
+          setSidebarOpen(false);
+          setRicerca(true);
+        }}
+        onApriDispositivi={() => {
+          setSidebarOpen(false);
+          setDispositiviOpen(true);
         }}
         onEnablePush={handleEnablePush}
         open={sidebarOpen}
@@ -683,6 +924,27 @@ export default function ChatApp({ initialSession }: Props) {
             onAllega={(file) => handleAllega(file)}
             onScaricaAllegato={(m) => void handleScaricaAllegato(m)}
             onPreparaDebrief={() => void handlePreparaDebrief()}
+            scrivendo={scrivendoOra}
+            visto={calcolaVisto(messages, letture[view.roomId], session.userId)}
+            muto={(() => {
+              try {
+                return window.localStorage.getItem(`v6chat.muto.${view.roomId}`) === '1';
+              } catch {
+                return false;
+              }
+            })()}
+            onMuto={(muto) => handleMuto(view.roomId, muto)}
+            onTyping={() => handleTyping(view.roomId)}
+            onModifica={(id, testo) => handleModifica(id, testo)}
+            onCancella={(m) => void handleCancella(m)}
+            onReagisci={(m, emoji) => void handleReagisci(m, emoji)}
+            onInviaVocale={async (blob, sec) => {
+              await handleInviaVocale(blob, sec);
+            }}
+            onEsporta={() => void handleEsporta(view.roomId)}
+            onProgrammaMessaggio={(testo, quando) => handleProgrammaMessaggio(view.roomId, testo, quando)}
+            onFirmaSign={(m) => void handleFirmaSign(m)}
+            risolutoreUrl={(mxc) => clientRef.current!.urlAllegato(mxc)}
           />
         )}
 
@@ -714,6 +976,32 @@ export default function ChatApp({ initialSession }: Props) {
             onPubblica={(testo) => void handlePubblicaDebriefManuale(testo)}
           />
         )}
+
+        {dispositiviOpen && session && (
+          <PannelloDispositivi
+            client={clientRef.current}
+            dispositivoCorrente={session.deviceId}
+            onChiudi={() => setDispositiviOpen(false)}
+            onLogoutTutti={() => {
+              setDispositiviOpen(false);
+              handleLogout();
+            }}
+          />
+        )}
+
+        {ricerca && session && (
+          <RicercaDialog
+            client={clientRef.current}
+            rooms={rooms}
+            onChiudi={() => setRicerca(false)}
+            onApri={(roomId) => {
+              setRicerca(false);
+              void openRoom(roomId);
+            }}
+          />
+        )}
+
+        {qrInvito && <QrInvitoDialog dati={qrInvito} onChiudi={() => setQrInvito(null)} />}
 
         <audio ref={audioRef} autoPlay className="hidden" />
 
@@ -759,6 +1047,8 @@ interface SidebarProps {
   calendarioAttiva: boolean;
   onApriRubrica: () => void;
   onApriCalendario: () => void;
+  onApriRicerca: () => void;
+  onApriDispositivi: () => void;
   onEnablePush: () => void;
   open: boolean;
   onClose: () => void;
@@ -778,6 +1068,8 @@ function Sidebar({
   calendarioAttiva,
   onApriRubrica,
   onApriCalendario,
+  onApriRicerca,
+  onApriDispositivi,
   onEnablePush,
   open,
   onClose,
@@ -839,6 +1131,17 @@ function Sidebar({
               </svg>
             </span>
             <span className="font-medium text-white">Calendario</span>
+          </button>
+          <button
+            onClick={onApriRicerca}
+            className="mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 text-white/80"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-brand-orangeSoft">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </span>
+            <span className="font-medium text-white">Cerca nei messaggi</span>
           </button>
           <div className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/40">Tavoli</div>
           {tavoli.length === 0 && (
@@ -910,6 +1213,15 @@ function Sidebar({
               <div className="truncate text-sm font-medium text-white">{displayName(userId)}</div>
               <div className="truncate text-[11px] text-white/40">{userId}</div>
             </div>
+            <button
+              onClick={onApriDispositivi}
+              title="Dispositivi e sessioni"
+              className="rounded-lg p-2 text-white/50 transition hover:bg-white/10 hover:text-white"
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+            </button>
             <button
               onClick={onLogout}
               title="Esci"
@@ -1120,7 +1432,7 @@ interface ChatViewProps {
   currentUserId: string;
   bottomRef: React.RefObject<HTMLDivElement | null>;
   onOpenSidebar: () => void;
-  onSend: (body: string) => Promise<void>;
+  onSend: (body: string, replyTo?: string) => Promise<void>;
   gateDebrief: boolean;
   debriefInCorso: boolean;
   onProgramma: () => void;
@@ -1134,6 +1446,141 @@ interface ChatViewProps {
   onAllega: (file: File) => Promise<void>;
   onScaricaAllegato: (m: ChatMessage) => void;
   onPreparaDebrief: () => void;
+  /* Livello enterprise: typing/visto, mute, vocale, rispondi, reazioni,
+   * modifica/cancella, export PDF, messaggio programmato, firma del debrief. */
+  scrivendo: string[] | null;
+  visto: boolean;
+  muto: boolean;
+  onMuto: (muto: boolean) => void;
+  onTyping: () => void;
+  onModifica: (eventId: string, testo: string) => Promise<void>;
+  onCancella: (m: ChatMessage) => void;
+  onReagisci: (m: ChatMessage, emoji: string) => void;
+  onInviaVocale: (blob: Blob, durataSec: number) => Promise<void>;
+  onEsporta: () => void;
+  onProgrammaMessaggio: (testo: string, quando: number) => Promise<boolean>;
+  onFirmaSign: (m: ChatMessage) => void;
+  risolutoreUrl: (mxc: string) => Promise<string>;
+}
+
+const EMOJI_RAPIDI = ['👍', '❤️', '🎉'];
+
+/* "Visto": qualcun altro ha una ricevuta di lettura successiva al mio
+ * ultimo messaggio (dalle ricevute effimere raccolte dal sync). */
+function calcolaVisto(
+  messages: ChatMessage[],
+  lettureRoom: Record<string, number> | undefined,
+  currentUserId: string,
+): boolean {
+  if (!lettureRoom) return false;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.sender !== currentUserId || m.pending) continue;
+    for (const ts of Object.values(lettureRoom)) {
+      if (ts >= m.ts) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+/* Bolla audio riproducibile: risolve l'URL mxc col token (media autenticato)
+ * e monta un <audio controls> nativo, come i vocali di WhatsApp. */
+function AudioBolla({ mxc, risolutoreUrl }: { mxc: string; risolutoreUrl: (mxc: string) => Promise<string> }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [errore, setErrore] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    setErrore(false);
+    risolutoreUrl(mxc)
+      .then((u) => {
+        if (vivo) setUrl(u);
+      })
+      .catch(() => {
+        if (vivo) setErrore(true);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [mxc, risolutoreUrl]);
+  if (errore) return <p className="text-xs text-brand-muted">Vocale non riproducibile: tocca per scaricare.</p>;
+  if (!url) return <p className="text-xs text-brand-muted">Carico il vocale…</p>;
+  return <audio controls src={url} className="h-9 w-52 max-w-full" preload="metadata" />;
+}
+
+/* Barra azioni sotto ogni messaggio: rispondi, emoji rapidi, e sui propri
+ * anche modifica e cancella. Piccola e discreta, sempre raggiungibile. */
+function AzioniMessaggio({
+  m,
+  mine,
+  onReagisci,
+  onRispondi,
+  onModifica,
+  onCancella,
+}: {
+  m: ChatMessage;
+  mine: boolean;
+  onReagisci: (m: ChatMessage, emoji: string) => void;
+  onRispondi: (m: ChatMessage) => void;
+  onModifica: (m: ChatMessage) => void;
+  onCancella: (m: ChatMessage) => void;
+}) {
+  return (
+    <div className={`mt-0.5 flex items-center gap-0.5 ${mine ? 'justify-end pr-1' : 'pl-9'} text-[11px] text-brand-muted`}>
+      {EMOJI_RAPIDI.map((e) => (
+        <button key={e} onClick={() => onReagisci(m, e)} className="rounded px-1 py-0.5 transition hover:bg-brand-navy/5" title={`Reagisci con ${e}`}>
+          {e}
+        </button>
+      ))}
+      <button onClick={() => onRispondi(m)} className="rounded px-1 py-0.5 transition hover:bg-brand-navy/5" title="Rispondi">
+        ↩
+      </button>
+      {mine && !m.pending && (
+        <>
+          <button onClick={() => onModifica(m)} className="rounded px-1 py-0.5 transition hover:bg-brand-navy/5" title="Modifica">
+            ✏️
+          </button>
+          <button
+            onClick={() => {
+              if (window.confirm('Cancellare questo messaggio per tutti?')) onCancella(m);
+            }}
+            className="rounded px-1 py-0.5 transition hover:bg-red-50"
+            title="Cancella"
+          >
+            🗑
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* Chip delle reazioni sotto la bolla, con toggle. */
+function Reazioni({
+  m,
+  onReagisci,
+}: {
+  m: ChatMessage;
+  onReagisci: (m: ChatMessage, emoji: string) => void;
+}) {
+  if (!m.reazioni || Object.keys(m.reazioni).length === 0) return null;
+  return (
+    <div className={`mt-0.5 flex flex-wrap gap-1 ${m.sender === m.id ? '' : ''}`}>
+      {Object.entries(m.reazioni).map(([emoji, dati]) => (
+        <button
+          key={emoji}
+          onClick={() => onReagisci(m, emoji)}
+          className={`rounded-full border px-1.5 py-0.5 text-[11px] transition ${
+            dati.mioEventId
+              ? 'border-brand-orange/50 bg-brand-orange/10 text-brand-orange'
+              : 'border-brand-border bg-brand-card text-brand-text hover:bg-brand-sand'
+          }`}
+        >
+          {emoji} {dati.count > 1 ? dati.count : ''}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /* Gate del debrief: dopo quanti messaggi senza debrief la chat lo propone. */
@@ -1158,12 +1605,34 @@ function ChatView({
   onAllega,
   onScaricaAllegato,
   onPreparaDebrief,
+  scrivendo,
+  visto,
+  muto,
+  onMuto,
+  onTyping,
+  onModifica,
+  onCancella,
+  onReagisci,
+  onInviaVocale,
+  onEsporta,
+  onProgrammaMessaggio,
+  onFirmaSign,
+  risolutoreUrl,
 }: ChatViewProps) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [gateIgnorato, setGateIgnorato] = useState(false);
   const [allegando, setAllegando] = useState(false);
+  const [rispostaA, setRispostaA] = useState<ChatMessage | null>(null);
+  const [inModifica, setInModifica] = useState<ChatMessage | null>(null);
+  const [programmaAperto, setProgrammaAperto] = useState(false);
+  const [registrando, setRegistrando] = useState(-1);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const pezziRef = useRef<Blob[]>([]);
+  const secRef = useRef(0);
+  const recTimerRef = useRef(0);
+  const annullaRef = useRef(false);
 
   async function allega(file: File | null) {
     if (!file || allegando) return;
@@ -1171,6 +1640,50 @@ function ChatView({
     await onAllega(file);
     setAllegando(false);
     if (fileRef.current) fileRef.current.value = '';
+  }
+
+  /* Messaggio vocale: MediaRecorder con fallback webm/mp4, timer rosso,
+   * stop -> invio (annulla scarta il blob). */
+  async function avviaRegistrazione() {
+    if (registrando >= 0) return;
+    try {
+      const flusso = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const tipo = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+      const rec = new MediaRecorder(flusso, { mimeType: tipo });
+      pezziRef.current = [];
+      annullaRef.current = false;
+      secRef.current = 0;
+      rec.ondataavailable = (e) => {
+        if (e.data.size) pezziRef.current.push(e.data);
+      };
+      rec.onstop = () => {
+        window.clearInterval(recTimerRef.current);
+        flusso.getTracks().forEach((t) => t.stop());
+        setRegistrando(-1);
+        if (annullaRef.current) return;
+        const blob = new Blob(pezziRef.current, { type: tipo });
+        if (blob.size > 1000 && secRef.current >= 1) {
+          void onInviaVocale(blob, secRef.current);
+        }
+      };
+      rec.start();
+      recorderRef.current = rec;
+      setRegistrando(0);
+      recTimerRef.current = window.setInterval(() => {
+        secRef.current += 1;
+        setRegistrando(secRef.current);
+      }, 1000);
+    } catch {
+      /* microfono negato: niente vocale, la chat continua a funzionare */
+    }
+  }
+
+  function fermaRegistrazione(invia: boolean) {
+    annullaRef.current = !invia;
+    const rec = recorderRef.current;
+    recorderRef.current = null;
+    if (!rec) return;
+    if (rec.state !== 'inactive') rec.stop();
   }
 
   /* Gate 1 — discussione ricca: quanti messaggi normali dall'ultimo debrief. */
@@ -1214,7 +1727,15 @@ function ChatView({
     const body = draft;
     setDraft('');
     setSending(true);
-    await onSend(body);
+    if (inModifica) {
+      const obiettivo = inModifica;
+      setInModifica(null);
+      await onModifica(obiettivo.id, body);
+    } else {
+      const quota = rispostaA;
+      setRispostaA(null);
+      await onSend(body, quota?.id);
+    }
     setSending(false);
   }
 
@@ -1231,9 +1752,36 @@ function ChatView({
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base font-bold text-brand-navy">{room.name}</h1>
           <p className="truncate text-xs text-brand-muted">
-            {room.memberCount} partecipanti{room.topic ? ` · ${room.topic}` : ''}
+            {scrivendo && scrivendo.length > 0 ? (
+              <span className="font-medium text-brand-orange">
+                {scrivendo.length === 1 ? `${displayName(scrivendo[0])} sta scrivendo…` : `${scrivendo.length} persone stanno scrivendo…`}
+              </span>
+            ) : (
+              <>
+                {room.memberCount} partecipanti{room.topic ? ` · ${room.topic}` : ''}
+              </>
+            )}
           </p>
         </div>
+        <button
+          onClick={() => onMuto(!muto)}
+          className="btn-ghost shrink-0 p-2"
+          title={muto ? 'Notifiche silenziate per questa chat: riattiva' : 'Silenzia le notifiche di questa chat'}
+        >
+          {muto ? (
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+          )}
+        </button>
+        <button onClick={onEsporta} className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5" title="Esporta la conversazione in PDF">
+          <span aria-hidden>⬇️</span>
+          <span className="ml-1 hidden sm:inline">Esporta</span>
+        </button>
         {room.encrypted && (
           <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-medium text-amber-700">Cifrata</span>
         )}
@@ -1314,8 +1862,13 @@ function ChatView({
                     </span>
                   </div>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed text-brand-text">{m.body}</p>
-                  <div className="mt-1.5 text-right text-[10px] text-brand-muted">
-                    {displayName(m.sender)} · {formatTime(m.ts)}
+                  <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                    <button onClick={() => onFirmaSign(m)} className="btn-ghost px-2.5 py-1.5 text-[11px]" title="Genera il PDF e aprilo in V6 Sign per la firma">
+                      ✍️ Firma con V6 Sign
+                    </button>
+                    <span className="text-[10px] text-brand-muted">
+                      {displayName(m.sender)} · {formatTime(m.ts)}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1360,17 +1913,21 @@ function ChatView({
                     }`}
                   >
                     <div className="mb-0.5 text-[11px] font-semibold text-brand-terracotta">{displayName(m.sender)}</div>
-                    <button
-                      onClick={() => onScaricaAllegato(m)}
-                      disabled={m.pending || !m.allegato?.url}
-                      className="flex w-full items-center gap-2 rounded-lg bg-brand-sand px-2.5 py-2 text-left transition hover:bg-brand-border/50 disabled:cursor-default"
-                    >
-                      <span aria-hidden className="text-lg">{icona}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-brand-navy">{m.allegato.nome}</span>
-                        <span className="block text-[10px] text-brand-muted">{m.pending ? 'invio…' : 'tocca per scaricare'}{kb}</span>
-                      </span>
-                    </button>
+                    {m.allegato.msgtype === 'm.audio' && m.allegato.url && !m.pending ? (
+                      <AudioBolla mxc={m.allegato.url} risolutoreUrl={risolutoreUrl} />
+                    ) : (
+                      <button
+                        onClick={() => onScaricaAllegato(m)}
+                        disabled={m.pending || !m.allegato?.url}
+                        className="flex w-full items-center gap-2 rounded-lg bg-brand-sand px-2.5 py-2 text-left transition hover:bg-brand-border/50 disabled:cursor-default"
+                      >
+                        <span aria-hidden className="text-lg">{icona}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-brand-navy">{m.allegato.nome}</span>
+                          <span className="block text-[10px] text-brand-muted">{m.pending ? 'invio…' : 'tocca per scaricare'}{kb}</span>
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1379,6 +1936,13 @@ function ChatView({
 
           const mine = m.sender === currentUserId;
           const grouped = prev && prev.sender === m.sender && m.ts - prev.ts < 5 * 60 * 1000 && !showDay;
+          /* "Visto" sotto l'ultimo messaggio proprio (ricevute degli altri). */
+          const ultimoMio = (() => {
+            for (let j = messages.length - 1; j >= 0; j--) {
+              if (messages[j].sender === currentUserId && !messages[j].pending) return messages[j].id;
+            }
+            return null;
+          })();
           return (
             <div key={m.id}>
               {showDay && (
@@ -1399,13 +1963,56 @@ function ChatView({
                   {!mine && !grouped && (
                     <div className="mb-0.5 text-[11px] font-semibold text-brand-terracotta">{displayName(m.sender)}</div>
                   )}
+                  {m.rispostaA && m.rispostaA.id && (
+                    <button
+                      onClick={() => {
+                        const origine = messages.find((x) => x.id === m.rispostaA?.id);
+                        if (origine) setRispostaA(origine);
+                      }}
+                      className={`mb-1 block w-full rounded-lg border-l-2 px-2 py-1 text-left text-xs ${
+                        mine ? 'border-white/60 bg-white/15 text-white/90' : 'border-brand-orange/60 bg-brand-sand text-brand-muted'
+                      }`}
+                    >
+                      <span className="block font-semibold">{m.rispostaA.autore ? displayName(m.rispostaA.autore) : 'Messaggio'}</span>
+                      <span className="line-clamp-2">{m.rispostaA.testo || '(non disponibile in pagina)'}</span>
+                    </button>
+                  )}
                   <p className="whitespace-pre-wrap break-words leading-snug">{m.body}</p>
-                  <div className={`mt-0.5 text-right text-[10px] ${mine ? 'text-white/70' : 'text-brand-muted'}`}>
+                  <div className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${mine ? 'text-white/70' : 'text-brand-muted'}`}>
+                    {m.modificato && <span>(modificato)</span>}
                     {formatTime(m.ts)}
                     {m.pending && ' · invio…'}
+                    {mine && !m.pending && m.id === ultimoMio && visto && ' · Visto ✓✓'}
                   </div>
                 </div>
               </div>
+              {m.reazioni && Object.keys(m.reazioni).length > 0 && (
+                <div className={`flex flex-wrap gap-1 ${mine ? 'justify-end pr-1' : 'pl-9'}`}>
+                  {Object.entries(m.reazioni).map(([emoji, dati]) => (
+                    <button
+                      key={emoji}
+                      onClick={() => onReagisci(m, emoji)}
+                      className={`rounded-full border px-1.5 py-0.5 text-[11px] transition ${
+                        dati.mioEventId
+                          ? 'border-brand-orange/50 bg-brand-orange/10 text-brand-orange'
+                          : 'border-brand-border bg-brand-card text-brand-text hover:bg-brand-sand'
+                      }`}
+                    >
+                      {emoji} {dati.count > 1 ? dati.count : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!m.pending && (
+                <AzioniMessaggio
+                  m={m}
+                  mine={mine}
+                  onReagisci={onReagisci}
+                  onRispondi={setRispostaA}
+                  onModifica={setInModifica}
+                  onCancella={onCancella}
+                />
+              )}
             </div>
           );
         })}
@@ -1426,6 +2033,34 @@ function ChatView({
           </button>
           <button onClick={() => setGateIgnorato(true)} className="btn-ghost px-2 py-1.5 text-xs">
             Più tardi
+          </button>
+        </div>
+      )}
+
+      {(rispostaA || inModifica) && (
+        <div className="flex items-center gap-2 border-t border-brand-border bg-brand-sand px-4 py-2 text-xs">
+          <span className="min-w-0 flex-1 truncate text-brand-muted">
+            {inModifica ? (
+              <>
+                ✏️ Modifica: <span className="font-medium text-brand-navy">{inModifica.body}</span>
+              </>
+            ) : (
+              <>
+                ↩ In risposta a{' '}
+                <span className="font-medium text-brand-navy">
+                  {rispostaA?.sender ? displayName(rispostaA.sender) : 'messaggio'}
+                </span>
+              </>
+            )}
+          </span>
+          <button
+            onClick={() => {
+              setRispostaA(null);
+              setInModifica(null);
+            }}
+            className="btn-ghost px-2 py-1 text-xs"
+          >
+            ✕
           </button>
         </div>
       )}
@@ -1462,25 +2097,444 @@ function ChatView({
             </svg>
           )}
         </button>
-        <textarea
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          rows={1}
-          placeholder={`Scrivi in ${room.name}…`}
-          className="input-field max-h-32 flex-1 resize-none"
-        />
-        <button type="submit" className="btn-primary px-3.5" disabled={!draft.trim() || sending} title="Invia">
+        <button
+          type="button"
+          onClick={() => setProgrammaAperto(true)}
+          className="btn-ghost shrink-0 p-2"
+          title="Programma un messaggio: il bot lo invia all'ora stabilita"
+        >
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </button>
+        {registrando >= 0 ? (
+          <div className="flex flex-1 items-center gap-2 rounded-lg bg-red-50 px-3 py-2">
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" />
+            <span className="text-sm font-semibold text-red-700">
+              Registrazione… {Math.floor(registrando / 60)}:{String(registrando % 60).padStart(2, '0')}
+            </span>
+            <button type="button" onClick={() => fermaRegistrazione(false)} className="btn-ghost ml-auto px-2 py-1 text-xs">
+              Annulla
+            </button>
+            <button type="button" onClick={() => fermaRegistrazione(true)} className="btn-primary px-2.5 py-1 text-xs">
+              Invia
+            </button>
+          </div>
+        ) : (
+          <>
+            <textarea
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                onTyping();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+              rows={1}
+              placeholder={`Scrivi in ${room.name}…`}
+              className="input-field max-h-32 flex-1 resize-none"
+            />
+            {!draft.trim() && !inModifica && (
+              <button
+                type="button"
+                onClick={() => void avviaRegistrazione()}
+                className="btn-ghost shrink-0 p-2"
+                title="Registra un messaggio vocale"
+              >
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-3-9a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
+                  />
+                </svg>
+              </button>
+            )}
+          </>
+        )}
+        <button type="submit" className="btn-primary px-3.5" disabled={registrando >= 0 || !draft.trim() || sending} title="Invia">
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
           </svg>
         </button>
       </form>
+
+      {programmaAperto && (
+        <ProgrammaMessaggioDialog
+          testoIniziale={draft}
+          onChiudi={() => setProgrammaAperto(false)}
+          onProgramma={async (testo, quando) => {
+            const ok = await onProgrammaMessaggio(testo, quando);
+            if (ok) {
+              setProgrammaAperto(false);
+              setDraft('');
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* Programma un messaggio: il server lo conserva e lo sweeper lo invia in
+ * chat quando arriva l'ora (precisione a minuti, come i promemoria call). */
+function ProgrammaMessaggioDialog({
+  testoIniziale,
+  onChiudi,
+  onProgramma,
+}: {
+  testoIniziale: string;
+  onChiudi: () => void;
+  onProgramma: (testo: string, quando: number) => Promise<void>;
+}) {
+  const [testo, setTesto] = useState(testoIniziale);
+  const [quando, setQuando] = useState(() => {
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    d.setMinutes(0, 0, 0);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  });
+  const [invio, setInvio] = useState(false);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-brand-navy">Programma un messaggio</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Il bot lo invia in chat all'ora che scegli (precisione a qualche minuto). Utile per i
+          promemoria di fine giornata o per riepiloghi a orario prestabilito.
+        </p>
+        <textarea
+          value={testo}
+          onChange={(e) => setTesto(e.target.value)}
+          rows={4}
+          placeholder="Testo del messaggio…"
+          className="input-field mt-3 w-full resize-none"
+          maxLength={3000}
+        />
+        <label htmlFor="msg-quando" className="mt-3 mb-1 block text-sm font-medium text-brand-navy">
+          Invia alle
+        </label>
+        <input
+          id="msg-quando"
+          type="datetime-local"
+          className="input-field w-full"
+          value={quando}
+          onChange={(e) => setQuando(e.target.value)}
+        />
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={onChiudi} className="btn-ghost flex-1">
+            Annulla
+          </button>
+          <button
+            type="button"
+            className="btn-primary flex-1"
+            disabled={!testo.trim() || invio}
+            onClick={() => {
+              setInvio(true);
+              void onProgramma(testo.trim(), new Date(quando).getTime());
+            }}
+          >
+            {invio ? 'Programmo…' : 'Programma'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Pannello Dispositivi e sessioni: elenco delle sessioni attive dell'account,
+ * revoca singola (con password, via UIAA) e disconnessione globale. */
+function PannelloDispositivi({
+  client,
+  dispositivoCorrente,
+  onChiudi,
+  onLogoutTutti,
+}: {
+  client: V6ChatClient | null;
+  dispositivoCorrente: string;
+  onChiudi: () => void;
+  onLogoutTutti: () => void;
+}) {
+  const [dispositivi, setDispositivi] = useState<Dispositivo[] | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+  const [inCorso, setInCorso] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    if (!client) return;
+    client
+      .listaDispositivi()
+      .then((d) => {
+        if (vivo) setDispositivi(d);
+      })
+      .catch((err) => {
+        if (vivo) setErrore(err instanceof Error ? err.message : 'Elenco non disponibile');
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [client]);
+
+  async function revoca(id: string) {
+    if (!client) return;
+    const password = window.prompt('Per confermare la revoca, inserisci la tua password V6:');
+    if (!password) return;
+    setInCorso(id);
+    setErrore(null);
+    try {
+      await client.disconnettiDispositivo(id, password);
+      setDispositivi((prev) => (prev ? prev.filter((d) => d.device_id !== id) : prev));
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Revoca non riuscita');
+    } finally {
+      setInCorso(null);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[90vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-brand-navy">Dispositivi e sessioni</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Tutti i dispositivi collegati al tuo account. Revoca quelli che non riconosci: la sessione
+          revocata perde l'accesso subito.
+        </p>
+        {errore && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{errore}</div>
+        )}
+        {!dispositivi && !errore && <p className="mt-4 text-sm text-brand-muted">Carico i dispositivi…</p>}
+        {dispositivi && (
+          <div className="mt-4 space-y-2">
+            {dispositivi.map((d) => {
+              const corrente = d.device_id === dispositivoCorrente;
+              return (
+                <div
+                  key={d.device_id}
+                  className={`rounded-xl border p-3 ${corrente ? 'border-brand-orange/50 bg-brand-orange/5' : 'border-brand-border'}`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-brand-navy">
+                      {d.display_name || d.device_id}
+                    </span>
+                    {corrente && (
+                      <span className="shrink-0 rounded-full bg-brand-orange/10 px-2 py-0.5 text-[10px] font-semibold text-brand-orange">
+                        Questo dispositivo
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-brand-muted">
+                    {d.last_seen_ts ? `Ultimo accesso: ${new Date(d.last_seen_ts).toLocaleString('it-IT')}` : 'Ultimo accesso: —'}
+                    {d.last_seen_ip ? ` · ${d.last_seen_ip}` : ''}
+                  </div>
+                  {!corrente && (
+                    <button
+                      onClick={() => void revoca(d.device_id)}
+                      disabled={inCorso === d.device_id}
+                      className="btn-ghost mt-2 px-2.5 py-1.5 text-xs text-red-700"
+                    >
+                      {inCorso === d.device_id ? 'Revoco…' : 'Revoca sessione'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn-ghost flex-1 text-red-700"
+            onClick={() => {
+              if (window.confirm('Disconnettere TUTTE le sessioni, compresa questa? Dovrai rifare laccesso ovunque.')) {
+                if (client) {
+                  client
+                    .logoutTutti()
+                    .then(onLogoutTutti)
+                    .catch(() => onLogoutTutti());
+                } else {
+                  onLogoutTutti();
+                }
+              }
+            }}
+          >
+            Esci da tutti i dispositivi
+          </button>
+          <button type="button" onClick={onChiudi} className="btn-primary flex-1">
+            Chiudi
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Ricerca nei messaggi: server-side (Matrix search) con fallback locale sui
+ * nomi delle stanze se l'homeserver non supporta la ricerca full-text. */
+function RicercaDialog({
+  client,
+  rooms,
+  onChiudi,
+  onApri,
+}: {
+  client: V6ChatClient | null;
+  rooms: Record<string, RoomInfo>;
+  onChiudi: () => void;
+  onApri: (roomId: string) => void;
+}) {
+  const [termine, setTermine] = useState('');
+  const [risultati, setRisultati] = useState<Array<{ roomId: string; testo: string; ts: number }> | null>(null);
+  const [inCorso, setInCorso] = useState(false);
+  const [nota, setNota] = useState<string | null>(null);
+
+  async function cerca() {
+    if (!termine.trim() || inCorso) return;
+    setInCorso(true);
+    setNota(null);
+    try {
+      if (client) {
+        const esiti = await client.cerca(termine.trim());
+        setRisultati(esiti.map((r) => ({ roomId: r.roomId, testo: r.testo, ts: r.ts })));
+      } else {
+        setRisultati([]);
+      }
+    } catch {
+      const t = termine.trim().toLowerCase();
+      setRisultati(
+        Object.values(rooms)
+          .filter((r) => r.name.toLowerCase().includes(t) || (r.topic || '').toLowerCase().includes(t))
+          .map((r) => ({ roomId: r.id, testo: `${r.isSpace ? 'Tavolo' : 'Chat'}: ${r.name}`, ts: r.lastActivity })),
+      );
+      setNota('Ricerca full-text non disponibile: mostro le chat il cui titolo corrisponde.');
+    } finally {
+      setInCorso(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-brand-navy">Cerca nei messaggi</h2>
+        <form
+          className="mt-3 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void cerca();
+          }}
+        >
+          <input
+            type="text"
+            className="input-field flex-1"
+            placeholder="Parola o frase da cercare…"
+            value={termine}
+            onChange={(e) => setTermine(e.target.value)}
+            autoFocus
+          />
+          <button type="submit" className="btn-primary px-3.5" disabled={!termine.trim() || inCorso}>
+            {inCorso ? '…' : 'Cerca'}
+          </button>
+        </form>
+        {nota && <p className="mt-2 text-xs text-amber-700">{nota}</p>}
+        {risultati && risultati.length === 0 && <p className="mt-4 text-sm text-brand-muted">Nessun risultato.</p>}
+        {risultati && risultati.length > 0 && (
+          <div className="mt-4 space-y-1.5">
+            {risultati.map((r, i) => (
+              <button
+                key={`${r.roomId}-${i}`}
+                onClick={() => onApri(r.roomId)}
+                className="block w-full rounded-lg border border-brand-border px-3 py-2 text-left transition hover:bg-brand-sand"
+              >
+                <span className="block truncate text-xs font-semibold text-brand-navy">
+                  {rooms[r.roomId]?.name || r.roomId}
+                </span>
+                <span className="line-clamp-2 text-xs text-brand-muted">{r.testo}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="mt-4 flex justify-end">
+          <button type="button" onClick={onChiudi} className="btn-ghost">
+            Chiudi
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* QR di invito: la controparte scansiona e si trova utente+password gia'
+ * compilati nella schermata di login (nessuna credenziale digitata a mano). */
+function QrInvitoDialog({ dati, onChiudi }: { dati: { utente: string; password: string }; onChiudi: () => void }) {
+  const [qr, setQr] = useState<string | null>(null);
+  const [copiato, setCopiato] = useState(false);
+  const link = `https://www.v6impresa.it/chat#u=${encodeURIComponent(dati.utente)}&p=${encodeURIComponent(dati.password)}`;
+
+  useEffect(() => {
+    let vivo = true;
+    QRCode.toDataURL(link, { width: 320, margin: 2, color: { dark: '#1a2744', light: '#ffffff' } })
+      .then((url) => {
+        if (vivo) setQr(url);
+      })
+      .catch(() => {
+        /* il QR resta opzionale: le credenziali sono mostrate sotto */
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [link]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-sm rounded-b-none p-6 text-center sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-brand-navy">Invito pronto</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Fai scansionare questo QR alla controparte: si apre V6 Chat con l'accesso gia' compilato.
+        </p>
+        {qr ? (
+          <img src={qr} alt="QR di invito" className="mx-auto mt-4 h-56 w-56 rounded-xl border border-brand-border" />
+        ) : (
+          <div className="mx-auto mt-4 flex h-56 w-56 items-center justify-center rounded-xl border border-dashed border-brand-border text-xs text-brand-muted">
+            QR non generato: usa le credenziali sotto
+          </div>
+        )}
+        <div className="mt-4 rounded-lg bg-brand-sand px-3 py-2 text-left text-xs">
+          <div className="truncate font-mono font-semibold text-brand-navy">{dati.utente}</div>
+          <div className="truncate font-mono text-brand-muted">{dati.password}</div>
+        </div>
+        <div className="mt-4 flex gap-2">
+          <button
+            type="button"
+            className="btn-ghost flex-1"
+            onClick={() => {
+              navigator.clipboard
+                ?.writeText(`${dati.utente} / ${dati.password}`)
+                .then(() => setCopiato(true))
+                .catch(() => undefined);
+            }}
+          >
+            {copiato ? 'Copiato ✓' : 'Copia credenziali'}
+          </button>
+          <button type="button" onClick={onChiudi} className="btn-primary flex-1">
+            Chiudi
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1833,6 +2887,8 @@ function OrganizzazioneDialog({ chi, token, onChiudi, onAssegnato }: Organizzazi
           <AiRepartiPanel chi={chi} token={token} onSalvato={onAssegnato} />
         )}
 
+        <SezioneAudit chi={chi} token={token} />
+
         <div className="mt-4 flex justify-end">
           <button type="button" onClick={onChiudi} className="btn-ghost">
             Chiudi
@@ -2176,6 +3232,61 @@ function CalendarioView({
             </>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+/* Registro modifiche (audit log): i cambi di ruolo (e, per il superadmin,
+ * le config AI) letti dal registro su Synapse. Sezione richiudibile. */
+function SezioneAudit({ chi, token }: { chi: ChiSono | null; token: string }) {
+  const [aperto, setAperto] = useState(false);
+  const [voci, setVoci] = useState<VoceAudit[] | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!aperto || voci || !chi?.puoGestireRuoli) return;
+    let vivo = true;
+    leggiAudit(token).then((res) => {
+      if (!vivo) return;
+      if (res.ok) setVoci(res.voci || []);
+      else setErrore(res.error || 'Registro non disponibile');
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [aperto, voci, chi?.puoGestireRuoli, token]);
+
+  if (!chi?.puoGestireRuoli) return null;
+  return (
+    <div className="mt-4 rounded-xl border border-brand-border">
+      <button
+        type="button"
+        onClick={() => setAperto((p) => !p)}
+        className="flex w-full items-center justify-between px-4 py-3 text-left"
+      >
+        <span className="text-sm font-semibold text-brand-navy">Registro modifiche</span>
+        <span className="text-xs text-brand-muted">{aperto ? 'Chiudi ▲' : 'Apri ▼'}</span>
+      </button>
+      {aperto && (
+        <div className="border-t border-brand-border px-4 py-3">
+          {errore && <p className="text-xs text-red-700">{errore}</p>}
+          {!errore && !voci && <p className="text-xs text-brand-muted">Carico lo storico…</p>}
+          {voci && voci.length === 0 && <p className="text-xs text-brand-muted">Nessuna modifica registrata, per ora.</p>}
+          {voci && voci.length > 0 && (
+            <ul className="space-y-1.5">
+              {voci.slice(0, 30).map((v, i) => (
+                <li key={i} className="text-xs leading-snug text-brand-text">
+                  <span className="font-semibold text-brand-navy">{displayName(v.da || v.utente)}</span>{' '}
+                  {v.tipo === 'ruolo' ? 'ha assegnato' : 'ha configurato'}{' '}
+                  <span className="font-medium">{v.dettaglio}</span>
+                  {v.tipo === 'ruolo' && <> a <span className="font-medium">{displayName(v.utente)}</span></>}
+                  {v.ts > 0 && <span className="text-brand-muted"> · {new Date(v.ts).toLocaleString('it-IT')}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );

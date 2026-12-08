@@ -1,15 +1,38 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { defaultHomeserver, login, saveSession, type Session } from '@/lib/chat/matrix';
 
 interface Props {
   onLoggedIn: (session: Session) => void;
 }
 
+/* Invito via QR/link: #u=<utente>&p=<password> precompila le credenziali
+ * (il QR del tavolo bianco punta qui). L'hash viene ripulito subito: le
+ * credenziali non restano nella barra degli indirizzi. */
+function credenzialiDaHash(): { utente: string; password: string } | null {
+  if (typeof window === 'undefined') return null;
+  const m = window.location.hash.match(/^#u=([^&]*)&p=([^&]*)$/);
+  if (!m) return null;
+  try {
+    return { utente: decodeURIComponent(m[1]), password: decodeURIComponent(m[2]) };
+  } catch {
+    return null;
+  }
+}
+
 export default function LoginScreen({ onLoggedIn }: Props) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const precompilate = typeof window === 'undefined' ? null : credenzialiDaHash();
+  const [username, setUsername] = useState(precompilate?.utente || '');
+  const [password, setPassword] = useState(precompilate?.password || '');
+  const [invito, setInvito] = useState(!!precompilate);
+
+  useEffect(() => {
+    if (precompilate && typeof window !== 'undefined' && window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -38,7 +61,13 @@ export default function LoginScreen({ onLoggedIn }: Props) {
             </svg>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">V6 Chat</h1>
-          <p className="mt-1.5 text-sm text-white/60">Messaggistica aziendale del gruppo V6</p>
+          {invito ? (
+            <p className="mt-1 text-sm text-white/80">
+              Credenziali compilate dall'invito: controlla e premi Entra.
+            </p>
+          ) : (
+            <p className="mt-1.5 text-sm text-white/60">Messaggistica aziendale del gruppo V6</p>
+          )}
         </div>
 
         <form onSubmit={handleSubmit} className="card-surface space-y-4 p-6">
