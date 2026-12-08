@@ -40,6 +40,9 @@ export interface ChiSono {
   puoGestireRuoli?: boolean;
   contatti?: Contatto[];
   organizzazione?: Organizzazione | null;
+  /* Identità del bot V6 (debrief e annunci di call): l'app lo invita in ogni
+   * nuova chat perché possa leggere il transcript e scrivere i riassunti. */
+  bot?: string;
 }
 
 export function chatApiBase(): string {
@@ -65,6 +68,7 @@ export async function chiSono(matrixToken: string): Promise<ChiSono | null> {
       puoGestireRuoli: !!data.puoGestireRuoli,
       contatti: Array.isArray(data.contatti) ? data.contatti : undefined,
       organizzazione: data.organizzazione || null,
+      bot: data.bot || undefined,
     };
   } catch {
     return null;
@@ -92,6 +96,56 @@ export async function creaUtenteEsterno(
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data && data.ok) return { ok: true, utente: data.utente };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+export interface DebriefEsito {
+  ok: boolean;
+  versione?: number;
+  aggiornamento?: boolean;
+  motivo?: string;
+  error?: string;
+}
+
+/* Prepara il debrief della chat: il bot legge il transcript e, se l'AI è
+ * configurata sul server, pubblica il riassunto (o la versione aggiornata).
+ * Con motivo 'ai_non_configurata' l'agente lo scrive a mano dal client. */
+export async function preparaDebrief(matrixToken: string, roomId: string): Promise<DebriefEsito> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/debrief`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) {
+      return { ok: true, versione: data.versione, aggiornamento: !!data.aggiornamento };
+    }
+    return { ok: false, motivo: (data && data.motivo) || undefined, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Il bot annuncia in chat l'avvio o la fine di una call: la fine è uno dei
+ * gate che portano al debrief. */
+export async function segnalaCall(
+  matrixToken: string,
+  roomId: string,
+  azione: 'avviata' | 'terminata',
+  link?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, azione, link }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) return { ok: true };
     return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
   } catch {
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };

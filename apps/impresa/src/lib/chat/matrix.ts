@@ -38,6 +38,11 @@ export interface ChatMessage {
   body: string;
   ts: number;
   pending?: boolean;
+  /* 'debrief' = riassunto della discussione (bot o manuale), 'call' = annuncio
+   * di call avviata/terminata. Assente = messaggio normale. */
+  tipo?: 'normale' | 'debrief' | 'call';
+  versione?: number;
+  aggiornamento?: boolean;
 }
 
 const SESSION_KEY = 'v6chat.session';
@@ -110,6 +115,8 @@ export interface TimelineEvent {
     room_type?: string;
     via?: string[];
     tipo?: string;
+    versione?: number;
+    aggiornamento?: boolean;
   };
 }
 
@@ -257,16 +264,36 @@ export class V6ChatClient {
     return chunk
       .filter((ev) => {
         const content = (ev as { content?: { msgtype?: string } }).content || {};
-        return content.msgtype === 'm.text' || content.msgtype === 'm.emote' || content.msgtype === 'm.notice';
+        return (
+          content.msgtype === 'm.text' ||
+          content.msgtype === 'm.emote' ||
+          content.msgtype === 'm.notice' ||
+          content.msgtype === 'it.v6.debrief' ||
+          content.msgtype === 'it.v6.call'
+        );
       })
       .map((ev) => {
-        const e = ev as { event_id: string; sender: string; origin_server_ts: number; content?: { body?: string } };
+        const e = ev as {
+          event_id: string;
+          sender: string;
+          origin_server_ts: number;
+          content?: { body?: string; msgtype?: string; versione?: number; aggiornamento?: boolean };
+        };
+        const tipo: ChatMessage['tipo'] =
+          e.content?.msgtype === 'it.v6.debrief'
+            ? 'debrief'
+            : e.content?.msgtype === 'it.v6.call'
+              ? 'call'
+              : 'normale';
         return {
           id: e.event_id,
           roomId,
           sender: e.sender,
           body: e.content?.body || '',
           ts: e.origin_server_ts,
+          tipo,
+          versione: e.content?.versione,
+          aggiornamento: e.content?.aggiornamento,
         };
       })
       .reverse();
@@ -287,13 +314,13 @@ export class V6ChatClient {
     };
   }
 
-  async createRoom(opts: { name: string; topic?: string; parentId?: string | null }): Promise<string> {
+  async createRoom(opts: { name: string; topic?: string; parentId?: string | null; invitati?: string[] }): Promise<string> {
     const data = await this.post<{ room_id: string }>('/_matrix/client/v3/createRoom', {
       name: opts.name,
       topic: opts.topic || '',
       visibility: 'private',
       preset: 'private_chat',
-      invite: [],
+      invite: (opts.invitati || []).filter(Boolean),
       initial_state: [],
     });
     if (opts.parentId) {
@@ -347,6 +374,26 @@ export class V6ChatClient {
       },
     });
     return data.room_id;
+  }
+
+  /* Debrief scritto a mano dall'agente (quando l'AI non è configurata):
+   * stesso tipo di messaggio di quello del bot, così si stampano uguali. */
+  async sendDebriefManuale(roomId: string, testo: string, versione: number): Promise<ChatMessage> {
+    const txnId = nextTxnId();
+    const data = await this.put<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
+      { msgtype: 'it.v6.debrief', body: testo, versione, aggiornamento: versione > 1 },
+    );
+    return {
+      id: data.event_id,
+      roomId,
+      sender: this.session.userId,
+      body: testo,
+      ts: Date.now(),
+      tipo: 'debrief',
+      versione,
+      aggiornamento: versione > 1,
+    };
   }
 
   async setPusher(subscriptionJson: string, gatewayUrl: string): Promise<void> {

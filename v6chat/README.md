@@ -110,6 +110,21 @@ v6chat/scripts/tavolo.sh chat https://v6chat-synapse.onrender.com <admin_user> <
 v6chat/scripts/tavolo.sh invita https://v6chat-synapse.onrender.com <admin_user> <password> '<tavolo_id>' marco giulia
 ```
 
+## Debrief di chat e call Meet
+
+Ogni chat è una discussione su un argomento: a tre **gate** la chat propone il **debrief**, un riassunto strutturato (Contesto / Decisioni / Azioni / Aperti) che resta nel documento della chat:
+
+1. **Discussione ricca** — dopo 40 messaggi senza debrief appare un banner "Prepara il debrief";
+2. **Aggiornamento** — dopo il debrief, con nuovi messaggi, la versione successiva è un **debrief aggiornato**: l'assistente riceve anche il precedente ed evidenzia cosa è cambiato (nuove decisioni, azioni completate, nuovi aperti);
+3. **Call** — il bottone **📞 Call** apre un nuovo meeting Google Meet e il **bot V6** annuncia l'avvio in chat; quando l'agente preme **Termina call**, il bot lo segnala e la chat propone il debrief con le decisioni prese.
+
+Chi scrive il debrief è il **bot V6** (`V6CHAT_BOT_TOKEN`): l'app lo invita in ogni chat che crea, legge il transcript e pubblica il riassunto come messaggio `it.v6.debrief` con numero di versione. La generazione usa l'**API Mistral** (`MISTRAL_API_KEY` sul servizio API, model `mistral-small-latest`). Senza chiave AI il flusso funziona uguale ma il debrief si scrive **a mano** dal dialog in app (fail-open).
+
+Note:
+- le chat esistenti **prima** del bot non lo hanno dentro: per il debrief automatico va invitato a mano (l'app suggerisce l'ID del bot);
+- chi chiede il debrief deve essere nella chat (verifica lato server col suo token) e c'è un rate limit per IP;
+- senza `MISTRAL_API_KEY` il server risponde `ai_non_configurata` e l'app apre il dialog di scrittura manuale.
+
 ## Invitare gli agenti ai tavoli
 
 Il metodo consigliato è lo script `tavolo.sh` (sezione sopra). Da Element Web (loggati come admin) si può fare a mano, ma attenzione: gli spazi creati da Element hanno i poteri di default, dove ogni membro può invitare. Se usi Element, dopo la creazione alza il livello di invito dalle impostazioni della room (Impostazioni → Autorizzazioni → "Invita" → Moderatore).

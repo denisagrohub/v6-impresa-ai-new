@@ -23,7 +23,9 @@ import {
   creaUtenteEsterno,
   etichettaRuolo,
   generaPassword,
+  preparaDebrief,
   ruoliAssegnabili,
+  segnalaCall,
   type ChiSono,
   type Contatto,
   type Ruolo,
@@ -59,6 +61,10 @@ export default function ChatApp({ initialSession }: Props) {
   const [pushState, setPushState] = useState<'off' | 'on' | 'blocked' | 'na'>('off');
   const [chi, setChi] = useState<ChiSono | null>(null);
   const [presenze, setPresenze] = useState<Record<string, StatoPresenza | null>>({});
+  const [callAttiva, setCallAttiva] = useState<string | null>(null);
+  const [gateCall, setGateCall] = useState<string | null>(null);
+  const [debriefManuale, setDebriefManuale] = useState<string | null>(null);
+  const [debriefInCorso, setDebriefInCorso] = useState(false);
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
   const [organizzazione, setOrganizzazione] = useState(false);
   const clientRef = useRef<V6ChatClient | null>(null);
@@ -269,12 +275,93 @@ export default function ChatApp({ initialSession }: Props) {
     const name = window.prompt('Nome della nuova chat di lavoro (es. accessondata room):');
     if (!name) return;
     try {
-      const roomId = await clientRef.current.createRoom({ name, parentId: spaceId });
+      /* Il bot entra in ogni nuova chat: è lui che prepara i debrief. */
+      const roomId = await clientRef.current.createRoom({
+        name,
+        parentId: spaceId,
+        invitati: chi?.bot ? [chi.bot] : [],
+      });
       await refreshRoomInfo(roomId);
       await refreshRoomInfo(spaceId);
       setView({ kind: 'chat', roomId });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Creazione non riuscita');
+    }
+  }
+
+  /* Ricarica la cronologia dopo un evento che aggiunge messaggi (call,
+   * debrief): solo se la chat è ancora aperta. */
+  async function ricaricaMessaggi(roomId: string) {
+    if (!clientRef.current || openRoomRef.current !== roomId) return;
+    try {
+      const storia = await clientRef.current.getMessages(roomId);
+      if (openRoomRef.current === roomId) setMessages(storia);
+    } catch {
+      /* la chat mostra i messaggi che ha già */
+    }
+  }
+
+  /* Call Meet: apre un nuovo meeting e il bot annuncia l'avvio in chat; alla
+   * chiusura il bot segnala che è il momento del debrief. */
+  async function handleAvviaCall() {
+    if (view.kind !== 'chat' || !session || !clientRef.current) return;
+    const roomId = view.roomId;
+    window.open('https://meet.google.com/new', '_blank', 'noopener');
+    setCallAttiva(roomId);
+    const res = await segnalaCall(session.accessToken, roomId, 'avviata');
+    if (!res.ok) setError(res.error || 'Segnalazione call non riuscita');
+    await ricaricaMessaggi(roomId);
+  }
+
+  async function handleTerminaCall() {
+    if (view.kind !== 'chat' || !session || !clientRef.current) return;
+    const roomId = view.roomId;
+    setCallAttiva(null);
+    const res = await segnalaCall(session.accessToken, roomId, 'terminata');
+    if (!res.ok) setError(res.error || 'Segnalazione call non riuscita');
+    setGateCall(roomId);
+    await ricaricaMessaggi(roomId);
+  }
+
+  /* Gate debrief: il bot legge il transcript e pubblica il riassunto (o la
+   * versione aggiornata); senza AI sul server si apre la scrittura manuale. */
+  async function handlePreparaDebrief() {
+    if (view.kind !== 'chat' || !session) return;
+    const roomId = view.roomId;
+    setDebriefInCorso(true);
+    const res = await preparaDebrief(session.accessToken, roomId);
+    setDebriefInCorso(false);
+    if (res.ok) {
+      setGateCall(null);
+      await ricaricaMessaggi(roomId);
+      return;
+    }
+    if (res.motivo === 'ai_non_configurata') {
+      setDebriefManuale(roomId);
+      return;
+    }
+    if (res.motivo === 'bot_assente') {
+      setError(
+        chi?.bot
+          ? `Per il debrief automatico invita il bot V6 (${chi.bot}) in questa chat`
+          : 'Il bot V6 non è configurato sul server',
+      );
+      return;
+    }
+    setError(res.error || 'Debrief non riuscito: riprova tra poco.');
+  }
+
+  async function handlePubblicaDebriefManuale(testo: string) {
+    if (view.kind !== 'chat' || !session || !clientRef.current) return;
+    const roomId = view.roomId;
+    const versione = messages.filter((m) => m.tipo === 'debrief').length + 1;
+    setDebriefManuale(null);
+    try {
+      await clientRef.current.sendDebriefManuale(roomId, testo, versione);
+      setGateCall(null);
+      await ricaricaMessaggi(roomId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Pubblicazione non riuscita');
     }
   }
 
@@ -457,6 +544,20 @@ export default function ChatApp({ initialSession }: Props) {
             bottomRef={bottomRef}
             onOpenSidebar={() => setSidebarOpen(true)}
             onSend={handleSend}
+            callAttiva={callAttiva === view.roomId}
+            gateDebrief={gateCall === view.roomId}
+            debriefInCorso={debriefInCorso}
+            onAvviaCall={() => void handleAvviaCall()}
+            onTerminaCall={() => void handleTerminaCall()}
+            onPreparaDebrief={() => void handlePreparaDebrief()}
+          />
+        )}
+
+        {debriefManuale && (
+          <DebriefDialog
+            versione={messages.filter((m) => m.tipo === 'debrief').length + 1}
+            onChiudi={() => setDebriefManuale(null)}
+            onPubblica={(testo) => void handlePubblicaDebriefManuale(testo)}
           />
         )}
 
@@ -843,11 +944,51 @@ interface ChatViewProps {
   bottomRef: React.RefObject<HTMLDivElement | null>;
   onOpenSidebar: () => void;
   onSend: (body: string) => Promise<void>;
+  callAttiva: boolean;
+  gateDebrief: boolean;
+  debriefInCorso: boolean;
+  onAvviaCall: () => void;
+  onTerminaCall: () => void;
+  onPreparaDebrief: () => void;
 }
 
-function ChatView({ room, messages, loading, currentUserId, bottomRef, onOpenSidebar, onSend }: ChatViewProps) {
+/* Gate del debrief: dopo quanti messaggi senza debrief la chat lo propone. */
+const SOGLIA_DEBRIEF = 40;
+
+function ChatView({
+  room,
+  messages,
+  loading,
+  currentUserId,
+  bottomRef,
+  onOpenSidebar,
+  onSend,
+  callAttiva,
+  gateDebrief,
+  debriefInCorso,
+  onAvviaCall,
+  onTerminaCall,
+  onPreparaDebrief,
+}: ChatViewProps) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [gateIgnorato, setGateIgnorato] = useState(false);
+
+  /* Gate 1 — discussione ricca: quanti messaggi normali dall'ultimo debrief. */
+  const dallUltimoDebrief = useMemo(() => {
+    let ultimo = -1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].tipo === 'debrief') {
+        ultimo = i;
+        break;
+      }
+    }
+    return messages.slice(ultimo + 1).filter((m) => !m.tipo || m.tipo === 'normale').length;
+  }, [messages]);
+  useEffect(() => {
+    setGateIgnorato(false);
+  }, [messages.length, room.id]);
+  const mostraGate = !gateIgnorato && (gateDebrief || dallUltimoDebrief >= SOGLIA_DEBRIEF);
 
   async function send() {
     if (!draft.trim() || sending) return;
@@ -877,6 +1018,23 @@ function ChatView({ room, messages, loading, currentUserId, bottomRef, onOpenSid
         {room.encrypted && (
           <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-medium text-amber-700">Cifrata</span>
         )}
+        {callAttiva ? (
+          <button
+            onClick={onTerminaCall}
+            className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+            title="Call in corso: premi quando finisce"
+          >
+            🔴 Termina call
+          </button>
+        ) : (
+          <button
+            onClick={onAvviaCall}
+            className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+            title="Avvia una call Meet: il bot la annuncia in chat"
+          >
+            📞 Call
+          </button>
+        )}
       </header>
 
       <div className="scrollbar-thin flex-1 space-y-1 overflow-y-auto bg-brand-sand px-4 py-4">
@@ -891,6 +1049,44 @@ function ChatView({ room, messages, loading, currentUserId, bottomRef, onOpenSid
           const day = formatDay(m.ts);
           const showDay = day !== lastDay;
           lastDay = day;
+
+          /* Debrief: card dedicata, ben visibile (è il documento che resta). */
+          if (m.tipo === 'debrief') {
+            return (
+              <div key={m.id}>
+                {showDay && (
+                  <div className="my-4 flex items-center gap-3">
+                    <div className="h-px flex-1 bg-brand-border" />
+                    <span className="text-[11px] font-medium text-brand-muted">{day}</span>
+                    <div className="h-px flex-1 bg-brand-border" />
+                  </div>
+                )}
+                <div className="mx-auto max-w-xl rounded-2xl border-2 border-brand-orange/40 bg-white p-4 shadow-panel">
+                  <div className="mb-1.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-brand-orange">
+                    <span aria-hidden>📋</span>
+                    <span>
+                      {m.aggiornamento ? 'Debrief aggiornato' : 'Debrief della chat'}
+                      {m.versione ? ` · v${m.versione}` : ''}
+                    </span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-brand-text">{m.body}</p>
+                  <div className="mt-1.5 text-right text-[10px] text-brand-muted">
+                    {displayName(m.sender)} · {formatTime(m.ts)}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          /* Annuncio call del bot: nota centrata discreta. */
+          if (m.tipo === 'call') {
+            return (
+              <div key={m.id} className="my-2 text-center">
+                <span className="rounded-full bg-brand-navy/5 px-3 py-1 text-xs text-brand-muted">{m.body}</span>
+              </div>
+            );
+          }
+
           const mine = m.sender === currentUserId;
           const grouped = prev && prev.sender === m.sender && m.ts - prev.ts < 5 * 60 * 1000 && !showDay;
           return (
@@ -925,6 +1121,22 @@ function ChatView({ room, messages, loading, currentUserId, bottomRef, onOpenSid
         })}
         <div ref={bottomRef} />
       </div>
+
+      {mostraGate && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-brand-border bg-brand-orange/10 px-4 py-2.5">
+          <span className="min-w-0 flex-1 text-sm text-brand-navy">
+            {gateDebrief
+              ? '📞 Call terminata: buon momento per il debrief con le decisioni prese.'
+              : `📊 Discussione ricca: ${dallUltimoDebrief} messaggi dall'ultimo debrief.`}
+          </span>
+          <button onClick={onPreparaDebrief} className="btn-primary px-3 py-1.5 text-xs" disabled={debriefInCorso}>
+            {debriefInCorso ? 'Preparo…' : 'Prepara il debrief'}
+          </button>
+          <button onClick={() => setGateIgnorato(true)} className="btn-ghost px-2 py-1.5 text-xs">
+            Più tardi
+          </button>
+        </div>
+      )}
 
       <form
         onSubmit={(e) => {
@@ -1511,6 +1723,50 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
             })}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/* Debrief scritto a mano quando il server non ha l'AI configurata: stesso
+ * messaggio it.v6.debrief, così resta nel documento della chat. */
+function DebriefDialog({
+  versione,
+  onChiudi,
+  onPubblica,
+}: {
+  versione: number;
+  onChiudi: () => void;
+  onPubblica: (testo: string) => void;
+}) {
+  const [testo, setTesto] = useState('');
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-lg rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-brand-navy">Debrief della chat</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Il server non ha l&apos;assistente configurato: scrivi tu il debrief (versione {versione}). Una struttura
+          utile: contesto, decisioni, azioni con i nomi, punti ancora aperti.
+        </p>
+        <textarea
+          className="input-field mt-3 min-h-40 resize-y"
+          value={testo}
+          onChange={(e) => setTesto(e.target.value)}
+          placeholder={'Contesto:\nDecisioni:\nAzioni:\nAperti:'}
+          autoFocus
+        />
+        <div className="mt-3 flex gap-2">
+          <button type="button" onClick={onChiudi} className="btn-ghost flex-1">
+            Annulla
+          </button>
+          <button type="button" onClick={() => onPubblica(testo.trim())} className="btn-primary flex-1" disabled={!testo.trim()}>
+            Pubblica
+          </button>
+        </div>
       </div>
     </div>
   );
