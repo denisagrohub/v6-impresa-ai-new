@@ -87,11 +87,11 @@ export default function LoginScreen({ onLoggedIn }: Props) {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4 v6-chat-shell">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-600 shadow-hover">
-            <svg viewBox="0 0 24 24" className="h-8 w-8 text-white" fill="none" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-            </svg>
-          </div>
+          <img
+            src="/chat/icons/icon.png"
+            alt="V6 Chat"
+            className="mx-auto mb-4 h-16 w-16 rounded-2xl shadow-hover"
+          />
           <h1 className="text-2xl font-bold tracking-tight text-white">V6 Chat</h1>
           {invito ? (
             <p className="mt-1 text-sm text-white/80">
