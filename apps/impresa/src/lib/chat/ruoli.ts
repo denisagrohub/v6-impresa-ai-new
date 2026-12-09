@@ -398,6 +398,42 @@ export async function leggiAudit(matrixToken: string): Promise<{ ok: boolean; vo
   }
 }
 
+/* KPI aziendali: per ogni persona della rete, quanto muove in V6 Chat.
+ * "Debrief chiusi" = quante chat con debrief a cui partecipa: e' il segnale
+ * di attivita' portata a conclusione. */
+export interface KpiPersona {
+  utente: string;
+  ruolo: string;
+  reparto: string;
+  messaggi: number;
+  chatAttive: number;
+  debriefChiusi: number;
+  tavoliCreati: number;
+  ultimo: number;
+}
+
+export interface KpiAzienda {
+  utenti: KpiPersona[];
+  totali: { chat: number; debrief: number; messaggi: number };
+}
+
+/* Classifica (superadmin tutta l'azienda, amministratore di reparto il
+ * proprio reparto): il server aggrega da Synapse e filtra per ruolo. */
+export async function leggiKpi(matrixToken: string): Promise<{ ok: boolean; kpi?: KpiAzienda; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/kpi`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok && data.kpi) return { ok: true, kpi: data.kpi as KpiAzienda };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 /* Da debrief a V6 Sign: il server genera il PDF del debrief e apre un invito
  * di firma; ritorna il link (stesso meccanismo degli inviti email, senza email). */
 export async function firmaDebriefConSign(

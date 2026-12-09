@@ -30,6 +30,7 @@ import {
   firmaDebriefConSign,
   generaPassword,
   leggiAudit,
+  leggiKpi,
   linkCalendario,
   listaCallV6,
   preparaDebrief,
@@ -41,6 +42,8 @@ import {
   type CallV6,
   type ChiSono,
   type Contatto,
+  type KpiAzienda,
+  type KpiPersona,
   type ProviderAi,
   type Ruolo,
   type UtenteOrganizzazione,
@@ -65,6 +68,7 @@ type ViewMode =
   | { kind: 'tavoli'; spaceId: string | null }
   | { kind: 'rubrica' }
   | { kind: 'calendario' }
+  | { kind: 'kpi' }
   | { kind: 'chat'; roomId: string };
 
 export default function ChatApp({ initialSession }: Props) {
@@ -827,6 +831,15 @@ export default function ChatApp({ initialSession }: Props) {
         pushAvailable={pushConfigured()}
         rubricaAttiva={view.kind === 'rubrica'}
         calendarioAttiva={view.kind === 'calendario'}
+        kpiAttiva={view.kind === 'kpi'}
+        onApriKpi={
+          chi?.puoGestireRuoli
+            ? () => {
+                setSidebarOpen(false);
+                setView({ kind: 'kpi' });
+              }
+            : undefined
+        }
         onApriRubrica={() => {
           setSidebarOpen(false);
           setView({ kind: 'rubrica' });
@@ -891,6 +904,10 @@ export default function ChatApp({ initialSession }: Props) {
             onApriChat={(roomId) => void openRoom(roomId)}
             onOpenSidebar={() => setSidebarOpen(true)}
           />
+        )}
+
+        {view.kind === 'kpi' && (
+          <KpiView token={session.accessToken} onOpenSidebar={() => setSidebarOpen(true)} />
         )}
 
         {nuovaChatSpaceId && (
@@ -1055,6 +1072,8 @@ interface SidebarProps {
   pushAvailable: boolean;
   rubricaAttiva: boolean;
   calendarioAttiva: boolean;
+  kpiAttiva?: boolean;
+  onApriKpi?: () => void;
   onApriRubrica: () => void;
   onApriCalendario: () => void;
   onApriRicerca: () => void;
@@ -1076,6 +1095,8 @@ function Sidebar({
   pushAvailable,
   rubricaAttiva,
   calendarioAttiva,
+  kpiAttiva,
+  onApriKpi,
   onApriRubrica,
   onApriCalendario,
   onApriRicerca,
@@ -1142,6 +1163,21 @@ function Sidebar({
             </span>
             <span className="font-medium text-white">Calendario</span>
           </button>
+          {onApriKpi && (
+            <button
+              onClick={onApriKpi}
+              className={`mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
+                kpiAttiva ? 'bg-white/10 text-white' : 'text-white/80'
+              }`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 3v18h18M7 15l4-4 3 3 5-6" />
+                </svg>
+              </span>
+              <span className="font-medium text-white">Risultati</span>
+            </button>
+          )}
           <button
             onClick={onApriRicerca}
             className="mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 text-white/80"
@@ -3339,6 +3375,140 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
 /* Calendario V6 in-app: le call programmate che riguardano l'utente, con il
  * loro ID di registro. Ogni call apre la chat e può essere aggiunta anche al
  * calendario personale (link Google): il doppio calendario. */
+/* Risultati (KPI aziendali, solo amministrazione): chiude piu' chi partecipa
+ * a chat in cui e' stato pubblicato un debrief. Il server classifica, qui si
+ * mostra: podio, totale azienda e tabella con messaggi e tavoli creati. */
+function KpiView({ token, onOpenSidebar }: { token: string; onOpenSidebar: () => void }) {
+  const [kpi, setKpi] = useState<KpiAzienda | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancellato = false;
+    const carica = async () => {
+      const res = await leggiKpi(token);
+      if (cancellato) return;
+      if (res.ok && res.kpi) {
+        setKpi(res.kpi);
+        setErrore(null);
+      } else if (!kpi) {
+        setErrore(res.error || 'Risultati non disponibili');
+      }
+    };
+    void carica();
+    const interval = window.setInterval(() => void carica(), 120000);
+    return () => {
+      cancellato = true;
+      window.clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  const attivi = (kpi?.utenti || []).filter((p) => p.messaggi > 0 || p.debriefChiusi > 0 || p.tavoliCreati > 0);
+  const podio = attivi.slice(0, 3);
+  const resto = attivi.slice(3);
+  const medaglie = ['\ud83e\udd47', '\ud83e\udd48', '\ud83e\udd49'];
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6">
+      <button onClick={onOpenSidebar} className="btn-ghost -ml-2 mb-2 p-2 lg:hidden">
+        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+      <h2 className="text-xl font-bold text-violet-900">Risultati</h2>
+      <p className="mt-1 text-sm text-brand-muted">
+        I KPI aziendali delle chat: chi porta le attivita&apos; alla conclusione (un debrief pubblicato), chi scrive
+        di piu&apos;, chi apre i tavoli. Aggiornati ogni pochi minuti.
+      </p>
+
+      {kpi && (
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          <div className="card-surface p-3 text-center">
+            <div className="text-lg font-bold text-violet-900">{kpi.totali.debrief}</div>
+            <div className="text-[11px] uppercase tracking-wide text-brand-muted">Attivita&apos; chiuse</div>
+          </div>
+          <div className="card-surface p-3 text-center">
+            <div className="text-lg font-bold text-violet-900">{kpi.totali.chat}</div>
+            <div className="text-[11px] uppercase tracking-wide text-brand-muted">Chat di lavoro</div>
+          </div>
+          <div className="card-surface p-3 text-center">
+            <div className="text-lg font-bold text-violet-900">{kpi.totali.messaggi}</div>
+            <div className="text-[11px] uppercase tracking-wide text-brand-muted">Messaggi</div>
+          </div>
+        </div>
+      )}
+
+      {errore && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-snug text-amber-800">
+          {errore} — il bot V6 deve essere configurato sul servizio API e va usato dall&apos;amministrazione.
+        </div>
+      )}
+
+      {!kpi && !errore && <div className="mt-6 text-sm text-brand-muted">Calcolo i risultati…</div>}
+
+      {kpi && podio.length === 0 && (
+        <div className="card-surface mt-4 p-6 text-center text-sm text-brand-muted">
+          Ancora nessun risultato: appena si chiude la prima attivita&apos; con il debrief, la classifica parte.
+        </div>
+      )}
+
+      {podio.length > 0 && (
+        <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {podio.map((p, i) => (
+            <div key={p.utente} className="card-surface p-4">
+              <div className="flex items-center gap-2">
+                <span className="text-xl">{medaglie[i]}</span>
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-violet-900">{displayName(p.utente)}</div>
+                  <div className="truncate text-[11px] text-brand-muted">
+                    {etichettaRuolo(p.ruolo as Ruolo)}
+                    {p.reparto ? ` · ${p.reparto}` : ''}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2 text-sm text-brand-text">
+                <span className="font-bold text-violet-900">{p.debriefChiusi}</span> attivita&apos; chiuse ·{' '}
+                <span className="font-semibold">{p.messaggi}</span> messaggi
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {resto.length > 0 && (
+        <div className="mt-4 space-y-2">
+          {resto.map((p, i) => (
+            <RigaKpi key={p.utente} p={p} posizione={i + 4} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RigaKpi({ p, posizione }: { p: KpiPersona; posizione: number }) {
+  return (
+    <div className="card-surface flex items-center gap-3 p-3">
+      <span className="w-6 shrink-0 text-center text-sm font-semibold text-brand-muted">{posizione}</span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-medium text-violet-900">{displayName(p.utente)}</div>
+        <div className="truncate text-[11px] text-brand-muted">
+          {etichettaRuolo(p.ruolo as Ruolo)}
+          {p.reparto ? ` · ${p.reparto}` : ''}
+        </div>
+      </div>
+      <div className="shrink-0 text-right text-xs text-brand-text">
+        <div>
+          <span className="font-bold text-violet-900">{p.debriefChiusi}</span> chiuse
+        </div>
+        <div className="text-brand-muted">
+          {p.messaggi} msg · {p.tavoliCreati} tavoli
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CalendarioView({
   token,
   onApriChat,
