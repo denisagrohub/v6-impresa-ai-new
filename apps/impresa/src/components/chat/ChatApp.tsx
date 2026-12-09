@@ -1011,9 +1011,9 @@ export default function ChatApp({ initialSession }: Props) {
 
         {error && (
           <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2">
-            <div className="pointer-events-auto flex items-center gap-3 rounded-lg bg-brand-navy px-4 py-3 text-sm text-white shadow-hover">
+            <div className="pointer-events-auto flex items-center gap-3 rounded-lg bg-violet-950 px-4 py-3 text-sm text-white shadow-hover">
               <span>{error}</span>
-              <button onClick={() => setError(null)} className="font-semibold text-brand-orangeSoft">
+              <button onClick={() => setError(null)} className="font-semibold text-violet-400">
                 Chiudi
               </button>
             </div>
@@ -1081,12 +1081,12 @@ function Sidebar({
     <>
       {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={onClose} />}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col bg-brand-navy transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col bg-violet-950 transition-transform lg:static lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-orange">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-600">
             <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
@@ -1104,7 +1104,7 @@ function Sidebar({
               rubricaAttiva ? 'bg-white/10 text-white' : 'text-white/80'
             }`}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-brand-orangeSoft">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
                 <path
                   strokeLinecap="round"
@@ -1121,7 +1121,7 @@ function Sidebar({
               calendarioAttiva ? 'bg-white/10 text-white' : 'text-white/80'
             }`}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-brand-orangeSoft">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
                 <path
                   strokeLinecap="round"
@@ -1136,7 +1136,7 @@ function Sidebar({
             onClick={onApriRicerca}
             className="mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 text-white/80"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-brand-orangeSoft">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
@@ -1155,7 +1155,7 @@ function Sidebar({
               onClick={() => onOpenTavolo(t.id)}
               className="mb-0.5 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm text-white/80 transition hover:bg-white/10"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-bold text-brand-orangeSoft">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-bold text-violet-400">
                 {initials(`tavolo:${t.name}`)}
               </span>
               <span className="min-w-0">
@@ -1163,7 +1163,7 @@ function Sidebar({
                 <span className="block text-[11px] text-white/40">{t.memberCount} membri</span>
               </span>
               {t.tipo === 'bianco' && (
-                <span className="h-2 w-2 shrink-0 rounded-full bg-brand-terracotta" title="Tavolo bianco" />
+                <span className="h-2 w-2 shrink-0 rounded-full bg-violet-700" title="Tavolo bianco" />
               )}
             </button>
           ))}
@@ -1193,9 +1193,9 @@ function Sidebar({
           <div className="px-4 pb-3">
             <button
               onClick={onEnablePush}
-              className="w-full rounded-lg border border-brand-orange/50 bg-brand-orange/10 px-3 py-2.5 text-left text-xs text-white/80 transition hover:bg-brand-orange/20"
+              className="w-full rounded-lg border border-violet-600/50 bg-violet-600/10 px-3 py-2.5 text-left text-xs text-white/80 transition hover:bg-violet-600/20"
             >
-              <span className="block font-semibold text-brand-orangeSoft">Attiva le notifiche</span>
+              <span className="block font-semibold text-violet-400">Attiva le notifiche</span>
               Ricevi i messaggi dei tavoli anche a app chiusa
             </button>
           </div>
@@ -1281,7 +1281,7 @@ function TavoliView({
       <div className="flex-1 overflow-y-auto p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-brand-navy">I tuoi tavoli</h2>
+            <h2 className="text-xl font-bold text-violet-900">I tuoi tavoli</h2>
             <p className="mt-1 text-sm text-brand-muted">
               Ogni tavolo è un&apos;area di lavoro privata. Entra per vedere le chat di lavoro.
             </p>
@@ -1321,22 +1321,22 @@ function TavoliView({
                   key={t.id}
                   onClick={() => onOpenTavolo(t.id)}
                   className={`card-surface p-5 text-left transition hover:shadow-hover ${
-                    bianco ? 'border-2 border-brand-terracotta/40' : ''
+                    bianco ? 'border-2 border-violet-700/40' : ''
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <div
-                      className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-brand-orangeSoft ${
-                        bianco ? 'bg-brand-terracotta' : 'bg-brand-navy'
+                      className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-violet-400 ${
+                        bianco ? 'bg-violet-700' : 'bg-violet-900'
                       }`}
                     >
                       {initials(`tavolo:${t.name}`)}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="truncate font-semibold text-brand-navy">{t.name}</span>
+                        <span className="truncate font-semibold text-violet-900">{t.name}</span>
                         {bianco && (
-                          <span className="shrink-0 rounded-full bg-brand-terracotta/10 px-2 py-0.5 text-[10px] font-semibold text-brand-terracotta">
+                          <span className="shrink-0 rounded-full bg-violet-700/10 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
                             Tavolo bianco
                           </span>
                         )}
@@ -1345,7 +1345,7 @@ function TavoliView({
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-full bg-brand-navy/5 px-2.5 py-1 font-medium text-brand-navy">
+                    <span className="rounded-full bg-violet-900/5 px-2.5 py-1 font-medium text-violet-900">
                       {c.totali} {c.totali === 1 ? 'chat' : 'chat'}
                     </span>
                     {c.totali > 0 && (
@@ -1375,10 +1375,10 @@ function TavoliView({
       </button>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-xl font-bold text-brand-navy">
+          <h2 className="flex items-center gap-2 text-xl font-bold text-violet-900">
             {space.name}
             {space.tipo === 'bianco' && (
-              <span className="rounded-full bg-brand-terracotta/10 px-2.5 py-1 text-[11px] font-semibold text-brand-terracotta">
+              <span className="rounded-full bg-violet-700/10 px-2.5 py-1 text-[11px] font-semibold text-violet-700">
                 Tavolo bianco · controparte esterna
               </span>
             )}
@@ -1406,13 +1406,13 @@ function TavoliView({
             onClick={() => onOpenRoom(r.id)}
             className="card-surface flex w-full items-center gap-4 p-4 text-left transition hover:shadow-hover"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-orange/10">
-              <svg viewBox="0 0 24 24" className="h-5 w-5 text-brand-orange" fill="none" stroke="currentColor" strokeWidth="2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-600/10">
+              <svg viewBox="0 0 24 24" className="h-5 w-5 text-violet-600" fill="none" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
               </svg>
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate font-semibold text-brand-navy">{r.name}</div>
+              <div className="truncate font-semibold text-violet-900">{r.name}</div>
               <div className="truncate text-xs text-brand-muted">{r.topic || 'Chat di lavoro'}</div>
             </div>
             <div className="text-right text-xs text-brand-muted">
@@ -1528,16 +1528,16 @@ function AzioniMessaggio({
   return (
     <div className={`mt-0.5 flex items-center gap-0.5 ${mine ? 'justify-end pr-1' : 'pl-9'} text-[11px] text-brand-muted`}>
       {EMOJI_RAPIDI.map((e) => (
-        <button key={e} onClick={() => onReagisci(m, e)} className="rounded px-1 py-0.5 transition hover:bg-brand-navy/5" title={`Reagisci con ${e}`}>
+        <button key={e} onClick={() => onReagisci(m, e)} className="rounded px-1 py-0.5 transition hover:bg-violet-900/5" title={`Reagisci con ${e}`}>
           {e}
         </button>
       ))}
-      <button onClick={() => onRispondi(m)} className="rounded px-1 py-0.5 transition hover:bg-brand-navy/5" title="Rispondi">
+      <button onClick={() => onRispondi(m)} className="rounded px-1 py-0.5 transition hover:bg-violet-900/5" title="Rispondi">
         ↩
       </button>
       {mine && !m.pending && (
         <>
-          <button onClick={() => onModifica(m)} className="rounded px-1 py-0.5 transition hover:bg-brand-navy/5" title="Modifica">
+          <button onClick={() => onModifica(m)} className="rounded px-1 py-0.5 transition hover:bg-violet-900/5" title="Modifica">
             ✏️
           </button>
           <button
@@ -1572,8 +1572,8 @@ function Reazioni({
           onClick={() => onReagisci(m, emoji)}
           className={`rounded-full border px-1.5 py-0.5 text-[11px] transition ${
             dati.mioEventId
-              ? 'border-brand-orange/50 bg-brand-orange/10 text-brand-orange'
-              : 'border-brand-border bg-brand-card text-brand-text hover:bg-brand-sand'
+              ? 'border-violet-600/50 bg-violet-600/10 text-violet-600'
+              : 'border-brand-border bg-brand-card text-brand-text hover:bg-violet-50'
           }`}
         >
           {emoji} {dati.count > 1 ? dati.count : ''}
@@ -1750,10 +1750,10 @@ function ChatView({
           </svg>
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-bold text-brand-navy">{room.name}</h1>
+          <h1 className="truncate text-base font-bold text-violet-900">{room.name}</h1>
           <p className="truncate text-xs text-brand-muted">
             {scrivendo && scrivendo.length > 0 ? (
-              <span className="font-medium text-brand-orange">
+              <span className="font-medium text-violet-600">
                 {scrivendo.length === 1 ? `${displayName(scrivendo[0])} sta scrivendo…` : `${scrivendo.length} persone stanno scrivendo…`}
               </span>
             ) : (
@@ -1829,7 +1829,7 @@ function ChatView({
         )}
       </header>
 
-      <div className="scrollbar-thin flex-1 space-y-1 overflow-y-auto bg-brand-sand px-4 py-4">
+      <div className="scrollbar-thin flex-1 space-y-1 overflow-y-auto bg-violet-50 px-4 py-4">
         {loading && <div className="py-8 text-center text-sm text-brand-muted">Caricamento conversazione…</div>}
         {!loading && messages.length === 0 && (
           <div className="py-12 text-center text-sm text-brand-muted">
@@ -1853,8 +1853,8 @@ function ChatView({
                     <div className="h-px flex-1 bg-brand-border" />
                   </div>
                 )}
-                <div className="mx-auto max-w-xl rounded-2xl border-2 border-brand-orange/40 bg-white p-4 shadow-panel">
-                  <div className="mb-1.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-brand-orange">
+                <div className="mx-auto max-w-xl rounded-2xl border-2 border-violet-600/40 bg-white p-4 shadow-panel">
+                  <div className="mb-1.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-600">
                     <span aria-hidden>📋</span>
                     <span>
                       {m.aggiornamento ? 'Debrief aggiornato' : 'Debrief della chat'}
@@ -1879,7 +1879,7 @@ function ChatView({
           if (m.tipo === 'call') {
             return (
               <div key={m.id} className="my-2 text-center">
-                <span className="rounded-full bg-brand-navy/5 px-3 py-1 text-xs text-brand-muted">{m.body}</span>
+                <span className="rounded-full bg-violet-900/5 px-3 py-1 text-xs text-brand-muted">{m.body}</span>
               </div>
             );
           }
@@ -1912,18 +1912,18 @@ function ChatView({
                       m.pending ? 'opacity-60' : ''
                     }`}
                   >
-                    <div className="mb-0.5 text-[11px] font-semibold text-brand-terracotta">{displayName(m.sender)}</div>
+                    <div className="mb-0.5 text-[11px] font-semibold text-violet-700">{displayName(m.sender)}</div>
                     {m.allegato.msgtype === 'm.audio' && m.allegato.url && !m.pending ? (
                       <AudioBolla mxc={m.allegato.url} risolutoreUrl={risolutoreUrl} />
                     ) : (
                       <button
                         onClick={() => onScaricaAllegato(m)}
                         disabled={m.pending || !m.allegato?.url}
-                        className="flex w-full items-center gap-2 rounded-lg bg-brand-sand px-2.5 py-2 text-left transition hover:bg-brand-border/50 disabled:cursor-default"
+                        className="flex w-full items-center gap-2 rounded-lg bg-violet-50 px-2.5 py-2 text-left transition hover:bg-brand-border/50 disabled:cursor-default"
                       >
                         <span aria-hidden className="text-lg">{icona}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium text-brand-navy">{m.allegato.nome}</span>
+                          <span className="block truncate text-sm font-medium text-violet-900">{m.allegato.nome}</span>
                           <span className="block text-[10px] text-brand-muted">{m.pending ? 'invio…' : 'tocca per scaricare'}{kb}</span>
                         </span>
                       </button>
@@ -1957,11 +1957,11 @@ function ChatView({
                 {!mine && grouped && <div className="w-6" />}
                 <div
                   className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm sm:max-w-[65%] ${
-                    mine ? 'rounded-br-md bg-brand-orange text-white' : 'rounded-bl-md bg-brand-card text-brand-text shadow-panel'
+                    mine ? 'rounded-br-md bg-violet-600 text-white' : 'rounded-bl-md bg-brand-card text-brand-text shadow-panel'
                   } ${m.pending ? 'opacity-60' : ''}`}
                 >
                   {!mine && !grouped && (
-                    <div className="mb-0.5 text-[11px] font-semibold text-brand-terracotta">{displayName(m.sender)}</div>
+                    <div className="mb-0.5 text-[11px] font-semibold text-violet-700">{displayName(m.sender)}</div>
                   )}
                   {m.rispostaA && m.rispostaA.id && (
                     <button
@@ -1970,7 +1970,7 @@ function ChatView({
                         if (origine) setRispostaA(origine);
                       }}
                       className={`mb-1 block w-full rounded-lg border-l-2 px-2 py-1 text-left text-xs ${
-                        mine ? 'border-white/60 bg-white/15 text-white/90' : 'border-brand-orange/60 bg-brand-sand text-brand-muted'
+                        mine ? 'border-white/60 bg-white/15 text-white/90' : 'border-violet-600/60 bg-violet-50 text-brand-muted'
                       }`}
                     >
                       <span className="block font-semibold">{m.rispostaA.autore ? displayName(m.rispostaA.autore) : 'Messaggio'}</span>
@@ -1994,8 +1994,8 @@ function ChatView({
                       onClick={() => onReagisci(m, emoji)}
                       className={`rounded-full border px-1.5 py-0.5 text-[11px] transition ${
                         dati.mioEventId
-                          ? 'border-brand-orange/50 bg-brand-orange/10 text-brand-orange'
-                          : 'border-brand-border bg-brand-card text-brand-text hover:bg-brand-sand'
+                          ? 'border-violet-600/50 bg-violet-600/10 text-violet-600'
+                          : 'border-brand-border bg-brand-card text-brand-text hover:bg-violet-50'
                       }`}
                     >
                       {emoji} {dati.count > 1 ? dati.count : ''}
@@ -2020,8 +2020,8 @@ function ChatView({
       </div>
 
       {mostraGate && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-brand-border bg-brand-orange/10 px-4 py-2.5">
-          <span className="min-w-0 flex-1 text-sm text-brand-navy">
+        <div className="flex flex-wrap items-center gap-2 border-t border-brand-border bg-violet-600/10 px-4 py-2.5">
+          <span className="min-w-0 flex-1 text-sm text-violet-900">
             {gateDebrief
               ? '📞 Call terminata: buon momento per il debrief con le decisioni prese.'
               : promemoriaAperto
@@ -2038,16 +2038,16 @@ function ChatView({
       )}
 
       {(rispostaA || inModifica) && (
-        <div className="flex items-center gap-2 border-t border-brand-border bg-brand-sand px-4 py-2 text-xs">
+        <div className="flex items-center gap-2 border-t border-brand-border bg-violet-50 px-4 py-2 text-xs">
           <span className="min-w-0 flex-1 truncate text-brand-muted">
             {inModifica ? (
               <>
-                ✏️ Modifica: <span className="font-medium text-brand-navy">{inModifica.body}</span>
+                ✏️ Modifica: <span className="font-medium text-violet-900">{inModifica.body}</span>
               </>
             ) : (
               <>
                 ↩ In risposta a{' '}
-                <span className="font-medium text-brand-navy">
+                <span className="font-medium text-violet-900">
                   {rispostaA?.sender ? displayName(rispostaA.sender) : 'messaggio'}
                 </span>
               </>
@@ -2206,7 +2206,7 @@ function ProgrammaMessaggioDialog({
         className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-brand-navy">Programma un messaggio</h2>
+        <h2 className="text-lg font-bold text-violet-900">Programma un messaggio</h2>
         <p className="mt-1 text-sm text-brand-muted">
           Il bot lo invia in chat all'ora che scegli (precisione a qualche minuto). Utile per i
           promemoria di fine giornata o per riepiloghi a orario prestabilito.
@@ -2219,7 +2219,7 @@ function ProgrammaMessaggioDialog({
           className="input-field mt-3 w-full resize-none"
           maxLength={3000}
         />
-        <label htmlFor="msg-quando" className="mt-3 mb-1 block text-sm font-medium text-brand-navy">
+        <label htmlFor="msg-quando" className="mt-3 mb-1 block text-sm font-medium text-violet-900">
           Invia alle
         </label>
         <input
@@ -2305,7 +2305,7 @@ function PannelloDispositivi({
         className="card-surface max-h-[90vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-brand-navy">Dispositivi e sessioni</h2>
+        <h2 className="text-lg font-bold text-violet-900">Dispositivi e sessioni</h2>
         <p className="mt-1 text-sm text-brand-muted">
           Tutti i dispositivi collegati al tuo account. Revoca quelli che non riconosci: la sessione
           revocata perde l'accesso subito.
@@ -2321,14 +2321,14 @@ function PannelloDispositivi({
               return (
                 <div
                   key={d.device_id}
-                  className={`rounded-xl border p-3 ${corrente ? 'border-brand-orange/50 bg-brand-orange/5' : 'border-brand-border'}`}
+                  className={`rounded-xl border p-3 ${corrente ? 'border-violet-600/50 bg-violet-600/5' : 'border-brand-border'}`}
                 >
                   <div className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-brand-navy">
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-violet-900">
                       {d.display_name || d.device_id}
                     </span>
                     {corrente && (
-                      <span className="shrink-0 rounded-full bg-brand-orange/10 px-2 py-0.5 text-[10px] font-semibold text-brand-orange">
+                      <span className="shrink-0 rounded-full bg-violet-600/10 px-2 py-0.5 text-[10px] font-semibold text-violet-600">
                         Questo dispositivo
                       </span>
                     )}
@@ -2427,7 +2427,7 @@ function RicercaDialog({
         className="card-surface max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-brand-navy">Cerca nei messaggi</h2>
+        <h2 className="text-lg font-bold text-violet-900">Cerca nei messaggi</h2>
         <form
           className="mt-3 flex gap-2"
           onSubmit={(e) => {
@@ -2455,9 +2455,9 @@ function RicercaDialog({
               <button
                 key={`${r.roomId}-${i}`}
                 onClick={() => onApri(r.roomId)}
-                className="block w-full rounded-lg border border-brand-border px-3 py-2 text-left transition hover:bg-brand-sand"
+                className="block w-full rounded-lg border border-brand-border px-3 py-2 text-left transition hover:bg-violet-50"
               >
-                <span className="block truncate text-xs font-semibold text-brand-navy">
+                <span className="block truncate text-xs font-semibold text-violet-900">
                   {rooms[r.roomId]?.name || r.roomId}
                 </span>
                 <span className="line-clamp-2 text-xs text-brand-muted">{r.testo}</span>
@@ -2484,7 +2484,7 @@ function QrInvitoDialog({ dati, onChiudi }: { dati: { utente: string; password: 
 
   useEffect(() => {
     let vivo = true;
-    QRCode.toDataURL(link, { width: 320, margin: 2, color: { dark: '#1a2744', light: '#ffffff' } })
+    QRCode.toDataURL(link, { width: 320, margin: 2, color: { dark: '#2e1065', light: '#ffffff' } })
       .then((url) => {
         if (vivo) setQr(url);
       })
@@ -2502,7 +2502,7 @@ function QrInvitoDialog({ dati, onChiudi }: { dati: { utente: string; password: 
         className="card-surface w-full max-w-sm rounded-b-none p-6 text-center sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-brand-navy">Invito pronto</h2>
+        <h2 className="text-lg font-bold text-violet-900">Invito pronto</h2>
         <p className="mt-1 text-sm text-brand-muted">
           Fai scansionare questo QR alla controparte: si apre V6 Chat con l'accesso gia' compilato.
         </p>
@@ -2513,8 +2513,8 @@ function QrInvitoDialog({ dati, onChiudi }: { dati: { utente: string; password: 
             QR non generato: usa le credenziali sotto
           </div>
         )}
-        <div className="mt-4 rounded-lg bg-brand-sand px-3 py-2 text-left text-xs">
-          <div className="truncate font-mono font-semibold text-brand-navy">{dati.utente}</div>
+        <div className="mt-4 rounded-lg bg-violet-50 px-3 py-2 text-left text-xs">
+          <div className="truncate font-mono font-semibold text-violet-900">{dati.utente}</div>
           <div className="truncate font-mono text-brand-muted">{dati.password}</div>
         </div>
         <div className="mt-4 flex gap-2">
@@ -2624,7 +2624,7 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
         className="card-surface max-h-[90vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-brand-navy">Nuovo tavolo</h2>
+        <h2 className="text-lg font-bold text-violet-900">Nuovo tavolo</h2>
         <p className="mt-1 text-sm text-brand-muted">
           Privato e solo su invito: chi non è invitato non sa che esiste. Solo tu e l&apos;amministrazione potrete
           invitare altre persone.
@@ -2632,7 +2632,7 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
 
         <div className="mt-4 space-y-3">
           <div>
-            <label htmlFor="tavolo-nome" className="mb-1 block text-sm font-medium text-brand-navy">
+            <label htmlFor="tavolo-nome" className="mb-1 block text-sm font-medium text-violet-900">
               Nome del tavolo
             </label>
             <input
@@ -2647,7 +2647,7 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
             />
           </div>
           <div>
-            <label htmlFor="tavolo-desc" className="mb-1 block text-sm font-medium text-brand-navy">
+            <label htmlFor="tavolo-desc" className="mb-1 block text-sm font-medium text-violet-900">
               Descrizione (facoltativa)
             </label>
             <input
@@ -2663,25 +2663,25 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
 
           {contatti.length > 0 && (
             <div>
-              <div className="mb-1.5 text-sm font-medium text-brand-navy">Aggiungi dall&apos;azienda</div>
+              <div className="mb-1.5 text-sm font-medium text-violet-900">Aggiungi dall&apos;azienda</div>
               <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
                 {contatti
                   .filter((c) => c.utente !== undefined)
                   .map((c) => (
                     <label
                       key={c.utente}
-                      className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition hover:bg-brand-navy/5"
+                      className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition hover:bg-violet-900/5"
                     >
                       <input
                         type="checkbox"
                         checked={selezionati.has(c.utente)}
                         onChange={() => toggle(c.utente)}
-                        className="h-4 w-4 accent-brand-orange"
+                        className="h-4 w-4 accent-violet-600"
                       />
                       <span className="min-w-0 flex-1 truncate text-brand-text">{displayName(c.utente)}</span>
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          c.ruolo === 'admin' ? 'bg-brand-navy/10 text-brand-navy' : 'bg-brand-orange/10 text-brand-orange'
+                          c.ruolo === 'admin' ? 'bg-violet-900/10 text-violet-900' : 'bg-violet-600/10 text-violet-600'
                         }`}
                       >
                         {etichettaRuolo(c.ruolo)}
@@ -2693,13 +2693,13 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
           )}
 
           {chi?.puoCreareEsterni && (
-            <div className="rounded-xl border border-brand-border bg-brand-sand/60 p-3">
-              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-brand-navy">
+            <div className="rounded-xl border border-brand-border bg-violet-50/60 p-3">
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-violet-900">
                 <input
                   type="checkbox"
                   checked={esternoAttivo}
                   onChange={(e) => setEsternoAttivo(e.target.checked)}
-                  className="h-4 w-4 accent-brand-orange"
+                  className="h-4 w-4 accent-violet-600"
                 />
                 Controparte esterna (tavolo bianco)
               </label>
@@ -2726,8 +2726,8 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
                     </button>
                   )}
                   {contatto && (
-                    <div className="flex items-center gap-2 rounded-lg bg-brand-navy/5 px-3 py-2 text-sm">
-                      <span className="min-w-0 truncate font-medium text-brand-navy">
+                    <div className="flex items-center gap-2 rounded-lg bg-violet-900/5 px-3 py-2 text-sm">
+                      <span className="min-w-0 truncate font-medium text-violet-900">
                         {contatto.nome || contatto.email || contatto.tel}
                       </span>
                       {contatto.email && contatto.email !== contatto.nome && (
@@ -2736,7 +2736,7 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
                       <button
                         type="button"
                         onClick={() => setContatto(null)}
-                        className="ml-auto shrink-0 text-xs text-brand-muted hover:text-brand-navy"
+                        className="ml-auto shrink-0 text-xs text-brand-muted hover:text-violet-900"
                       >
                         Rimuovi
                       </button>
@@ -2850,7 +2850,7 @@ function OrganizzazioneDialog({ chi, token, onChiudi, onAssegnato }: Organizzazi
         className="card-surface max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-brand-navy">Organizzazione</h2>
+        <h2 className="text-lg font-bold text-violet-900">Organizzazione</h2>
         <p className="mt-1 text-sm text-brand-muted">
           {chi?.ruolo === 'superadmin'
             ? 'Vedi tutti i reparti: assegni ogni ruolo a chiunque, compresi gli amministratori di reparto.'
@@ -2936,7 +2936,7 @@ function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegn
     <div className="rounded-xl border border-brand-border p-3.5">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-brand-navy">{displayName(voce.utente)}</div>
+          <div className="truncate text-sm font-semibold text-violet-900">{displayName(voce.utente)}</div>
           <div className="truncate text-[11px] text-brand-muted">{voce.utente}</div>
         </div>
         <div className="text-right text-xs text-brand-muted">
@@ -2944,8 +2944,8 @@ function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegn
             '&mdash;'
           ) : (
             <span>
-              <span className="font-semibold text-brand-navy">{voce.tavoli}</span>{' '}
-              {voce.tavoli === 1 ? 'tavolo' : 'tavoli'} · <span className="font-semibold text-brand-navy">{voce.chat}</span>{' '}
+              <span className="font-semibold text-violet-900">{voce.tavoli}</span>{' '}
+              {voce.tavoli === 1 ? 'tavolo' : 'tavoli'} · <span className="font-semibold text-violet-900">{voce.chat}</span>{' '}
               {voce.chat === 1 ? 'chat' : 'chat'}
             </span>
           )}
@@ -3021,11 +3021,11 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
-        <span className="font-bold text-brand-navy">Rubrica</span>
+        <span className="font-bold text-violet-900">Rubrica</span>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
-        <h2 className="text-xl font-bold text-brand-navy">Rubrica</h2>
+        <h2 className="text-xl font-bold text-violet-900">Rubrica</h2>
         <p className="mt-1 text-sm text-brand-muted">
           I colleghi dell&apos;azienda: tocca un nome per aprire la chat. Il pallino mostra chi è online adesso e quando
           è stato visto l&apos;ultima volta.
@@ -3066,20 +3066,20 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate font-semibold text-brand-navy">{displayName(c.utente)}</span>
+                      <span className="truncate font-semibold text-violet-900">{displayName(c.utente)}</span>
                       {tu && (
-                        <span className="shrink-0 rounded-full bg-brand-navy/10 px-2 py-0.5 text-[10px] font-semibold text-brand-navy">
+                        <span className="shrink-0 rounded-full bg-violet-900/10 px-2 py-0.5 text-[10px] font-semibold text-violet-900">
                           Tu
                         </span>
                       )}
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           c.ruolo === 'admin' || c.ruolo === 'superadmin'
-                            ? 'bg-brand-navy/10 text-brand-navy'
+                            ? 'bg-violet-900/10 text-violet-900'
                             : c.ruolo === 'chief'
-                              ? 'bg-brand-orange/10 text-brand-orange'
+                              ? 'bg-violet-600/10 text-violet-600'
                               : c.ruolo === 'esterno'
-                                ? 'bg-brand-terracotta/10 text-brand-terracotta'
+                                ? 'bg-violet-700/10 text-violet-700'
                                 : 'bg-gray-100 text-gray-600'
                         }`}
                       >
@@ -3163,7 +3163,7 @@ function CalendarioView({
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="truncate font-semibold text-brand-navy">{c.titolo}</div>
+            <div className="truncate font-semibold text-violet-900">{c.titolo}</div>
             <div className="text-xs text-brand-muted">
               {fmtData(c.inizio)} → {new Date(c.fine).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
               {c.da ? ` · creata da ${displayName(c.da)}` : ''}
@@ -3201,7 +3201,7 @@ function CalendarioView({
           <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
-      <h2 className="text-xl font-bold text-brand-navy">Calendario V6</h2>
+      <h2 className="text-xl font-bold text-violet-900">Calendario V6</h2>
       <p className="mt-1 text-sm text-brand-muted">
         Le call programmate dei tuoi tavoli, con il loro ID: si tengono d&apos;occhio qui e, con un tap, finiscono anche
         nel tuo calendario personale con Meet.
@@ -3265,7 +3265,7 @@ function SezioneAudit({ chi, token }: { chi: ChiSono | null; token: string }) {
         onClick={() => setAperto((p) => !p)}
         className="flex w-full items-center justify-between px-4 py-3 text-left"
       >
-        <span className="text-sm font-semibold text-brand-navy">Registro modifiche</span>
+        <span className="text-sm font-semibold text-violet-900">Registro modifiche</span>
         <span className="text-xs text-brand-muted">{aperto ? 'Chiudi ▲' : 'Apri ▼'}</span>
       </button>
       {aperto && (
@@ -3277,7 +3277,7 @@ function SezioneAudit({ chi, token }: { chi: ChiSono | null; token: string }) {
             <ul className="space-y-1.5">
               {voci.slice(0, 30).map((v, i) => (
                 <li key={i} className="text-xs leading-snug text-brand-text">
-                  <span className="font-semibold text-brand-navy">{displayName(v.da || v.utente)}</span>{' '}
+                  <span className="font-semibold text-violet-900">{displayName(v.da || v.utente)}</span>{' '}
                   {v.tipo === 'ruolo' ? 'ha assegnato' : 'ha configurato'}{' '}
                   <span className="font-medium">{v.dettaglio}</span>
                   {v.tipo === 'ruolo' && <> a <span className="font-medium">{displayName(v.utente)}</span></>}
@@ -3320,7 +3320,7 @@ function AiRepartiPanel({ chi, token, onSalvato }: { chi: ChiSono | null; token:
 
   return (
     <div className="mt-5 rounded-xl border border-brand-border p-4">
-      <h3 className="text-sm font-bold text-brand-navy">Assistente AI per reparto</h3>
+      <h3 className="text-sm font-bold text-violet-900">Assistente AI per reparto</h3>
       <p className="mt-1 text-xs leading-snug text-brand-muted">
         Il debrief di ogni reparto può usare un motore diverso: <strong>Groq</strong> (llama, veloce) o{' '}
         <strong>Mistral</strong>. Senza chiave si usa quella già configurata sul server
@@ -3331,7 +3331,7 @@ function AiRepartiPanel({ chi, token, onSalvato }: { chi: ChiSono | null; token:
           {chi!.ai!.map((a) => (
             <span
               key={a.reparto || 'default'}
-              className="rounded-full bg-brand-navy/5 px-2.5 py-1 text-[11px] font-medium text-brand-navy"
+              className="rounded-full bg-violet-900/5 px-2.5 py-1 text-[11px] font-medium text-violet-900"
             >
               {a.reparto || 'default'}: {a.provider}
               {a.model ? ` (${a.model})` : ''}
@@ -3396,7 +3396,7 @@ function AiRepartiPanel({ chi, token, onSalvato }: { chi: ChiSono | null; token:
         </div>
       </div>
       {esito && (
-        <p className={`mt-2 text-xs ${esito.ok ? 'text-green-700' : 'text-brand-terracotta'}`}>{esito.testo}</p>
+        <p className={`mt-2 text-xs ${esito.ok ? 'text-green-700' : 'text-violet-700'}`}>{esito.testo}</p>
       )}
     </div>
   );
@@ -3434,7 +3434,7 @@ function DebriefDialog({
         className="card-surface w-full max-w-lg rounded-b-none p-6 sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-brand-navy">Debrief della chat</h2>
+        <h2 className="text-lg font-bold text-violet-900">Debrief della chat</h2>
         <p className="mt-1 text-sm text-brand-muted">
           Il server non ha l&apos;assistente configurato: scrivi tu il debrief (versione {versione}). Una struttura
           utile: contesto, decisioni, azioni con i nomi, punti ancora aperti.
@@ -3531,7 +3531,7 @@ function ProgrammaCallDialog({
         className="card-surface max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-brand-navy">Programma una call</h2>
+        <h2 className="text-lg font-bold text-violet-900">Programma una call</h2>
         <p className="mt-1 text-sm text-brand-muted">
           Fissa l'appuntamento nel calendario (con Meet generato da Google): il bot la annuncia in chat e, mezz'ora dopo
           la fine, ricorda di fare il debrief.
@@ -3563,8 +3563,8 @@ function ProgrammaCallDialog({
                   onClick={() => toggle(c.utente)}
                   className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
                     partecipanti.includes(c.utente)
-                      ? 'bg-brand-orange text-white'
-                      : 'bg-brand-navy/5 text-brand-navy hover:bg-brand-navy/10'
+                      ? 'bg-violet-600 text-white'
+                      : 'bg-violet-900/5 text-violet-900 hover:bg-violet-900/10'
                   }`}
                 >
                   {displayName(c.utente)}
@@ -3589,7 +3589,7 @@ function ProgrammaCallDialog({
           onChange={(e) => setEmails(e.target.value)}
           placeholder="nome@azienda.it, altra@azienda.it"
         />
-        {errore && <p className="mt-2 text-sm text-brand-terracotta">{errore}</p>}
+        {errore && <p className="mt-2 text-sm text-violet-700">{errore}</p>}
         <div className="mt-4 flex gap-2">
           <button type="button" onClick={onChiudi} className="btn-ghost flex-1">
             Annulla
@@ -3616,7 +3616,7 @@ function ChiamataInArrivo({ peer, onRispondi, onRifiuta }: { peer: string; onRis
             <Avatar userId={peer} />
           </div>
         </div>
-        <div className="mt-3 text-lg font-bold text-brand-navy">{displayName(peer)}</div>
+        <div className="mt-3 text-lg font-bold text-violet-900">{displayName(peer)}</div>
         <div className="mt-1 animate-pulse text-sm text-brand-muted">Chiamata in arrivo…</div>
         <div className="mt-5 flex gap-3">
           <button

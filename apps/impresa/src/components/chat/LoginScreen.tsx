@@ -84,10 +84,10 @@ export default function LoginScreen({ onLoggedIn }: Props) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-brand-navy via-brand-navyDeep to-[#0d1526] px-4">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-orange shadow-hover">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-600 shadow-hover">
             <svg viewBox="0 0 24 24" className="h-8 w-8 text-white" fill="none" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
@@ -104,13 +104,13 @@ export default function LoginScreen({ onLoggedIn }: Props) {
 
         {reset ? (
           <form onSubmit={handleReset} className="card-surface space-y-4 p-6">
-            <h2 className="text-lg font-bold text-brand-navy">Password dimenticata</h2>
+            <h2 className="text-lg font-bold text-violet-900">Password dimenticata</h2>
             <p className="text-sm text-brand-muted">
               Chiedi il codice a 6 cifre all'amministrazione (a voce o per telefono): ti serve per
               confermare il reset. Le sessioni attive su altri dispositivi verranno disconnesse.
             </p>
             <div>
-              <label htmlFor="reset-utente" className="mb-1.5 block text-sm font-medium text-brand-navy">
+              <label htmlFor="reset-utente" className="mb-1.5 block text-sm font-medium text-violet-900">
                 Utente V6
               </label>
               <input
@@ -126,12 +126,12 @@ export default function LoginScreen({ onLoggedIn }: Props) {
             </div>
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label htmlFor="reset-password" className="block text-sm font-medium text-brand-navy">
+                <label htmlFor="reset-password" className="block text-sm font-medium text-violet-900">
                   Nuova password
                 </label>
                 <button
                   type="button"
-                  className="text-xs font-medium text-brand-orange hover:underline"
+                  className="text-xs font-medium text-violet-600 hover:underline"
                   onClick={() => {
                     const p = generaPassword();
                     setNuovaPassword(p);
@@ -154,7 +154,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
               />
             </div>
             <div>
-              <label htmlFor="reset-conferma" className="mb-1.5 block text-sm font-medium text-brand-navy">
+              <label htmlFor="reset-conferma" className="mb-1.5 block text-sm font-medium text-violet-900">
                 Conferma password
               </label>
               <input
@@ -168,7 +168,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
               />
             </div>
             <div>
-              <label htmlFor="reset-totp" className="mb-1.5 block text-sm font-medium text-brand-navy">
+              <label htmlFor="reset-totp" className="mb-1.5 block text-sm font-medium text-violet-900">
                 Codice amministrazione (TOTP)
               </label>
               <input
@@ -209,7 +209,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
         ) : (
           <form onSubmit={handleSubmit} className="card-surface space-y-4 p-6">
           <div>
-            <label htmlFor="username" className="mb-1.5 block text-sm font-medium text-brand-navy">
+            <label htmlFor="username" className="mb-1.5 block text-sm font-medium text-violet-900">
               Utente V6
             </label>
             <input
@@ -224,7 +224,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
             />
           </div>
           <div>
-            <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-brand-navy">
+            <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-violet-900">
               Password
             </label>
             <input
