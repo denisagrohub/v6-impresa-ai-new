@@ -870,6 +870,7 @@ export default function ChatApp({ initialSession }: Props) {
             onOpenRoom={openRoom}
             onOpenTavolo={(id) => setView({ kind: 'tavoli', spaceId: id || null })}
             onCreateChat={() => view.spaceId && setNuovaChatSpaceId(view.spaceId)}
+            onOpenSidebar={() => setSidebarOpen(true)}
           />
         )}
 
@@ -1257,6 +1258,7 @@ interface TavoliViewProps {
   onOpenRoom: (id: string) => void;
   onOpenTavolo: (id: string | null) => void;
   onCreateChat: () => void;
+  onOpenSidebar: () => void;
 }
 
 /* Chat attive = con attività negli ultimi 30 giorni; le altre restano visibili
@@ -1283,12 +1285,18 @@ function TavoliView({
   onOpenRoom,
   onOpenTavolo,
   onCreateChat,
+  onOpenSidebar,
 }: TavoliViewProps) {
   if (!space) {
     return (
       <div className="flex-1 overflow-y-auto p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="flex min-w-0 items-center gap-1">
+            <button onClick={onOpenSidebar} className="btn-ghost -ml-2 p-2 lg:hidden" title="Menu">
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
             <h2 className="text-xl font-bold text-white">I tuoi tavoli</h2>
             <p className="mt-1 text-sm text-white/70">
               Ogni tavolo è un&apos;area di lavoro privata. Entra per vedere le chat di lavoro.
@@ -1378,9 +1386,16 @@ function TavoliView({
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
-      <button onClick={() => onOpenTavolo(null)} className="btn-ghost mb-2 -ml-3 px-2">
-        ← Tutti i tavoli
-      </button>
+      <div className="mb-2 flex items-center">
+        <button onClick={onOpenSidebar} className="btn-ghost -ml-2 p-2 lg:hidden" title="Menu">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <button onClick={() => onOpenTavolo(null)} className="btn-ghost -ml-1 px-2">
+          ← Tutti i tavoli
+        </button>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-violet-900">
