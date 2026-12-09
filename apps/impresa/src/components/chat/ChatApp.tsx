@@ -1282,8 +1282,8 @@ function TavoliView({
       <div className="flex-1 overflow-y-auto p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-violet-900">I tuoi tavoli</h2>
-            <p className="mt-1 text-sm text-brand-muted">
+            <h2 className="text-xl font-bold text-white">I tuoi tavoli</h2>
+            <p className="mt-1 text-sm text-white/70">
               Ogni tavolo è un&apos;area di lavoro privata. Entra per vedere le chat di lavoro.
             </p>
           </div>
