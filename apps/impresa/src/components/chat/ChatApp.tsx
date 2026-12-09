@@ -1063,6 +1063,32 @@ function Avatar({ userId, size = 'md' }: { userId: string; size?: 'sm' | 'md' })
   );
 }
 
+/* Trasforma gli URL in link cliccabili: i link di firma V6 Sign che il bot
+ * posta in chat (catena agente -> chief -> controparte) devono poter essere
+ * aperti con un tap, non copiati a mano. */
+function TestoConLink({ testo, mine }: { testo: string; mine: boolean }) {
+  const pezzi = useMemo(() => String(testo || '').split(/(https?:\/\/[^\s<>"']+)/g), [testo]);
+  return (
+    <p className="whitespace-pre-wrap break-words leading-snug">
+      {pezzi.map((p, i) =>
+        /^https?:\/\//.test(p) ? (
+          <a
+            key={i}
+            href={p}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`underline ${mine ? 'text-white' : 'text-violet-700'}`}
+          >
+            {p.length > 64 ? p.slice(0, 61) + '…' : p}
+          </a>
+        ) : (
+          <span key={i}>{p}</span>
+        )
+      )}
+    </p>
+  );
+}
+
 interface SidebarProps {
   tavoli: RoomInfo[];
   standaloneRooms: RoomInfo[];
@@ -2037,7 +2063,7 @@ function ChatView({
                       <span className="line-clamp-2">{m.rispostaA.testo || '(non disponibile in pagina)'}</span>
                     </button>
                   )}
-                  <p className="whitespace-pre-wrap break-words leading-snug">{m.body}</p>
+                  <TestoConLink testo={m.body} mine={mine} />
                   <div className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${mine ? 'text-white/70' : 'text-brand-muted'}`}>
                     {m.modificato && <span>(modificato)</span>}
                     {formatTime(m.ts)}
