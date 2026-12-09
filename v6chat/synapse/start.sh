@@ -65,6 +65,27 @@ _env_secret = os.environ.get("V6CHAT_REGISTRATION_SECRET")
 if _env_secret:
     config["registration_shared_secret"] = _env_secret
 
+# Database esterno (es. Postgres gratis di Supabase/Neon): con la env impostata
+# lo stato (utenti, stanze, messaggi) sopravvive ai deploy di Render, che al
+#trimenti azzerano il filesystem effimero di /data a ogni build.
+_db_url = os.environ.get("SYNAPSE_DATABASE_URL") or os.environ.get("V6CHAT_DATABASE_URL")
+if _db_url:
+    from urllib.parse import urlsplit, unquote
+    _u = urlsplit(_db_url)
+    config["database"] = {
+        "name": "psycopg2",
+        "args": {
+            "user": unquote(_u.username or ""),
+            "password": unquote(_u.password or ""),
+            "host": _u.hostname or "",
+            "port": _u.port or 5432,
+            "dbname": (_u.path or "/").lstrip("/"),
+            "sslmode": "require",
+            "cp_min": 1,
+            "cp_max": 5,
+        },
+    }
+
 config["retention"] = {
     "enabled": True,
     "default_lifetime": "${RETENTION_DAYS}d",
