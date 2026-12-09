@@ -831,6 +831,11 @@ export default function ChatApp({ initialSession }: Props) {
         pushAvailable={pushConfigured()}
         rubricaAttiva={view.kind === 'rubrica'}
         calendarioAttiva={view.kind === 'calendario'}
+        tavoliAttiva={view.kind === 'tavoli'}
+        onApriTavoli={() => {
+          setSidebarOpen(false);
+          setView({ kind: 'tavoli', spaceId: null });
+        }}
         kpiAttiva={view.kind === 'kpi'}
         onApriKpi={
           chi?.puoGestireRuoli
@@ -1066,10 +1071,10 @@ function Avatar({ userId, size = 'md' }: { userId: string; size?: 'sm' | 'md' })
 /* Trasforma gli URL in link cliccabili: i link di firma V6 Sign che il bot
  * posta in chat (catena agente -> chief -> controparte) devono poter essere
  * aperti con un tap, non copiati a mano. */
-function TestoConLink({ testo, mine }: { testo: string; mine: boolean }) {
+function TestoConLink({ testo, mine, grande }: { testo: string; mine: boolean; grande?: boolean }) {
   const pezzi = useMemo(() => String(testo || '').split(/(https?:\/\/[^\s<>"']+)/g), [testo]);
   return (
-    <p className="whitespace-pre-wrap break-words leading-snug">
+    <p className={`whitespace-pre-wrap break-words leading-snug ${grande ? 'text-[15px]' : ''}`}>
       {pezzi.map((p, i) =>
         /^https?:\/\//.test(p) ? (
           <a
@@ -1090,6 +1095,8 @@ function TestoConLink({ testo, mine }: { testo: string; mine: boolean }) {
 }
 
 interface SidebarProps {
+  tavoliAttiva?: boolean;
+  onApriTavoli?: () => void;
   tavoli: RoomInfo[];
   standaloneRooms: RoomInfo[];
   activeRoomId: string | null;
@@ -1113,6 +1120,8 @@ interface SidebarProps {
 }
 
 function Sidebar({
+  tavoliAttiva,
+  onApriTavoli,
   tavoli,
   standaloneRooms,
   activeRoomId,
@@ -1155,6 +1164,21 @@ function Sidebar({
         </div>
 
         <nav className="scrollbar-thin flex-1 overflow-y-auto px-3 py-4">
+          {onApriTavoli && (
+            <button
+              onClick={onApriTavoli}
+              className={`mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
+                tavoliAttiva ? 'bg-white/10 text-white' : 'text-white/80'
+              }`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l9-9 9 9M5 10v10h14V10" />
+                </svg>
+              </span>
+              <span className="font-medium text-white">I tuoi tavoli</span>
+            </button>
+          )}
           <button
             onClick={onApriRubrica}
             className={`mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
@@ -2063,7 +2087,7 @@ function ChatView({
                       <span className="line-clamp-2">{m.rispostaA.testo || '(non disponibile in pagina)'}</span>
                     </button>
                   )}
-                  <TestoConLink testo={m.body} mine={mine} />
+                  <TestoConLink testo={m.body} mine={mine} grande />
                   <div className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${mine ? 'text-white/70' : 'text-brand-muted'}`}>
                     {m.modificato && <span>(modificato)</span>}
                     {formatTime(m.ts)}
@@ -2220,9 +2244,9 @@ function ChatView({
                   void send();
                 }
               }}
-              rows={1}
+              rows={3}
               placeholder={`Scrivi in ${room.name}…`}
-              className="input-field max-h-32 flex-1 resize-none"
+              className="input-field max-h-32 flex-1 resize-none text-[15px]"
             />
             {!draft.trim() && !inModifica && (
               <button
