@@ -43,7 +43,7 @@ export default function WarmupGate({ homeserver, children }: Props) {
   if (ready) return <>{children}</>;
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-brand-navy via-brand-navyDeep to-[#0d1526] px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4">
       <div className="flex flex-col items-center gap-7">
         <div className="flex items-baseline select-none" aria-label="V6 Chat">
           <span className="v6-letter text-6xl font-black tracking-tight text-white">V</span>
@@ -51,7 +51,7 @@ export default function WarmupGate({ homeserver, children }: Props) {
             6
           </span>
           <span
-            className="v6-letter ml-3 text-4xl font-bold tracking-tight text-brand-orange"
+            className="v6-letter ml-3 text-4xl font-bold tracking-tight text-violet-600"
             style={{ animationDelay: '0.6s' }}
           >
             Chat
@@ -59,7 +59,7 @@ export default function WarmupGate({ homeserver, children }: Props) {
         </div>
 
         <div className="h-1 w-44 overflow-hidden rounded-full bg-white/10">
-          <div className="v6-bar h-full rounded-full bg-brand-orange" />
+          <div className="v6-bar h-full rounded-full bg-violet-600" />
         </div>
 
         <p className="max-w-xs text-center text-sm text-white/50">

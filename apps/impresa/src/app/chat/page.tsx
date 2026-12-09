@@ -5,7 +5,7 @@ import WarmupGate from '@/components/chat/WarmupGate';
 const ChatApp = dynamic(() => import('@/components/chat/ChatApp'), {
   ssr: false,
   loading: () => (
-    <div className="flex h-screen items-center justify-center bg-brand-sand">
+    <div className="flex h-screen items-center justify-center bg-violet-50">
       <div className="text-sm font-medium text-brand-muted">V6 Chat si sta avviando…</div>
     </div>
   ),
