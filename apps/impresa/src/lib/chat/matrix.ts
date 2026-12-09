@@ -728,7 +728,10 @@ export class V6ChatClient {
       topic: opts.topic || '',
       visibility: 'private',
       preset: 'private_chat',
-      invite: (opts.invitati || []).filter(Boolean).map((u) => completaMxid(u, this.session.userId)),
+      invite: (opts.invitati || [])
+        .filter(Boolean)
+        .filter((u) => completaMxid(u, this.session.userId) !== this.session.userId)
+        .map((u) => completaMxid(u, this.session.userId)),
       initial_state: [],
     });
     if (opts.parentId) {
@@ -770,7 +773,10 @@ export class V6ChatClient {
         opts.tipo
           ? [{ type: 'it.v6.tipo', state_key: '', content: { tipo: opts.tipo } }]
           : [],
-      invite: (opts.invitati || []).filter(Boolean).map((u) => completaMxid(u, this.session.userId)),
+      invite: (opts.invitati || [])
+        .filter(Boolean)
+        .filter((u) => completaMxid(u, this.session.userId) !== this.session.userId)
+        .map((u) => completaMxid(u, this.session.userId)),
       power_level_content_override: {
         users_default: 0,
         events_default: 0,
@@ -885,6 +891,10 @@ export class V6ChatClient {
       onDone(err instanceof Error ? err : new Error('Sync error'));
     }
   }
+}
+
+export function localpart(userId: string): string {
+  return (userId || '').split(':')[0].replace(/^@/, '').toLowerCase();
 }
 
 export function displayName(userId: string): string {

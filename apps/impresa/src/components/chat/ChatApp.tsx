@@ -9,6 +9,7 @@ import {
   formatDay,
   formatTime,
   initials,
+  localpart,
   type ChatMessage,
   type Dispositivo,
   type RoomInfo,
@@ -2747,6 +2748,7 @@ function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
               <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
                 {contatti
                   .filter((c) => c.utente !== undefined)
+                  .filter((c) => localpart(c.utente) !== localpart(chi?.utente || ''))
                   .map((c) => (
                     <label
                       key={c.utente}
