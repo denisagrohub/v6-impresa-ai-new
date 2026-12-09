@@ -296,6 +296,37 @@ export interface AssegnaRuoloEsito {
   error?: string;
 }
 
+export interface AgenteCreato {
+  ok: boolean;
+  utente?: string;
+  password?: string;
+  emailInviata?: boolean;
+  error?: string;
+}
+
+/* Crea un utente interno (agente/chief/amministrazione) dal pannello
+ * Organizzazione: il server crea l'account, scrive il ruolo nel registro e,
+ * se c'e' l'email, invia le credenziali subito al nuovo utente. */
+export async function creaAgente(
+  matrixToken: string,
+  dati: { nome: string; password?: string; email?: string; ruolo: Ruolo; reparto?: string },
+): Promise<AgenteCreato> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/agente/crea`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, ...dati }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) {
+      return { ok: true, utente: data.utente, password: data.password, emailInviata: !!data.emailInviata };
+    }
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 /* Assegna un ruolo dall'app: il server valida la matrice (superadmin tutto
  * ovunque, amministratore solo nel proprio reparto) e scrive nel registro
  * su Synapse, che è la fonte autorevole. */
