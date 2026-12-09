@@ -87,6 +87,9 @@ if _db_url:
             "cp_min": 1,
             "cp_max": 5,
         },
+        # Supabase usa collation en_US.UTF-8 (non modificabile sul piano free):
+        # override del controllo di Synapse, documentato in docs/postgres.md.
+        "allow_unsafe_locale": True,
     }
     _db_args = config["database"]["args"]
     print("V6 Chat DB esterno: %s@%s:%s/%s (password %d caratteri)" % (
