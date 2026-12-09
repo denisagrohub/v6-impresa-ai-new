@@ -302,3 +302,16 @@ h1, h2, h3, h4, h5, h6 {
 .email-hub-scroll::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   V6 Chat: quando l'app chat è montata, sfondo pagina viola e niente
+   overscroll — prima, trascinando la pagina verso l'alto, si vedeva
+   la banda chiara del body sotto l'app ( brutta soprattutto da PWA ).
+   ═══════════════════════════════════════════════════════════════════════ */
+html:has(.v6-chat-shell) {
+  background: #1e1b4b;
+  overscroll-behavior: none;
+}
+body:has(.v6-chat-shell) {
+  background: #1e1b4b;
+}
