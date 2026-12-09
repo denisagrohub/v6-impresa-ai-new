@@ -311,7 +311,11 @@ h1, h2, h3, h4, h5, h6 {
 html:has(.v6-chat-shell) {
   background: #1e1b4b;
   overscroll-behavior: none;
+  height: 100%;
+  overflow: hidden;
 }
 body:has(.v6-chat-shell) {
   background: #1e1b4b;
+  height: 100%;
+  overflow: hidden;
 }

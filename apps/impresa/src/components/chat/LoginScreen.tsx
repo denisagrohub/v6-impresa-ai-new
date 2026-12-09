@@ -84,7 +84,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4 v6-chat-shell">
+    <div className="flex min-h-[100dvh] items-center justify-center overflow-hidden bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4 v6-chat-shell">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
           <img

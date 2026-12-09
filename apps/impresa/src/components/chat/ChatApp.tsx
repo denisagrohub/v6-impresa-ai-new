@@ -808,7 +808,7 @@ export default function ChatApp({ initialSession }: Props) {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden v6-chat-shell">
+    <div className="flex h-[100dvh] overflow-hidden v6-chat-shell">
       {organizzazione && session && (
         <OrganizzazioneDialog
           chi={chi}
