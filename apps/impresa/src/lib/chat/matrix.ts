@@ -167,6 +167,17 @@ export interface TimelineEvent {
 /* Cache degli URL blob degli allegati (per <audio>/<img> senza ri-scaricare). */
 const urlAllegatiCache = new Map<string, string>();
 
+/* La rubrica e il registro portano spesso il localpart ('denis.deste'), ma
+ * Synapse vuole l'mxid completo negli inviti: completiamo col dominio del
+ * nostro stesso account (stesso homeserver). */
+function completaMxid(u: string, selfMxid: string): string {
+  const s = String(u || '').trim().toLowerCase();
+  if (!s) return s;
+  if (s.startsWith('@') && s.includes(':')) return s;
+  const dominio = selfMxid.slice(selfMxid.indexOf(':') + 1) || '';
+  return '@' + s.replace(/^@/, '') + (dominio ? ':' + dominio : '');
+}
+
 export class V6ChatClient {
   private session: Session;
   private syncSince: string | null = null;
@@ -298,7 +309,7 @@ export class V6ChatClient {
       name: displayName(userId),
       preset: 'trusted_private_chat',
       is_direct: true,
-      invite: [userId],
+      invite: [completaMxid(userId, this.session.userId)],
     });
     return data.room_id;
   }
@@ -715,7 +726,7 @@ export class V6ChatClient {
       topic: opts.topic || '',
       visibility: 'private',
       preset: 'private_chat',
-      invite: (opts.invitati || []).filter(Boolean),
+      invite: (opts.invitati || []).filter(Boolean).map((u) => completaMxid(u, this.session.userId)),
       initial_state: [],
     });
     if (opts.parentId) {
@@ -743,7 +754,8 @@ export class V6ChatClient {
   }): Promise<string> {
     const users: Record<string, number> = { [this.session.userId]: 100 };
     for (const m of opts.moderatori || []) {
-      if (m && m !== this.session.userId) users[m] = 100;
+      const mxid = completaMxid(m, this.session.userId);
+      if (mxid && mxid !== this.session.userId) users[mxid] = 100;
     }
     const data = await this.post<{ room_id: string }>('/_matrix/client/v3/createRoom', {
       name: opts.name,
@@ -756,7 +768,7 @@ export class V6ChatClient {
         opts.tipo
           ? [{ type: 'it.v6.tipo', state_key: '', content: { tipo: opts.tipo } }]
           : [],
-      invite: (opts.invitati || []).filter(Boolean),
+      invite: (opts.invitati || []).filter(Boolean).map((u) => completaMxid(u, this.session.userId)),
       power_level_content_override: {
         users_default: 0,
         events_default: 0,
