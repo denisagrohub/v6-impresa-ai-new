@@ -84,7 +84,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4 v6-chat-shell">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-600 shadow-hover">

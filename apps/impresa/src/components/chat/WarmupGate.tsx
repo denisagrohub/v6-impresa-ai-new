@@ -43,7 +43,7 @@ export default function WarmupGate({ homeserver, children }: Props) {
   if (ready) return <>{children}</>;
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4 v6-chat-shell">
       <div className="flex flex-col items-center gap-7">
         <div className="flex items-baseline select-none" aria-label="V6 Chat">
           <span className="v6-letter text-6xl font-black tracking-tight text-white">V</span>
