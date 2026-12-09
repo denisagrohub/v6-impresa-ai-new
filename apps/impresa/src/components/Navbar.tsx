@@ -48,6 +48,10 @@ export default function Navbar() {
     window.location.href = "/login";
   };
 
+  /* V6 Chat e' un'app a parte (anche installabile): niente topbar del sito.
+   * Il controllo sta DOPO gli hook per non violare le regole di React. */
+  if (pathname?.startsWith("/chat")) return null;
+
   return (
     <nav className="sticky top-0 z-50 bg-white shadow-md border-b border-gray-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
