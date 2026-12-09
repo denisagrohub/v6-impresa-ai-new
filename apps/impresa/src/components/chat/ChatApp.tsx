@@ -22,6 +22,7 @@ import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
 import {
   assegnaRuolo,
   chiSono,
+  creaAgente,
   creaUtenteEsterno,
   esportaChatPdf,
   etichettaRuolo,
@@ -807,7 +808,7 @@ export default function ChatApp({ initialSession }: Props) {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden v6-chat-shell">
+    <div className="flex h-[100dvh] overflow-hidden v6-chat-shell">
       {organizzazione && session && (
         <OrganizzazioneDialog
           chi={chi}
@@ -2883,6 +2884,10 @@ function OrganizzazioneDialog({ chi, token, onChiudi, onAssegnato }: Organizzazi
           </div>
         )}
 
+        {chi?.puoGestireRuoli && (
+          <CreaUtentePanel chi={chi} token={token} onCreato={onAssegnato} />
+        )}
+
         {chi?.ruolo === 'superadmin' && (
           <AiRepartiPanel chi={chi} token={token} onSalvato={onAssegnato} />
         )}
@@ -2895,6 +2900,151 @@ function OrganizzazioneDialog({ chi, token, onChiudi, onAssegnato }: Organizzazi
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface CreaUtentePanelProps {
+  chi: ChiSono;
+  token: string;
+  onCreato: () => void;
+}
+
+/* Crea un nuovo utente interno: nome utente ed email si possono prendere da
+ * un contatto del telefono (se c'e' la rubrica) o scriverli a mano; la
+ * password si genera e si puo' rigenerare. Con l'email le credenziali
+ * partono da sole verso il nuovo agente. */
+function CreaUtentePanel({ chi, token, onCreato }: CreaUtentePanelProps) {
+  const [nome, setNome] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState(() => generaPassword());
+  const [ruolo, setRuolo] = useState<Ruolo>('agente');
+  const [reparto, setReparto] = useState('');
+  const [creando, setCreando] = useState(false);
+  const [esito, setEsito] = useState<{ ok: boolean; testo: string } | null>(null);
+  const [rubricaOk] = useState(() => rubricaDisponibile());
+
+  const opzioni = ruoliAssegnabili(chi.ruolo).filter((r) => r === 'agente' || r === 'chief' || r === 'admin');
+  const serveReparto = ruolo === 'admin' || ruolo === 'chief';
+  const valido = nome.trim().length >= 2 && (!serveReparto || reparto.trim().length > 0) && password.length >= 8;
+
+  async function daiContatti() {
+    const c = await scegliContattoTelefono();
+    if (!c) return;
+    const username = nomeUtenteDaContatto(c.nome, c.email);
+    if (username) setNome(username);
+    if (c.email) setEmail(c.email);
+  }
+
+  async function salva() {
+    if (creando || !valido) return;
+    setCreando(true);
+    setEsito(null);
+    const res = await creaAgente(token, {
+      nome: nome.trim(),
+      password,
+      email: email.trim() || undefined,
+      ruolo,
+      reparto: serveReparto ? reparto.trim() : '',
+    });
+    setCreando(false);
+    if (res.ok && res.utente) {
+      setEsito({
+        ok: true,
+        testo:
+          email.trim() && res.emailInviata
+            ? `Account creato: credenziali inviate via email a ${email.trim()}.`
+            : `Account creato: ${res.utente.replace(/^@/, '').split(':')[0]} / ${res.password || password}`,
+      });
+      setNome('');
+      setEmail('');
+      setPassword(generaPassword());
+      setRuolo('agente');
+      setReparto('');
+      onCreato();
+    } else {
+      setEsito({ ok: false, testo: res.error || 'Creazione non riuscita' });
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-brand-border p-4">
+      <h3 className="text-sm font-bold text-violet-900">Crea nuovo utente</h3>
+      <p className="mt-1 text-xs leading-snug text-brand-muted">
+        Prendi nome ed email dalla rubrica del telefono o scrivili a mano: l&apos;account viene creato subito e, con
+        l&apos;email, le credenziali partono da sole.
+      </p>
+
+      {rubricaOk && (
+        <button type="button" onClick={daiContatti} className="btn-ghost mt-3 w-full">
+          📇 Scegli dai contatti del telefono
+        </button>
+      )}
+
+      <div className="mt-3 grid gap-2.5">
+        <input
+          type="text"
+          className="input-field"
+          placeholder="Nome utente (es. marco.rossi)"
+          value={nome}
+          onChange={(e) => setNome(e.target.value.toLowerCase())}
+          maxLength={40}
+        />
+        <input
+          type="email"
+          className="input-field"
+          placeholder="Email per le credenziali (opzionale)"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          maxLength={120}
+        />
+        <div className="flex gap-2">
+          <input
+            type="text"
+            className="input-field flex-1 font-mono text-sm"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            maxLength={40}
+          />
+          <button type="button" onClick={() => setPassword(generaPassword())} className="btn-ghost shrink-0">
+            ↻
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <select value={ruolo} onChange={(e) => setRuolo(e.target.value as Ruolo)} className="input-field w-auto flex-1 py-2 text-sm">
+            {opzioni.map((r) => (
+              <option key={r} value={r}>
+                {etichettaRuolo(r)}
+              </option>
+            ))}
+          </select>
+          {serveReparto && (
+            <input
+              type="text"
+              className="input-field flex-1"
+              placeholder="Reparto"
+              value={reparto}
+              onChange={(e) => setReparto(e.target.value)}
+              maxLength={40}
+            />
+          )}
+        </div>
+      </div>
+
+      <button type="button" onClick={salva} disabled={!valido || creando} className="btn-primary mt-3 w-full disabled:opacity-50">
+        {creando ? 'Creazione…' : 'Crea e invia credenziali'}
+      </button>
+
+      {esito && (
+        <div
+          className={`mt-2.5 rounded-lg px-3 py-2 text-xs leading-snug ${
+            esito.ok ? 'bg-violet-600/10 text-violet-900' : 'bg-red-500/10 text-red-700'
+          }`}
+        >
+          {esito.testo}
+        </div>
+      )}
     </div>
   );
 }
