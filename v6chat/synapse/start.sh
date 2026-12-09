@@ -71,13 +71,16 @@ if _env_secret:
 _db_url = os.environ.get("SYNAPSE_DATABASE_URL") or os.environ.get("V6CHAT_DATABASE_URL")
 if _db_url:
     from urllib.parse import urlsplit, unquote
+    # Incollare da telefono puo' introdurre spazi o a-capo invisibili:
+    # una URL non contiene mai spazi, quindi li rimuoviamo tutti.
+    _db_url = "".join(_db_url.split())
     _u = urlsplit(_db_url)
     config["database"] = {
         "name": "psycopg2",
         "args": {
-            "user": unquote(_u.username or ""),
-            "password": unquote(_u.password or ""),
-            "host": _u.hostname or "",
+            "user": unquote(_u.username or "").strip(),
+            "password": unquote(_u.password or "").strip(),
+            "host": (_u.hostname or "").strip(),
             "port": _u.port or 5432,
             "dbname": (_u.path or "/").lstrip("/"),
             "sslmode": "require",
@@ -85,6 +88,10 @@ if _db_url:
             "cp_max": 5,
         },
     }
+    _db_args = config["database"]["args"]
+    print("V6 Chat DB esterno: %s@%s:%s/%s (password %d caratteri)" % (
+        _db_args["user"], _db_args["host"], _db_args["port"],
+        _db_args["dbname"], len(_db_args["password"])))
 
 config["retention"] = {
     "enabled": True,
