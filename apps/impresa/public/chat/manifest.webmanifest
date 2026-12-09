@@ -11,15 +11,15 @@
   "theme_color": "#2e1065",
   "icons": [
     {
-      "src": "/chat/icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/chat/icons/icon.png",
+      "sizes": "512x512 192x192 1254x1254",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/chat/icons/icon-maskable.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/chat/icons/icon-maskable.png",
+      "sizes": "512x512 192x192 1254x1254",
+      "type": "image/png",
       "purpose": "maskable"
     }
   ]
