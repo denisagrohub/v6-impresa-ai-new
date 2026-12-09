@@ -1,5 +1,5 @@
-const CACHE_NAME = 'v6chat-shell-v9';
-const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/icons/icon.svg'];
+const CACHE_NAME = 'v6chat-shell-v10';
+const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/chat/icons/icon.png', '/chat/icons/icon-maskable.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -32,8 +32,8 @@ self.addEventListener('push', (event) => {
       body: data.body || 'Nuovo messaggio in V6 Chat',
       tag: data.tag,
       renotify: true,
-      icon: '/icons/icon.svg',
-      badge: '/icons/icon.svg',
+      icon: '/chat/icons/icon.png',
+      badge: '/chat/icons/icon-maskable.png',
       data: { roomId: data.roomId },
     }),
   );
