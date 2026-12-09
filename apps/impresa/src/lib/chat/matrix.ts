@@ -247,8 +247,10 @@ export class V6ChatClient {
       if (content.tipo) info.tipo = content.tipo;
     }
     for (const ev of events['m.room.create'] || []) {
-      const content = (ev as { content?: { room_type?: string } }).content || {};
-      info.isSpace = content.room_type === 'm.space';
+      /* createRoom mette il flag space in content.type; alcuni client/server
+       * usano la variante room_type: accettiamo entrambe. */
+      const content = (ev as { content?: { type?: string; room_type?: string } }).content || {};
+      info.isSpace = content.type === 'm.space' || content.room_type === 'm.space';
     }
     for (const ev of events['m.room.name'] || []) {
       const content = (ev as { content?: { name?: string } }).content || {};

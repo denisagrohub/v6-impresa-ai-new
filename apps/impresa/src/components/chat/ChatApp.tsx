@@ -84,6 +84,7 @@ export default function ChatApp({ initialSession }: Props) {
   const [debriefManuale, setDebriefManuale] = useState<string | null>(null);
   const [debriefInCorso, setDebriefInCorso] = useState(false);
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
+  const [nuovaChatSpaceId, setNuovaChatSpaceId] = useState<string | null>(null);
   const [organizzazione, setOrganizzazione] = useState(false);
   const [dispositiviOpen, setDispositiviOpen] = useState(false);
   const [ricerca, setRicerca] = useState(false);
@@ -561,23 +562,19 @@ export default function ChatApp({ initialSession }: Props) {
     if (!res.ok) setError(res.error || 'Export non riuscito');
   }
 
-  async function handleCreateChatInSpace(spaceId: string) {
+  /* Il nome arriva dal dialogo: window.prompt è soppresso dalle PWA
+   * installate in modalità standalone e la creazione sembrava non funzionare. */
+  async function handleCreateChatInSpace(spaceId: string, name: string) {
     if (!clientRef.current) return;
-    const name = window.prompt('Nome della nuova chat di lavoro (es. accessondata room):');
-    if (!name) return;
-    try {
-      /* Il bot entra in ogni nuova chat: è lui che prepara i debrief. */
-      const roomId = await clientRef.current.createRoom({
-        name,
-        parentId: spaceId,
-        invitati: chi?.bot ? [chi.bot] : [],
-      });
-      await refreshRoomInfo(roomId);
-      await refreshRoomInfo(spaceId);
-      setView({ kind: 'chat', roomId });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Creazione non riuscita');
-    }
+    /* Il bot entra in ogni nuova chat: è lui che prepara i debrief. */
+    const roomId = await clientRef.current.createRoom({
+      name,
+      parentId: spaceId,
+      invitati: chi?.bot ? [chi.bot] : [],
+    });
+    await refreshRoomInfo(roomId);
+    await refreshRoomInfo(spaceId);
+    setView({ kind: 'chat', roomId });
   }
 
   /* Ricarica la cronologia dopo un evento che aggiunge messaggi (call,
@@ -872,7 +869,7 @@ export default function ChatApp({ initialSession }: Props) {
             onApriOrganizzazione={() => setOrganizzazione(true)}
             onOpenRoom={openRoom}
             onOpenTavolo={(id) => setView({ kind: 'tavoli', spaceId: id || null })}
-            onCreateChat={() => view.spaceId && handleCreateChatInSpace(view.spaceId)}
+            onCreateChat={() => view.spaceId && setNuovaChatSpaceId(view.spaceId)}
           />
         )}
 
@@ -891,6 +888,16 @@ export default function ChatApp({ initialSession }: Props) {
             token={session.accessToken}
             onApriChat={(roomId) => void openRoom(roomId)}
             onOpenSidebar={() => setSidebarOpen(true)}
+          />
+        )}
+
+        {nuovaChatSpaceId && (
+          <NuovaChatDialog
+            onChiudi={() => setNuovaChatSpaceId(null)}
+            onCrea={async (nome) => {
+              await handleCreateChatInSpace(nuovaChatSpaceId, nome);
+              setNuovaChatSpaceId(null);
+            }}
           />
         )}
 
@@ -2558,6 +2565,63 @@ interface NuovoTavoloDialogProps {
  * descrizione, agenti scelti dalla rubrica (con il loro livello) e, per i
  * tavoli bianchi, la controparte esterna (l'account viene creato al momento:
  * la registrazione pubblica dell'homeserver è chiusa). */
+function NuovaChatDialog({ onChiudi, onCrea }: { onChiudi: () => void; onCrea: (nome: string) => Promise<void> }) {
+  const [nome, setNome] = useState('');
+  const [errore, setErrore] = useState<string | null>(null);
+  const [creando, setCreando] = useState(false);
+
+  async function crea() {
+    if (!nome.trim() || creando) return;
+    setErrore(null);
+    setCreando(true);
+    try {
+      await onCrea(nome.trim());
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Creazione non riuscita');
+      setCreando(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">Nuova chat di lavoro</h2>
+        <p className="mt-1 text-sm text-brand-muted">Il titolo è il lavoro che state per fare.</p>
+        <div className="mt-4">
+          <label htmlFor="chat-nome" className="mb-1 block text-sm font-medium text-violet-900">
+            Nome della chat
+          </label>
+          <input
+            id="chat-nome"
+            type="text"
+            className="input-field"
+            placeholder="Es. accessondata room"
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void crea();
+            }}
+            maxLength={80}
+            autoFocus
+          />
+        </div>
+        {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={creando}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" onClick={() => void crea()} disabled={!nome.trim() || creando}>
+            {creando ? 'Creazione…' : 'Crea chat'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function NuovoTavoloDialog({ chi, onChiudi, onCrea }: NuovoTavoloDialogProps) {
   const [nome, setNome] = useState('');
   const [descrizione, setDescrizione] = useState('');
