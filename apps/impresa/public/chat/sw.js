@@ -1,4 +1,4 @@
-const CACHE_NAME = 'v6chat-shell-v8';
+const CACHE_NAME = 'v6chat-shell-v9';
 const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {
