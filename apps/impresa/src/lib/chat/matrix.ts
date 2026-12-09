@@ -279,6 +279,14 @@ export class V6ChatClient {
         }
       }
     }
+    /* Le chat senza titolo (vecchie dirette, chat interne) non devono comparire
+     * come ID grezzi nel menu: se siamo in due si chiama come l'altra persona,
+     * se siamo in piu' di due e' una chat di gruppo. */
+    if (info.name === roomId) {
+      const altri = (info.membri || []).filter((m) => m !== this.userId);
+      if (altri.length === 1) info.name = displayName(altri[0]);
+      else if (info.membri && info.membri.length > 2) info.name = 'Chat di gruppo';
+    }
     return info;
   }
 
