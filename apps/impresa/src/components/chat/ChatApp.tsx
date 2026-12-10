@@ -29,6 +29,16 @@ import LoginScreen from './LoginScreen';
 import QRCode from 'qrcode';
 import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
 import {
+  IMPOSTAZIONI_DEFAULT,
+  Impostazioni,
+  leggiImpostazioni,
+  notificaDesktop,
+  salvaImpostazioni,
+  suonaNotifica,
+  suonaTono,
+  TONI,
+} from '@/lib/chat/impostazioni';
+import {
   assegnaRuolo,
   chiSono,
   creaAgente,
@@ -42,6 +52,7 @@ import {
   linkCalendario,
   listaCallV6,
   preparaDebrief,
+  richiediRiassunto,
   programmaCall,
   programmaMessaggio,
   ruoliAssegnabili,
@@ -102,6 +113,21 @@ export default function ChatApp({ initialSession }: Props) {
   const [archivio, setArchivio] = useState<string[]>([]);
   const [eliminaChatId, setEliminaChatId] = useState<string | null>(null);
   const [nuovoGruppo, setNuovoGruppo] = useState(false);
+  /* Lot A-E: fissati, inoltra, sondaggi, riassunto AI, profilo. */
+  const [fissati, setFissati] = useState<string[]>([]);
+  const [inoltraMsg, setInoltraMsg] = useState<ChatMessage | null>(null);
+  const [sondaggioAperto, setSondaggioAperto] = useState(false);
+  const [riassuntoInCorso, setRiassuntoInCorso] = useState(false);
+  const [riservatoFile, setRiservatoFile] = useState<File | null>(null);
+  const [riservatoRichiesta, setRiservatoRichiesta] = useState<ChatMessage | null>(null);
+  const [profiloAperto, setProfiloAperto] = useState(false);
+  const [profilo, setProfilo] = useState<{ nome?: string; avatarUrl?: string }>({});
+  /* Lotto F: impostazioni personali (tono notifica, vibrazione, silenzio
+   * notturno). Il ref serve perche' il long-poll chiude sul primo render. */
+  const [impostazioni, setImpostazioni] = useState<Impostazioni>(IMPOSTAZIONI_DEFAULT);
+  const [impostazioniOpen, setImpostazioniOpen] = useState(false);
+  const impostazioniRef = useRef(impostazioni);
+  impostazioniRef.current = impostazioni;
   const [organizzazione, setOrganizzazione] = useState(false);
   const [dispositiviOpen, setDispositiviOpen] = useState(false);
   const [ricerca, setRicerca] = useState(false);
@@ -193,6 +219,9 @@ export default function ChatApp({ initialSession }: Props) {
         for (const info of infos) map[info.id] = info;
         setRooms(map);
         setArchivio(await client.leggiArchivio());
+        client.profiloDi(client.userId).then((p) => {
+          if (!cancelled) setProfilo(p);
+        });
         setView({ kind: 'tavoli', spaceId: null });
         const hashRoom = typeof window !== 'undefined' ? window.location.hash.match(/^#room=(.+)$/) : null;
         if (hashRoom && joined.includes(decodeURIComponent(hashRoom[1]))) {
@@ -287,6 +316,22 @@ export default function ChatApp({ initialSession }: Props) {
                   if (!room) return prev;
                   return { ...prev, [room.id]: { ...room, lastActivity: ev.origin_server_ts || Date.now() } };
                 });
+                /* Lotto F: messaggio di un altro = suono + vibrazione (se le
+                 * impostazioni lo vogliono) e notifica di sistema se l'app e'
+                 * in background, come WhatsApp. Niente suono se la chat e'
+                 * muta o se l'utente la sta gia' guardando. */
+                if (ev.sender && ev.sender !== client.userId) {
+                  let muta = false;
+                  try {
+                    muta = window.localStorage.getItem(`v6chat.muto.${ev.room_id}`) === '1';
+                  } catch {
+                    muta = false;
+                  }
+                  const impost = impostazioniRef.current;
+                  suonaNotifica(impost, muta, openRoomRef.current === ev.room_id);
+                  const mittente = (ev.sender.split(':')[0] || '').replace('@', '');
+                  notificaDesktop(`V6 Chat \u00b7 ${mittente}`, ev.content?.body || 'Nuovo messaggio', impost.anteprima);
+                }
               } else if (ev.type?.startsWith('m.call.')) {
                 void gestoreChiamataRef.current?.gestisci(ev);
               } else if (['m.room.name', 'm.room.topic', 'm.space.child', 'm.room.member', 'm.room.create', 'it.v6.tipo'].includes(ev.type)) {
@@ -332,9 +377,14 @@ export default function ChatApp({ initialSession }: Props) {
     setView({ kind: 'chat', roomId });
     setMessages([]);
     setMessagesLoading(true);
+    setFissati([]);
     try {
-      const history = await clientRef.current.getMessages(roomId);
+      const [history, fiss] = await Promise.all([
+        clientRef.current.getMessages(roomId),
+        clientRef.current.leggiFissati(roomId),
+      ]);
       setMessages(history);
+      setFissati(fiss);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Errore nel caricamento dei messaggi');
     } finally {
@@ -730,9 +780,168 @@ export default function ChatApp({ initialSession }: Props) {
   async function handleScaricaAllegato(m: ChatMessage) {
     if (!clientRef.current || !m.allegato?.url) return;
     try {
+      if (m.allegato.cifrato) {
+        /* Allegato riservato: serve la passphrase del tavolo (S2). */
+        const roomId = m.roomId;
+        let passphrase = '';
+        try {
+          passphrase = window.localStorage.getItem(`v6chat.chiave.${roomId}`) || '';
+        } catch {
+          /* localStorage bloccato: chiediamo la passphrase ogni volta */
+        }
+        if (!passphrase) {
+          setRiservatoRichiesta(m);
+          return;
+        }
+        await clientRef.current.scaricaAllegatoCifrato(m.allegato.url, m.allegato.nome, passphrase, m.allegato.cifrato.iv, roomId);
+        return;
+      }
       await clientRef.current.scaricaAllegato(m.allegato.url, m.allegato.nome);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Download non riuscito');
+      setError('Download non riuscito: controlla la passphrase del documento riservato');
+    }
+  }
+
+  /* Allegato riservato (S2): cifra nel browser e invia; la passphrase resta
+   * sul dispositivo per i prossimi download di questa chat. */
+  async function handleAllegaRiservato(file: File, passphrase: string) {
+    if (view.kind !== 'chat' || !clientRef.current) return;
+    try {
+      window.localStorage.setItem(`v6chat.chiave.${view.roomId}`, passphrase);
+    } catch {
+      /* ok: la chiederemo di nuovo al download */
+    }
+    keepGatewayAwake();
+    const roomId = view.roomId;
+    const pending: ChatMessage = {
+      id: `pending-${Date.now()}`,
+      roomId,
+      sender: clientRef.current.userId,
+      body: '🔒 ' + file.name,
+      ts: Date.now(),
+      pending: true,
+      allegato: { nome: file.name, url: '', mimetype: 'application/octet-stream', size: file.size, msgtype: 'm.file' },
+    };
+    setMessages((prev) => [...prev, pending]);
+    try {
+      const inviato = await clientRef.current.inviaFileCifrato(roomId, file, passphrase);
+      setMessages((prev) => prev.map((x) => (x.id === pending.id ? inviato : x)));
+    } catch (err) {
+      setMessages((prev) => prev.filter((x) => x.id !== pending.id));
+      setError(err instanceof Error ? err.message : 'Cifratura o upload non riusciti');
+    }
+  }
+
+  /* Fixa (pin): la barra fissa in cima alla chat mostra il messaggio. */
+  async function handleFissa(m: ChatMessage) {
+    if (!clientRef.current || view.kind !== 'chat') return;
+    const roomId = view.roomId;
+    const giaFissato = fissati.includes(m.id);
+    const nuovo = giaFissato ? fissati.filter((id) => id !== m.id) : [...fissati, m.id];
+    setFissati(nuovo);
+    try {
+      await clientRef.current.fissaMessaggio(roomId, m.id, !giaFissato);
+    } catch (err) {
+      setFissati(fissati);
+      setError(err instanceof Error ? err.message : 'Fissaggio non riuscito (serve essere il creatore della chat)');
+    }
+  }
+
+  /* Inoltra: copia il testo del messaggio in un'altra chat (con prefisso). */
+  async function handleInoltra(destinazione: string) {
+    if (!clientRef.current || !inoltraMsg) return;
+    const m = inoltraMsg;
+    setInoltraMsg(null);
+    try {
+      await clientRef.current.sendMessage(destinazione, `↪ ${m.body}`);
+      await refreshRoomInfo(destinazione);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Inoltro non riuscito');
+    }
+  }
+
+  /* Sondaggio: evento timeline dedicato, i voti sono reazioni chiavate. */
+  async function handleCreaSondaggio(domanda: string, opzioni: string[]) {
+    if (!clientRef.current || view.kind !== 'chat') return;
+    await clientRef.current.inviaSondaggio(view.roomId, domanda, opzioni);
+    await ricaricaMessaggi(view.roomId);
+  }
+
+  /* Riassunto AI "cosa mi sono perso": il bot posta in chat il punto. */
+  async function handleRiassunto() {
+    if (view.kind !== 'chat' || !session || riassuntoInCorso) return;
+    const roomId = view.roomId;
+    setRiassuntoInCorso(true);
+    const res = await richiediRiassunto(session.accessToken, roomId);
+    setRiassuntoInCorso(false);
+    if (res.ok) {
+      await ricaricaMessaggi(roomId);
+    } else {
+      setError(res.error || 'Riassunto non riuscito');
+    }
+  }
+
+  /* Profilo: foto e nome visualizzato (Matrix profile, sincronizzati). */
+  async function handleImpostaAvatar(file: File) {
+    if (!clientRef.current) return;
+    await clientRef.current.impostaAvatar(file, file.name, file.type || 'image/png');
+    setProfilo((p) => ({ ...p, avatarUrl: 'aggiornato' }));
+    const nuovo = await clientRef.current!.profiloDi(clientRef.current!.userId);
+    setProfilo(nuovo);
+  }
+
+  async function handleImpostaNome(nome: string) {
+    if (!clientRef.current) return;
+    await clientRef.current.impostaNomeVisualizzato(nome);
+    setProfilo((p) => ({ ...p, nome }));
+  }
+
+  function chiaveRiservata(roomId: string): string {
+    try {
+      return window.localStorage.getItem(`v6chat.chiave.${roomId}`) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  /* Lotto F: salva le impostazioni personali (tono, vibrazione, silenzio
+   * notturno) su questo dispositivo. */
+  function handleImpostazioni(nuove: Impostazioni) {
+    setImpostazioni(nuove);
+    salvaImpostazioni(nuove);
+  }
+
+  /* Lotto A: voto di un sondaggio = reazione chiaviata, poi ricarico i contatori. */
+  async function handleVotaSondaggio(m: ChatMessage, opzione: string) {
+    if (!clientRef.current || view.kind !== 'chat' || !m.sondaggio) return;
+    try {
+      await clientRef.current.votaSondaggio(view.roomId, m.id, opzione);
+      await ricaricaMessaggi(view.roomId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Voto non registrato');
+    }
+  }
+
+  /* Lotto S2: download di un allegato riservato con la passphrase del dialog
+   * (arriva dal pannello di sblocco, non dal localStorage). */
+  async function handleScaricaCifrato(m: ChatMessage, passphrase: string) {
+    if (!clientRef.current || !m.allegato?.url) return;
+    try {
+      window.localStorage.setItem(`v6chat.chiave.${m.roomId}`, passphrase);
+    } catch {
+      /* ok: al prossimo download la ridomanderemo */
+    }
+    try {
+      await clientRef.current.scaricaAllegatoCifrato(
+        m.allegato.url,
+        m.allegato.nome,
+        passphrase,
+        m.allegato.cifrato?.iv || '',
+        m.roomId,
+      );
+    } catch {
+      setError('Passphrase errata o file non decifrabile');
     }
   }
 
@@ -848,6 +1057,8 @@ export default function ChatApp({ initialSession }: Props) {
         setPushState('na');
       }
     }
+    /* Lotto F: le impostazioni personali vivono in localStorage. */
+    setImpostazioni(leggiImpostazioni());
   }, []);
 
   useEffect(() => {
@@ -940,6 +1151,15 @@ export default function ChatApp({ initialSession }: Props) {
           setSidebarOpen(false);
           setDispositiviOpen(true);
         }}
+        onApriImpostazioni={() => {
+          setSidebarOpen(false);
+          setImpostazioniOpen(true);
+        }}
+        onApriProfilo={() => {
+          setSidebarOpen(false);
+          setImpostazioniOpen(true);
+        }}
+        comunicazioni={chi?.comunicazioni}
         onEnablePush={handleEnablePush}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -1075,6 +1295,24 @@ export default function ChatApp({ initialSession }: Props) {
             onProgrammaMessaggio={(testo, quando) => handleProgrammaMessaggio(view.roomId, testo, quando)}
             onFirmaSign={(m) => void handleFirmaSign(m)}
             risolutoreUrl={(mxc) => clientRef.current!.urlAllegato(mxc)}
+            /* Lotto A-E + F: fissati, inoltra, sondaggi, riassunto AI, allegati
+             * riservati, canale in sola lettura, profilo. */
+            fissati={fissati}
+            onFissa={(m) => void handleFissa(m)}
+            onInoltra={(m) => setInoltraMsg(m)}
+            onSondaggio={() => setSondaggioAperto(true)}
+            onRiassunto={() => void handleRiassunto()}
+            riassuntoInCorso={riassuntoInCorso}
+            solaLettura={
+              !!chi?.comunicazioni &&
+              chi.comunicazioni === view.roomId &&
+              chi?.ruolo !== 'superadmin' &&
+              chi?.ruolo !== 'admin' &&
+              chi?.ruolo !== 'chief'
+            }
+            onAllegaRiservato={(f, p) => handleAllegaRiservato(f, p)}
+            onVotaSondaggio={(m, o) => void handleVotaSondaggio(m, o)}
+            nascondiExport={chi?.ruolo === 'esterno'}
           />
         )}
 
@@ -1133,6 +1371,57 @@ export default function ChatApp({ initialSession }: Props) {
 
         {qrInvito && <QrInvitoDialog dati={qrInvito} onChiudi={() => setQrInvito(null)} />}
 
+        {/* Lotto A-E + F: sondaggi, inoltro, profilo/impostazioni, sblocco allegati riservati. */}
+        {sondaggioAperto && view.kind === 'chat' && (
+          <SondaggioDialog
+            onChiudi={() => setSondaggioAperto(false)}
+            onCrea={async (domanda, opzioni) => {
+              await handleCreaSondaggio(domanda, opzioni);
+              setSondaggioAperto(false);
+            }}
+          />
+        )}
+
+        {inoltraMsg && (
+          <InoltraDialog
+            tavoli={tavoli}
+            rooms={rooms}
+            chatDirette={standaloneRooms.filter((r) => !archivio.includes(r.id))}
+            onChiudi={() => setInoltraMsg(null)}
+            onInoltra={(dest) => void handleInoltra(dest)}
+          />
+        )}
+
+        {riservatoRichiesta && (
+          <RiservatoPassDialog
+            nome={riservatoRichiesta.allegato?.nome || 'documento'}
+            precompilata={chiaveRiservata(riservatoRichiesta.roomId)}
+            onChiudi={() => setRiservatoRichiesta(null)}
+            onConferma={(pass) => {
+              const m = riservatoRichiesta;
+              setRiservatoRichiesta(null);
+              void handleScaricaCifrato(m, pass);
+            }}
+          />
+        )}
+
+        {(impostazioniOpen || profiloAperto) && session && (
+          <ImpostazioniDialog
+            impostazioni={impostazioni}
+            profilo={profilo}
+            pushState={pushState}
+            pushAvailable={pushConfigured()}
+            userId={session.userId}
+            onChiudi={() => {
+              setImpostazioniOpen(false);
+              setProfiloAperto(false);
+            }}
+            onSalva={handleImpostazioni}
+            onImpostaAvatar={(f) => handleImpostaAvatar(f)}
+            onImpostaNome={(n) => handleImpostaNome(n)}
+          />
+        )}
+
         <audio ref={audioRef} autoPlay className="hidden" />
 
         {view.kind === 'chat' && !currentRoom && (
@@ -1169,8 +1458,11 @@ function Avatar({ userId, size = 'md' }: { userId: string; size?: 'sm' | 'md' })
 /* Trasforma gli URL in link cliccabili: i link di firma V6 Sign che il bot
  * posta in chat (catena agente -> chief -> controparte) devono poter essere
  * aperti con un tap, non copiati a mano. */
-function TestoConLink({ testo, mine, grande }: { testo: string; mine: boolean; grande?: boolean }) {
-  const pezzi = useMemo(() => String(testo || '').split(/(https?:\/\/[^\s<>"']+)/g), [testo]);
+function TestoConLink({ testo, mine, grande, evidenzia }: { testo: string; mine: boolean; grande?: boolean; evidenzia?: string[] }) {
+  /* Lotto A (menzioni): spezzo su URL e su @Nome; se il nome dopo la @
+   * corrisponde a un membro della chat lo evidenzio in viola. */
+  const pezzi = useMemo(() => String(testo || '').split(/(https?:\/\/[^\s<>"']+|@[\w.\-']+)/g), [testo]);
+  const nomi = evidenzia || [];
   return (
     <p className={`whitespace-pre-wrap break-words leading-snug ${grande ? 'text-[15px]' : ''}`}>
       {pezzi.map((p, i) =>
@@ -1184,6 +1476,18 @@ function TestoConLink({ testo, mine, grande }: { testo: string; mine: boolean; g
           >
             {p.length > 64 ? p.slice(0, 61) + '…' : p}
           </a>
+        ) : p.startsWith('@') && p.length > 1 ? (
+          (() => {
+            const senzaChiocciola = p.slice(1);
+            const trovato = nomi.some((n) => n.toLowerCase() === senzaChiocciola.toLowerCase());
+            return trovato ? (
+              <mark key={i} className={`rounded px-0.5 ${mine ? 'bg-white/25 text-white' : 'bg-violet-200 text-violet-900'}`}>
+                {p}
+              </mark>
+            ) : (
+              <span key={i}>{p}</span>
+            );
+          })()
         ) : (
           <span key={i}>{p}</span>
         )
@@ -1215,6 +1519,10 @@ interface SidebarProps {
   onApriCalendario: () => void;
   onApriRicerca: () => void;
   onApriDispositivi: () => void;
+  onApriImpostazioni?: () => void;
+  onApriProfilo?: () => void;
+  /* Canale aziendale "Comunicazioni" (Lotto E): voce fissa in cima alle chat. */
+  comunicazioni?: string;
   onEnablePush: () => void;
   open: boolean;
   onClose: () => void;
@@ -1245,6 +1553,9 @@ function Sidebar({
   onApriCalendario,
   onApriRicerca,
   onApriDispositivi,
+  onApriImpostazioni,
+  onApriProfilo,
+  comunicazioni,
   onEnablePush,
   open,
   onClose,
@@ -1353,6 +1664,38 @@ function Sidebar({
             </span>
             <span className="font-medium text-white">Cerca nei messaggi</span>
           </button>
+          {onApriImpostazioni && (
+            <button
+              onClick={onApriImpostazioni}
+              className="mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 text-white/80"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+                  />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </span>
+              <span className="font-medium text-white">Impostazioni</span>
+            </button>
+          )}
+          {comunicazioni && (
+            <button
+              onClick={() => onOpenRoom(comunicazioni)}
+              className="mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 text-white/80"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
+                </svg>
+              </span>
+              <span className="font-medium text-white">Comunicazioni</span>
+              <span className="ml-auto rounded-full bg-violet-600/30 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">Azienda</span>
+            </button>
+          )}
           <div className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/40">Tavoli</div>
           {tavoli.length === 0 && (
             <div className="px-2 pb-3 text-xs text-white/40">
@@ -1496,7 +1839,13 @@ function Sidebar({
 
         <div className="border-t border-white/10 px-4 py-3">
           <div className="flex items-center gap-3">
-            <Avatar userId={userId} />
+            <button
+              onClick={onApriProfilo}
+              title="Il mio profilo"
+              className="shrink-0 rounded-full transition hover:opacity-80"
+            >
+              <Avatar userId={userId} />
+            </button>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium text-white">{displayName(userId)}</div>
               <div className="truncate text-[11px] text-white/40">{userId}</div>
@@ -1763,6 +2112,18 @@ interface ChatViewProps {
   onProgrammaMessaggio: (testo: string, quando: number) => Promise<boolean>;
   onFirmaSign: (m: ChatMessage) => void;
   risolutoreUrl: (mxc: string) => Promise<string>;
+  /* Lotto A-E + F: fissati, inoltra, sondaggi, riassunto AI, allegati
+   * riservati, canale in sola lettura (Comunicazioni), esportazione. */
+  fissati: string[];
+  onFissa: (m: ChatMessage) => void;
+  onInoltra: (m: ChatMessage) => void;
+  onSondaggio: () => void;
+  onRiassunto: () => void;
+  riassuntoInCorso: boolean;
+  solaLettura: boolean;
+  onAllegaRiservato: (file: File, passphrase: string) => Promise<void> | void;
+  onVotaSondaggio: (m: ChatMessage, opzione: string) => void;
+  nascondiExport?: boolean;
 }
 
 const EMOJI_RAPIDI = ['👍', '❤️', '🎉'];
@@ -1815,6 +2176,9 @@ function AudioBolla({ mxc, risolutoreUrl }: { mxc: string; risolutoreUrl: (mxc: 
 function AzioniMessaggio({
   m,
   mine,
+  fissato,
+  onFissa,
+  onInoltra,
   onReagisci,
   onRispondi,
   onModifica,
@@ -1822,6 +2186,9 @@ function AzioniMessaggio({
 }: {
   m: ChatMessage;
   mine: boolean;
+  fissato: boolean;
+  onFissa: (m: ChatMessage) => void;
+  onInoltra: (m: ChatMessage) => void;
   onReagisci: (m: ChatMessage, emoji: string) => void;
   onRispondi: (m: ChatMessage) => void;
   onModifica: (m: ChatMessage) => void;
@@ -1836,6 +2203,17 @@ function AzioniMessaggio({
       ))}
       <button onClick={() => onRispondi(m)} className="rounded px-1 py-0.5 transition hover:bg-violet-900/5" title="Rispondi">
         ↩
+      </button>
+      {/* Lotto A: fissa in cima alla chat e inoltra in un'altra chat. */}
+      <button
+        onClick={() => onFissa(m)}
+        className={`rounded px-1 py-0.5 transition hover:bg-violet-900/5 ${fissato ? 'text-violet-600' : ''}`}
+        title={fissato ? 'Togli dalla barra fissa' : 'Fissa in cima alla chat'}
+      >
+        📌
+      </button>
+      <button onClick={() => onInoltra(m)} className="rounded px-1 py-0.5 transition hover:bg-violet-900/5" title="Inoltra in un'altra chat">
+        ➦
       </button>
       {mine && !m.pending && (
         <>
@@ -1920,6 +2298,16 @@ function ChatView({
   onProgrammaMessaggio,
   onFirmaSign,
   risolutoreUrl,
+  fissati,
+  onFissa,
+  onInoltra,
+  onSondaggio,
+  onRiassunto,
+  riassuntoInCorso,
+  solaLettura,
+  onAllegaRiservato,
+  onVotaSondaggio,
+  nascondiExport,
 }: ChatViewProps) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -1929,6 +2317,9 @@ function ChatView({
   const [inModifica, setInModifica] = useState<ChatMessage | null>(null);
   const [programmaAperto, setProgrammaAperto] = useState(false);
   const [registrando, setRegistrando] = useState(-1);
+  /* Lotto A-E + S2: allegato riservato (file + passphrase) e menzioni. */
+  const [riservatoAperto, setRiservatoAperto] = useState(false);
+  const [menzioneAperta, setMenzioneAperta] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const pezziRef = useRef<Blob[]>([]);
@@ -2024,6 +2415,22 @@ function ChatView({
 
   const durataFormattata = durataChiamata === null ? '' : `${Math.floor(durataChiamata / 60)}:${String(durataChiamata % 60).padStart(2, '0')}`;
 
+  /* Lotto A: barra fissati — il primo messaggio fissato della chat. */
+  const primoFissato = useMemo(() => messages.find((m) => fissati.includes(m.id)) || null, [messages, fissati]);
+  /* Lotto A: nomi dei membri per l'evidenziazione delle menzioni. */
+  const nomiMembri = useMemo(() => (room.membri || []).map(displayName), [room.membri]);
+  /* Menzioni: se il draft finisce con '@' propongo i membri della chat. */
+  const suggerimenti = useMemo(() => {
+    if (!draft.endsWith('@')) return [];
+    const base = nomiMembri.filter((n) => n && n.length > 1);
+    return base.slice(0, 6);
+  }, [draft, nomiMembri]);
+
+  function inserisciMenzione(nome: string) {
+    setDraft((d) => `${d}@${nome} `);
+    setMenzioneAperta(false);
+  }
+
   async function send() {
     if (!draft.trim() || sending) return;
     const body = draft;
@@ -2080,10 +2487,6 @@ function ChatView({
             </svg>
           )}
         </button>
-        <button onClick={onEsporta} className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5" title="Esporta la conversazione in PDF">
-          <span aria-hidden>⬇️</span>
-          <span className="ml-1 hidden sm:inline">Esporta</span>
-        </button>
         {room.encrypted && (
           <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-medium text-amber-700">Cifrata</span>
         )}
@@ -2129,7 +2532,45 @@ function ChatView({
             )}
           </>
         )}
+        {!solaLettura && (
+          <button
+            onClick={onRiassunto}
+            disabled={riassuntoInCorso}
+            className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5"
+            title="Riassunto AI: cosa e' stato detto finora, lo scrive il bot in chat"
+          >
+            <span aria-hidden>✨</span>
+            <span className="ml-1 hidden sm:inline">{riassuntoInCorso ? 'Riassumo…' : 'Riassunto'}</span>
+          </button>
+        )}
+        {!solaLettura && (
+          <button
+            onClick={onSondaggio}
+            className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5"
+            title="Crea un sondaggio per decidere insieme"
+          >
+            <span aria-hidden>📊</span>
+            <span className="ml-1 hidden sm:inline">Sondaggio</span>
+          </button>
+        )}
+        {!nascondiExport && (
+          <button onClick={onEsporta} className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5" title="Esporta la conversazione in PDF">
+            <span aria-hidden>⬇️</span>
+            <span className="ml-1 hidden sm:inline">Esporta</span>
+          </button>
+        )}
       </header>
+
+      {/* Lotto A: barra fissati — il messaggio importante resta in cima, come in Telegram. */}
+      {primoFissato && (
+        <div className="flex items-center gap-2 border-b border-brand-border bg-violet-100/70 px-4 py-1.5 text-xs">
+          <span aria-hidden>📌</span>
+          <span className="min-w-0 flex-1 truncate text-brand-text">
+            {primoFissato.body || primoFissato.allegato?.nome || 'Messaggio fissato'}
+          </span>
+          <span className="shrink-0 text-brand-muted">{displayName(primoFissato.sender)}</span>
+        </div>
+      )}
 
       <div className="scrollbar-thin flex-1 space-y-1 overflow-y-auto bg-violet-50 px-4 py-4">
         {loading && <div className="py-8 text-center text-sm text-brand-muted">Caricamento conversazione…</div>}
@@ -2143,6 +2584,11 @@ function ChatView({
           const day = formatDay(m.ts);
           const showDay = day !== lastDay;
           lastDay = day;
+
+          /* Lotto A: sondaggio — card con opzioni, conteggi e voto. */
+          if (m.tipo === 'sondaggio' && m.sondaggio) {
+            return <PollCard key={m.id} m={m} currentUserId={currentUserId} onVota={onVotaSondaggio} />;
+          }
 
           /* Debrief: card dedicata, ben visibile (è il documento che resta). */
           if (m.tipo === 'debrief') {
@@ -2279,7 +2725,7 @@ function ChatView({
                       <span className="line-clamp-2">{m.rispostaA.testo || '(non disponibile in pagina)'}</span>
                     </button>
                   )}
-                  <TestoConLink testo={m.body} mine={mine} grande />
+                  <TestoConLink testo={m.body} mine={mine} grande evidenzia={nomiMembri} />
                   <div className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${mine ? 'text-white/70' : 'text-brand-muted'}`}>
                     {m.modificato && <span>(modificato)</span>}
                     {formatTime(m.ts)}
@@ -2309,6 +2755,9 @@ function ChatView({
                 <AzioniMessaggio
                   m={m}
                   mine={mine}
+                  fissato={fissati.includes(m.id)}
+                  onFissa={onFissa}
+                  onInoltra={onInoltra}
                   onReagisci={onReagisci}
                   onRispondi={setRispostaA}
                   onModifica={setInModifica}
@@ -2367,6 +2816,27 @@ function ChatView({
         </div>
       )}
 
+      {/* Lotto A (menzioni): lista suggerimenti sopra la barra di scrittura. */}
+      {menzioneAperta && suggerimenti.length > 0 && (
+        <div className="mx-4 mb-1 flex flex-wrap gap-1.5 rounded-xl border border-brand-border bg-brand-card px-3 py-2 shadow-panel">
+          {suggerimenti.map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => inserisciMenzione(n)}
+              className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-700 transition hover:bg-violet-100"
+            >
+              @{n}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {solaLettura ? (
+        <div className="flex items-center justify-center gap-2 border-t border-brand-border bg-brand-card px-4 py-4 text-sm text-brand-muted">
+          <span aria-hidden>📢</span> Canale aziendale in sola lettura: qui scrivono amministrazione e chief.
+        </div>
+      ) : (
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -2409,6 +2879,14 @@ function ChatView({
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </button>
+        <button
+          type="button"
+          onClick={() => setRiservatoAperto(true)}
+          className="btn-ghost shrink-0 p-2"
+          title="Allegato riservato: cifrato nel browser, si apre solo con la passphrase"
+        >
+          🔒
+        </button>
         {registrando >= 0 ? (
           <div className="flex flex-1 items-center gap-2 rounded-lg bg-red-50 px-3 py-2">
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" />
@@ -2428,13 +2906,16 @@ function ChatView({
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
+                setMenzioneAperta(e.target.value.endsWith('@'));
                 onTyping();
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
+                  setMenzioneAperta(false);
                   void send();
                 }
+                if (e.key === 'Escape') setMenzioneAperta(false);
               }}
               rows={3}
               placeholder={`Scrivi in ${room.name}…`}
@@ -2464,6 +2945,7 @@ function ChatView({
           </svg>
         </button>
       </form>
+      )}
 
       {programmaAperto && (
         <ProgrammaMessaggioDialog
@@ -2475,6 +2957,17 @@ function ChatView({
               setProgrammaAperto(false);
               setDraft('');
             }
+          }}
+        />
+      )}
+
+      {/* Lotto S2: allegato riservato — file cifrato nel browser + passphrase. */}
+      {riservatoAperto && (
+        <AllegaRiservatoDialog
+          onChiudi={() => setRiservatoAperto(false)}
+          onInvia={async (file, passphrase) => {
+            setRiservatoAperto(false);
+            await onAllegaRiservato(file, passphrase);
           }}
         />
       )}
@@ -2909,6 +3402,553 @@ function NuovaChatDialog({ onChiudi, onCrea }: { onChiudi: () => void; onCrea: (
           </button>
           <button type="button" className="btn-primary" onClick={() => void crea()} disabled={!nome.trim() || creando}>
             {creando ? 'Creazione…' : 'Crea chat'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Lotto A: sondaggi ─────────────────────────────────────────────── */
+
+/* Card di un sondaggio: opzioni con conteggi dalle reazioni "📊 opzione",
+ * barra percentuale e voto con un tap (come WhatsApp). */
+function PollCard({
+  m,
+  currentUserId,
+  onVota,
+}: {
+  m: ChatMessage;
+  currentUserId: string;
+  onVota: (m: ChatMessage, opzione: string) => void;
+}) {
+  const sondaggio = m.sondaggio!;
+  const conteggi = sondaggio.opzioni.map((opzione) => {
+    const chiave = `📊 ${opzione}`;
+    return { opzione, count: m.reazioni?.[chiave]?.count || 0, mio: !!m.reazioni?.[chiave]?.mioEventId };
+  });
+  const totale = conteggi.reduce((s, c) => s + c.count, 0);
+  return (
+    <div className="flex items-start gap-2 px-1">
+      <div className="max-w-[85%] rounded-2xl border border-violet-600/30 bg-white px-3.5 py-2.5 shadow-panel">
+        <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-violet-600">📊 Sondaggio</div>
+        <p className="text-sm font-semibold text-violet-900">{sondaggio.domanda}</p>
+        <div className="mt-2 space-y-1.5">
+          {conteggi.map((c) => {
+            const perc = totale > 0 ? Math.round((c.count / totale) * 100) : 0;
+            return (
+              <button
+                key={c.opzione}
+                onClick={() => onVota(m, c.opzione)}
+                className={`block w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
+                  c.mio ? 'border-violet-600/60 bg-violet-50' : 'border-brand-border bg-brand-card hover:bg-violet-50'
+                }`}
+              >
+                <span className="flex items-center justify-between gap-2 text-xs">
+                  <span className="min-w-0 truncate font-medium text-brand-text">
+                    {c.mio ? '✅ ' : ''}
+                    {c.opzione}
+                  </span>
+                  <span className="shrink-0 text-brand-muted">{totale > 0 ? `${perc}% · ${c.count}` : ''}</span>
+                </span>
+                {totale > 0 && (
+                  <span className="mt-1 block h-1 w-full overflow-hidden rounded-full bg-brand-border">
+                    <span className="block h-full rounded-full bg-violet-500" style={{ width: `${perc}%` }} />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-1.5 flex items-center justify-between text-[10px] text-brand-muted">
+          <span>{totale === 0 ? 'Nessun voto' : `${totale} ${totale === 1 ? 'voto' : 'voti'}`}</span>
+          <span>{m.sender === currentUserId ? 'il tuo sondaggio' : displayName(m.sender)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Composizione di un sondaggio: domanda + 2-4 opzioni. */
+function SondaggioDialog({
+  onChiudi,
+  onCrea,
+}: {
+  onChiudi: () => void;
+  onCrea: (domanda: string, opzioni: string[]) => Promise<void>;
+}) {
+  const [domanda, setDomanda] = useState('');
+  const [opzioni, setOpzioni] = useState(['', '']);
+  const [creando, setCreando] = useState(false);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  const piene = opzioni.map((o) => o.trim()).filter(Boolean);
+  const valida = !!domanda.trim() && piene.length >= 2;
+
+  async function crea() {
+    if (!valida || creando) return;
+    setCreando(true);
+    setErrore(null);
+    try {
+      await onCrea(domanda.trim(), piene);
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Creazione non riuscita');
+      setCreando(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">Nuovo sondaggio</h2>
+        <p className="mt-1 text-sm text-brand-muted">Per decidere insieme, con un tap.</p>
+        <div className="mt-4">
+          <label htmlFor="sondaggio-domanda" className="mb-1 block text-sm font-medium text-violet-900">
+            Domanda
+          </label>
+          <input
+            id="sondaggio-domanda"
+            type="text"
+            className="input-field"
+            placeholder="Es. Concludiamo l'offerta al 12%?"
+            value={domanda}
+            onChange={(e) => setDomanda(e.target.value)}
+            maxLength={140}
+            autoFocus
+          />
+        </div>
+        <div className="mt-3 space-y-2">
+          {opzioni.map((o, i) => (
+            <input
+              key={i}
+              type="text"
+              className="input-field"
+              placeholder={`Opzione ${i + 1}`}
+              value={o}
+              maxLength={60}
+              onChange={(e) => setOpzioni((prev) => prev.map((p, j) => (j === i ? e.target.value : p)))}
+            />
+          ))}
+          {opzioni.length < 4 && (
+            <button type="button" className="btn-ghost w-full text-xs" onClick={() => setOpzioni((p) => [...p, ''])}>
+              + Aggiungi opzione
+            </button>
+          )}
+        </div>
+        {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={creando}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" onClick={() => void crea()} disabled={!valida || creando}>
+            {creando ? 'Invio…' : 'Invia sondaggio'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Inoltro di un messaggio: chat dirette + i tavoli con le loro chat. */
+function InoltraDialog({
+  tavoli,
+  rooms,
+  chatDirette,
+  onChiudi,
+  onInoltra,
+}: {
+  tavoli: RoomInfo[];
+  rooms: Record<string, RoomInfo>;
+  chatDirette: RoomInfo[];
+  onChiudi: () => void;
+  onInoltra: (roomId: string) => void;
+}) {
+  const [filtro, setFiltro] = useState('');
+  const f = filtro.trim().toLowerCase();
+  const match = (nome: string) => !f || nome.toLowerCase().includes(f);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[80vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">Inoltra in…</h2>
+        <input
+          type="text"
+          className="input-field mt-3"
+          placeholder="Cerca chat o tavolo…"
+          value={filtro}
+          onChange={(e) => setFiltro(e.target.value)}
+          autoFocus
+        />
+        <div className="mt-3 space-y-1">
+          {chatDirette.filter((r) => match(r.name)).map((r) => (
+            <button
+              key={r.id}
+              onClick={() => onInoltra(r.id)}
+              className="block w-full rounded-lg border border-brand-border px-3 py-2 text-left transition hover:bg-violet-50"
+            >
+              <span className="block truncate text-sm font-medium text-violet-900">💬 {r.name}</span>
+            </button>
+          ))}
+          {tavoli.map((t) => {
+            const figlie = t.childIds.map((cid) => rooms[cid]).filter(Boolean).filter((r) => match(r.name));
+            if (figlie.length === 0) return null;
+            return (
+              <div key={t.id}>
+                <div className="mt-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-brand-muted">{t.name}</div>
+                {figlie.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => onInoltra(r.id)}
+                    className="block w-full rounded-lg px-3 py-2 text-left text-sm transition hover:bg-violet-50"
+                  >
+                    <span className="truncate text-brand-text">{r.name}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-4 flex justify-end">
+          <button type="button" onClick={onChiudi} className="btn-ghost">
+            Annulla
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Lotto S2: allegati riservati ───────────────────────────────────── */
+
+/* Invio: si sceglie il file e la passphrase (cifratura AES-256-GCM nel
+ * browser: il server vede solo un blob). */
+function AllegaRiservatoDialog({
+  onChiudi,
+  onInvia,
+}: {
+  onChiudi: () => void;
+  onInvia: (file: File, passphrase: string) => Promise<void> | void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [passphrase, setPassphrase] = useState('');
+  const [invio, setInvio] = useState(false);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">🔒 Allegato riservato</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Il file viene cifrato nel browser con AES-256-GCM: nessuno senza la passphrase può leggerlo, nemmeno il server.
+        </p>
+        <input
+          type="file"
+          className="input-field mt-4"
+          onChange={(e) => setFile(e.target.files?.[0] || null)}
+        />
+        <label htmlFor="riservato-pass" className="mt-3 mb-1 block text-sm font-medium text-violet-900">
+          Passphrase (minimo 8 caratteri)
+        </label>
+        <input
+          id="riservato-pass"
+          type="password"
+          className="input-field"
+          value={passphrase}
+          onChange={(e) => setPassphrase(e.target.value)}
+          placeholder="Condividila di persona o a voce"
+        />
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={invio}>
+            Annulla
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!file || passphrase.length < 8 || invio}
+            onClick={async () => {
+              if (!file) return;
+              setInvio(true);
+              await onInvia(file, passphrase);
+              setInvio(false);
+            }}
+          >
+            {invio ? 'Cifro e invio…' : 'Cifra e invia'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Sblocco in ricezione: chiede la passphrase (precompilata se già salvata
+ * sul dispositivo per questa chat) e scarica il file decifrato. */
+function RiservatoPassDialog({
+  nome,
+  precompilata,
+  onChiudi,
+  onConferma,
+}: {
+  nome: string;
+  precompilata: string;
+  onChiudi: () => void;
+  onConferma: (passphrase: string) => void;
+}) {
+  const [passphrase, setPassphrase] = useState(precompilata);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-sm rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">🔒 Documento riservato</h2>
+        <p className="mt-1 truncate text-sm text-brand-muted">{nome}</p>
+        <input
+          type="password"
+          className="input-field mt-4"
+          placeholder="Passphrase del documento"
+          value={passphrase}
+          onChange={(e) => setPassphrase(e.target.value)}
+          autoFocus
+        />
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" disabled={!passphrase} onClick={() => onConferma(passphrase)}>
+            Scarica
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Lotto F: impostazioni personali ────────────────────────────────── */
+
+/* Pannello "Impostazioni" in stile WhatsApp/Telegram: profilo in cima,
+ * poi notifiche (tono, volume, vibrazione, anteprima, silenzio notturno)
+ * e stato delle push. Tutto salvato sul dispositivo. */
+function ImpostazioniDialog({
+  impostazioni,
+  profilo,
+  pushState,
+  pushAvailable,
+  userId,
+  onChiudi,
+  onSalva,
+  onImpostaAvatar,
+  onImpostaNome,
+}: {
+  impostazioni: Impostazioni;
+  profilo: { nome?: string; avatarUrl?: string };
+  pushState: 'off' | 'on' | 'blocked' | 'na';
+  pushAvailable: boolean;
+  userId: string;
+  onChiudi: () => void;
+  onSalva: (nuove: Impostazioni) => void;
+  onImpostaAvatar: (file: File) => void | Promise<void>;
+  onImpostaNome: (nome: string) => void | Promise<void>;
+}) {
+  const [bozza, setBozza] = useState(impostazioni);
+  const [nome, setNome] = useState(profilo.nome || '');
+  const avatarRef = useRef<HTMLInputElement | null>(null);
+  const [salvatoNome, setSalvatoNome] = useState(false);
+
+  function salva() {
+    onSalva(bozza);
+    onChiudi();
+  }
+
+  const etichettaPush =
+    pushState === 'on'
+      ? 'Attive: ricevi i messaggi anche a app chiusa'
+      : pushState === 'blocked'
+        ? 'Bloccate dal browser: sbloccale dalle impostazioni del sito'
+        : pushState === 'na'
+          ? 'Non disponibili su questo dispositivo'
+          : pushAvailable
+            ? 'Da attivare per ricevere i messaggi anche a app chiusa'
+            : 'Servono le chiavi push sul server: parlane con l\'amministrazione';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[90vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">Impostazioni</h2>
+
+        {/* Profilo: foto e nome visualizzato (sincronizzati su Matrix). */}
+        <div className="mt-4 flex items-center gap-3 rounded-xl border border-brand-border p-3">
+          <button
+            type="button"
+            onClick={() => avatarRef.current?.click()}
+            title="Cambia la foto profilo"
+            className="shrink-0 rounded-full transition hover:opacity-80"
+          >
+            <Avatar userId={userId} />
+          </button>
+          <input
+            ref={avatarRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void onImpostaAvatar(f);
+              if (avatarRef.current) avatarRef.current.value = '';
+            }}
+          />
+          <div className="min-w-0 flex-1">
+            <label htmlFor="profilo-nome" className="mb-1 block text-[11px] font-medium text-brand-muted">
+              Nome visualizzato (tocca la foto per cambiarla)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="profilo-nome"
+                type="text"
+                className="input-field flex-1"
+                value={nome}
+                maxLength={60}
+                onChange={(e) => {
+                  setNome(e.target.value);
+                  setSalvatoNome(false);
+                }}
+              />
+              <button
+                type="button"
+                className="btn-ghost px-2.5 text-xs"
+                disabled={!nome.trim() || nome === profilo.nome}
+                onClick={async () => {
+                  await onImpostaNome(nome.trim());
+                  setSalvatoNome(true);
+                }}
+              >
+                {salvatoNome ? 'Salvato ✓' : 'Salva'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Notifiche. */}
+        <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Notifiche</h3>
+        <div className="mt-2 space-y-1">
+          <label className="flex items-center justify-between rounded-lg px-1 py-2 text-sm text-brand-text">
+            Suono dei messaggi
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-violet-600"
+              checked={bozza.notifiche}
+              onChange={(e) => setBozza({ ...bozza, notifiche: e.target.checked })}
+            />
+          </label>
+          <div className="flex items-center justify-between gap-2 rounded-lg px-1 py-2 text-sm text-brand-text">
+            <span className="min-w-0">Tono</span>
+            <div className="flex items-center gap-2">
+              <select
+                className="input-field max-w-[190px] py-1.5 text-xs"
+                value={bozza.tono}
+                onChange={(e) => setBozza({ ...bozza, tono: e.target.value })}
+              >
+                {TONI.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nome}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn-ghost px-2 py-1.5 text-xs"
+                title="Ascolta il tono"
+                onClick={() => suonaTono(bozza.tono, bozza.volume)}
+              >
+                ▶
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-lg px-1 py-2 text-sm text-brand-text">
+            <span className="shrink-0">Volume</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.1}
+              value={bozza.volume}
+              onChange={(e) => setBozza({ ...bozza, volume: Number(e.target.value) })}
+              className="flex-1 accent-violet-600"
+            />
+          </div>
+          <label className="flex items-center justify-between rounded-lg px-1 py-2 text-sm text-brand-text">
+            Vibrazione (se il telefono lo permette)
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-violet-600"
+              checked={bozza.vibrazione}
+              onChange={(e) => setBozza({ ...bozza, vibrazione: e.target.checked })}
+            />
+          </label>
+          <label className="flex items-center justify-between rounded-lg px-1 py-2 text-sm text-brand-text">
+            Anteprima del messaggio nella notifica
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-violet-600"
+              checked={bozza.anteprima}
+              onChange={(e) => setBozza({ ...bozza, anteprima: e.target.checked })}
+            />
+          </label>
+          <div className="rounded-lg px-1 py-2">
+            <div className="flex items-center justify-between text-sm text-brand-text">
+              Silenzio notturno
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-violet-600"
+                checked={!!bozza.silenzioDa && !!bozza.silenzioA}
+                onChange={(e) =>
+                  setBozza({
+                    ...bozza,
+                    silenzioDa: e.target.checked ? '22:00' : '',
+                    silenzioA: e.target.checked ? '07:00' : '',
+                  })
+                }
+              />
+            </div>
+            {!!bozza.silenzioDa && (
+              <div className="mt-2 flex items-center gap-2 text-xs text-brand-muted">
+                dalle
+                <input
+                  type="time"
+                  className="input-field py-1 text-xs"
+                  value={bozza.silenzioDa}
+                  onChange={(e) => setBozza({ ...bozza, silenzioDa: e.target.value })}
+                />
+                alle
+                <input
+                  type="time"
+                  className="input-field py-1 text-xs"
+                  value={bozza.silenzioA}
+                  onChange={(e) => setBozza({ ...bozza, silenzioA: e.target.value })}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Notifiche di sistema (push) a app chiusa. */}
+        <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Notifiche a app chiusa</h3>
+        <p className="mt-1 px-1 text-xs leading-snug text-brand-muted">{etichettaPush}</p>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" onClick={salva}>
+            Salva
           </button>
         </div>
       </div>
@@ -3971,7 +5011,7 @@ function KpiView({ token, onOpenSidebar }: { token: string; onOpenSidebar: () =>
       </p>
 
       {kpi && (
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
           <div className="card-surface p-3 text-center">
             <div className="text-lg font-bold text-violet-900">{kpi.totali.debrief}</div>
             <div className="text-[11px] uppercase tracking-wide text-brand-muted">Attivita&apos; chiuse</div>
@@ -3983,6 +5023,15 @@ function KpiView({ token, onOpenSidebar }: { token: string; onOpenSidebar: () =>
           <div className="card-surface p-3 text-center">
             <div className="text-lg font-bold text-violet-900">{kpi.totali.messaggi}</div>
             <div className="text-[11px] uppercase tracking-wide text-brand-muted">Messaggi</div>
+          </div>
+          {/* Lotto B: esiti della fase trattativa (quando il server li manda). */}
+          <div className="card-surface p-3 text-center">
+            <div className="text-lg font-bold text-green-700">{kpi.totali.vinte ?? '—'}</div>
+            <div className="text-[11px] uppercase tracking-wide text-brand-muted">Trattative vinte</div>
+          </div>
+          <div className="card-surface p-3 text-center">
+            <div className="text-lg font-bold text-red-700">{kpi.totali.perse ?? '—'}</div>
+            <div className="text-[11px] uppercase tracking-wide text-brand-muted">Trattative perse</div>
           </div>
         </div>
       )}
@@ -4019,6 +5068,11 @@ function KpiView({ token, onOpenSidebar }: { token: string; onOpenSidebar: () =>
                 <span className="font-bold text-violet-900">{p.debriefChiusi}</span> attivita&apos; chiuse ·{' '}
                 <span className="font-semibold">{p.messaggi}</span> messaggi
               </div>
+              {(p.vinte ?? 0) > 0 && (
+                <div className="mt-1 text-xs font-semibold text-green-700">
+                  🏆 {p.vinte} trattativ{p.vinte === 1 ? 'a vinta' : 'e vinte'}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -4049,6 +5103,7 @@ function RigaKpi({ p, posizione }: { p: KpiPersona; posizione: number }) {
       <div className="shrink-0 text-right text-xs text-brand-text">
         <div>
           <span className="font-bold text-violet-900">{p.debriefChiusi}</span> chiuse
+          {(p.vinte ?? 0) > 0 && <span className="ml-1 font-semibold text-green-700">· 🏆 {p.vinte}</span>}
         </div>
         <div className="text-brand-muted">
           {p.messaggi} msg · {p.tavoliCreati} tavoli
@@ -4228,7 +5283,16 @@ function SezioneAudit({ chi, token }: { chi: ChiSono | null; token: string }) {
               {voci.slice(0, 30).map((v, i) => (
                 <li key={i} className="text-xs leading-snug text-brand-text">
                   <span className="font-semibold text-violet-900">{displayName(v.da || v.utente)}</span>{' '}
-                  {v.tipo === 'ruolo' ? 'ha assegnato' : 'ha configurato'}{' '}
+                  {/* Lotto S3: anche export, nuovi dispositivi e scadenze esterni. */}
+                  {v.tipo === 'ruolo'
+                    ? 'ha assegnato'
+                    : v.tipo === 'export'
+                      ? 'ha esportato'
+                      : v.tipo === 'dispositivo'
+                        ? 'nuovo dispositivo per'
+                        : v.tipo === 'scadenza'
+                          ? 'account esterno scaduto e disattivato:'
+                          : 'ha configurato'}{' '}
                   <span className="font-medium">{v.dettaglio}</span>
                   {v.tipo === 'ruolo' && <> a <span className="font-medium">{displayName(v.utente)}</span></>}
                   {v.ts > 0 && <span className="text-brand-muted"> · {new Date(v.ts).toLocaleString('it-IT')}</span>}

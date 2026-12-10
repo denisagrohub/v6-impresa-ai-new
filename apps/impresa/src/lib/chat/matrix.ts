@@ -39,8 +39,11 @@ export interface ChatMessage {
   ts: number;
   pending?: boolean;
   /* 'debrief' = riassunto della discussione (bot o manuale), 'call' = annuncio
-   * di call avviata/terminata. Assente = messaggio normale. */
-  tipo?: 'normale' | 'debrief' | 'call';
+   * di call avviata/terminata, 'sondaggio' = domanda con opzioni votabili.
+   * Assente = messaggio normale. */
+  tipo?: 'normale' | 'debrief' | 'call' | 'sondaggio';
+  /* Solo per tipo 'sondaggio': domanda e opzioni votabili (reazioni chiavate). */
+  sondaggio?: { domanda: string; opzioni: string[] };
   versione?: number;
   aggiornamento?: boolean;
   /* Solo per tipo 'call': azione speciale del bot, es. 'promemoria-debrief'
@@ -48,7 +51,7 @@ export interface ChatMessage {
   azione?: string;
   /* File allegato (m.file/m.image/m.audio/m.video): url e' mxc://, il download
    * passa dal homeserver col token di sessione (media autenticato). */
-  allegato?: { nome: string; url: string; mimetype: string; size: number; msgtype: string };
+  allegato?: { nome: string; url: string; mimetype: string; size: number; msgtype: string; cifrato?: { iv: string } };
   /* Messaggio a cui questo risponde (m.in_reply_to): autore e testo citati. */
   rispostaA?: { id: string; autore: string; testo: string };
   /* Reazioni aggregate per emoji: { emoji: { count, mioEventId } }. */
@@ -82,6 +85,7 @@ function targetRelazione(ev: { content?: { 'm.relates_to'?: { rel_type?: string;
 }
 
 const MSGTYPE_ALLEGATI = ['m.file', 'm.image', 'm.audio', 'm.video'];
+const TIPO_SONDAGGIO = 'it.v6.sondaggio';
 
 const SESSION_KEY = 'v6chat.session';
 
@@ -330,7 +334,7 @@ export class V6ChatClient {
   async getMessages(roomId: string, limit = 60): Promise<ChatMessage[]> {
     const data = await this.get<{ chunk?: unknown[] }>(
       `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=${limit}&filter=${encodeURIComponent(
-        '{"types":["m.room.message","m.reaction","m.room.redaction"]}',
+        '{"types":["m.room.message","m.reaction","m.room.redaction","' + TIPO_SONDAGGIO + '"]}',
       )}`,
     );
     const chunk = data.chunk || [];
@@ -353,6 +357,9 @@ export class V6ChatClient {
           azione?: string;
           'm.relates_to'?: { rel_type?: string; event_id?: string; key?: string; 'm.in_reply_to'?: { event_id?: string } };
           'm.new_content'?: { body?: string; msgtype?: string };
+          domanda?: unknown;
+          opzioni?: unknown;
+          v6cifrato?: { iv?: string };
         };
       };
       if (e.type === 'm.room.redaction') {
@@ -373,6 +380,21 @@ export class V6ChatClient {
         continue;
       }
       if (!e.event_id) continue;
+      /* Sondaggio: evento timeline dedicato, i voti sono reazioni chiavate. */
+      if (e.type === TIPO_SONDAGGIO) {
+        const contenuto = e.content as { domanda?: unknown; opzioni?: unknown } | undefined;
+        const opzioni = Array.isArray(contenuto?.opzioni) ? (contenuto!.opzioni as unknown[]).map(String) : [];
+        messaggi.set(e.event_id, {
+          id: e.event_id,
+          roomId,
+          sender: e.sender || '',
+          body: String(contenuto?.domanda || ''),
+          ts: (e as { origin_server_ts?: number }).origin_server_ts || Date.now(),
+          tipo: 'sondaggio',
+          sondaggio: { domanda: String(contenuto?.domanda || ''), opzioni },
+        });
+        continue;
+      }
       const rel = e.content?.['m.relates_to'];
       /* Le modifiche (m.replace) non sono messaggi: sostituiscono l'originale. */
       if (rel?.rel_type === 'm.replace') {
@@ -402,6 +424,7 @@ export class V6ChatClient {
             mimetype: e.content?.info?.mimetype || 'application/octet-stream',
             size: e.content?.info?.size || 0,
             msgtype,
+            cifrato: e.content?.v6cifrato && e.content.v6cifrato.iv ? { iv: String(e.content.v6cifrato.iv) } : undefined,
           }
         : undefined;
       const tipo: ChatMessage['tipo'] =
@@ -494,12 +517,7 @@ export class V6ChatClient {
   /* Scarica un allegato (mxc://) col token di sessione: Synapse serve media
    * autenticato, il link nudo non basterebbe. */
   async scaricaAllegato(mxcUrl: string, nome: string): Promise<void> {
-    const senza = mxcUrl.replace(/^mxc:\/\//, '');
-    const res = await fetch(`${this.session.baseUrl}/_matrix/client/v1/media/download/${senza}`, {
-      headers: { Authorization: `Bearer ${this.session.accessToken}` },
-    });
-    if (!res.ok) throw new Error('Download non riuscito');
-    const blob = await res.blob();
+    const blob = await this.scaricaBlob(mxcUrl);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -508,6 +526,239 @@ export class V6ChatClient {
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  /* Scarica l'allegato come Blob (senza salvare): serve ai file cifrati,
+   * che vanno decifrati nel browser prima del salvataggio. */
+  async scaricaBlob(mxcUrl: string): Promise<Blob> {
+    const senza = mxcUrl.replace(/^mxc:\/\//, '');
+    const res = await fetch(`${this.session.baseUrl}/_matrix/client/v1/media/download/${senza}`, {
+      headers: { Authorization: `Bearer ${this.session.accessToken}` },
+    });
+    if (!res.ok) throw new Error('Download non riuscito');
+    return res.blob();
+  }
+
+  /* Upload generico di un media (avatar, allegati cifrati): ritorna l'uri mxc. */
+  async caricaMedia(blob: Blob, nome: string, mimetype: string): Promise<string> {
+    const res = await fetch(
+      `${this.session.baseUrl}/_matrix/client/v3/media/upload?filename=${encodeURIComponent(nome)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.session.accessToken}`,
+          'Content-Type': mimetype || 'application/octet-stream',
+        },
+        body: blob,
+      },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.content_uri) throw new Error(data.error || 'Upload non riuscito');
+    return String(data.content_uri);
+  }
+
+  /* Allegato riservato: il file viene CIFRATO nel browser prima dell'upload
+   * (AES-GCM con chiave derivata dalla passphrase del tavolo). Sul server
+   * resta un blob illeggibile: nemmeno chi accede al DB lo apre. */
+  async inviaFileCifrato(
+    roomId: string,
+    file: File,
+    passphrase: string,
+  ): Promise<ChatMessage> {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error('File troppo grande: il limite è 10 MB');
+    }
+    const { cifraBlob } = await import('./cifrario');
+    const { blob, iv } = await cifraBlob(file, passphrase, roomId);
+    const mxc = await this.caricaMedia(blob, file.name + '.v6enc', 'application/octet-stream');
+    const txnId = nextTxnId();
+    const inviato = await this.put<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`,
+      {
+        msgtype: 'm.file',
+        body: '🔒 ' + file.name,
+        url: mxc,
+        info: { mimetype: 'application/octet-stream', size: blob.size },
+        v6cifrato: { kdf: 'pbkdf2-100k', iv },
+      },
+    );
+    return {
+      id: inviato.event_id,
+      roomId,
+      sender: this.session.userId,
+      body: '🔒 ' + file.name,
+      ts: Date.now(),
+      allegato: {
+        nome: file.name,
+        url: mxc,
+        mimetype: 'application/octet-stream',
+        size: blob.size,
+        msgtype: 'm.file',
+        cifrato: { iv },
+      },
+    };
+  }
+
+  /* Decifra e salva un allegato riservato (passphrase = quella del tavolo). */
+  async scaricaAllegatoCifrato(
+    mxcUrl: string,
+    nome: string,
+    passphrase: string,
+    iv: string,
+    roomId: string,
+  ): Promise<void> {
+    const { decifraBlob } = await import('./cifrario');
+    const blob = await this.scaricaBlob(mxcUrl);
+    const chiaro = await decifraBlob(blob, passphrase, roomId, iv);
+    const url = URL.createObjectURL(chiaro);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nome.replace(/^🔒 /, '');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  /* ── Messaggi fissati (pin): regole/indirizzi sempre in cima alla chat ── */
+
+  async leggiFissati(roomId: string): Promise<string[]> {
+    try {
+      const data = await this.get<{ pinned?: string[] }>(
+        `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.pinned_events/`,
+      );
+      return Array.isArray(data.pinned) ? data.pinned : [];
+    } catch {
+      return []; /* nessun pin (404) o niente permessi: elenco vuoto */
+    }
+  }
+
+  async fissaMessaggio(roomId: string, eventId: string, fissato: boolean): Promise<void> {
+    const correnti = await this.leggiFissati(roomId);
+    const nuovo = fissato
+      ? correnti.includes(eventId)
+        ? correnti
+        : [...correnti, eventId]
+      : correnti.filter((id) => id !== eventId);
+    await this.put(`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.pinned_events/`, {
+      pinned: nuovo,
+    });
+  }
+
+  /* ── Profili: foto e nome visualizzato (Matrix profile) ── */
+
+  async profiloDi(mxid: string): Promise<{ nome?: string; avatarUrl?: string }> {
+    try {
+      const data = await this.get<{ displayname?: string; avatar_url?: string }>(
+        `/_matrix/client/v3/profile/${encodeURIComponent(mxid)}`,
+      );
+      return { nome: data.displayname || undefined, avatarUrl: data.avatar_url || undefined };
+    } catch {
+      return {};
+    }
+  }
+
+  async impostaAvatar(file: Blob, nome: string, mimetype: string): Promise<void> {
+    const mxc = await this.caricaMedia(file, nome, mimetype);
+    await this.put(
+      `/_matrix/client/v3/profile/${encodeURIComponent(this.session.userId)}/avatar_url`,
+      { avatar_url: mxc },
+    );
+  }
+
+  async impostaNomeVisualizzato(nome: string): Promise<void> {
+    await this.put(
+      `/_matrix/client/v3/profile/${encodeURIComponent(this.session.userId)}/displayname`,
+      { displayname: nome },
+    );
+  }
+
+  /* ── Fase della trattativa sul tavolo (evento it.v6.fase) ── */
+
+  async leggiFaseTavolo(tavoloId: string): Promise<{ fase: string; esito: string } | null> {
+    try {
+      const data = await this.get<{ fase?: string; esito?: string }>(
+        `/_matrix/client/v3/rooms/${encodeURIComponent(tavoloId)}/state/it.v6.fase/${encodeURIComponent(tavoloId)}`,
+      );
+      return { fase: String(data.fase || ''), esito: String(data.esito || '') };
+    } catch {
+      return null; /* 404: fase mai impostata */
+    }
+  }
+
+  async impostaFaseTavolo(tavoloId: string, fase: string, esito: string): Promise<void> {
+    await this.put(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(tavoloId)}/state/it.v6.fase/${encodeURIComponent(tavoloId)}`,
+      { fase, esito, da: this.session.userId, ts: Date.now() },
+    );
+  }
+
+  /* ── Task del tavolo (eventi di stato it.v6.task/<id>) ── */
+
+  async leggiTask(tavoloId: string): Promise<Array<{ id: string; testo: string; assegnatoA: string; fatta: boolean; da: string; ts: number }>> {
+    const stato = await this.get<Array<{ type?: string; state_key?: string; content?: Record<string, unknown> }>>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(tavoloId)}/state`,
+    );
+    const tasks: Array<{ id: string; testo: string; assegnatoA: string; fatta: boolean; da: string; ts: number }> = [];
+    for (const ev of Array.isArray(stato) ? stato : []) {
+      if (ev.type !== 'it.v6.task' || !ev.state_key || !ev.content) continue;
+      const c = ev.content as Record<string, unknown>;
+      tasks.push({
+        id: ev.state_key,
+        testo: String(c.testo || ''),
+        assegnatoA: String(c.assegnatoA || ''),
+        fatta: !!c.fatta,
+        da: String(c.da || ''),
+        ts: Number(c.ts || 0),
+      });
+    }
+    return tasks.sort((a, b) => Number(a.fatta) - Number(b.fatta) || a.ts - b.ts);
+  }
+
+  async scriviTask(tavoloId: string, id: string, dati: { testo: string; assegnatoA: string; fatta: boolean }): Promise<void> {
+    await this.put(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(tavoloId)}/state/it.v6.task/${encodeURIComponent(id)}`,
+      { ...dati, da: this.session.userId, ts: Date.now() },
+    );
+  }
+
+  async cancellaTask(tavoloId: string, id: string): Promise<void> {
+    await this.put(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(tavoloId)}/state/it.v6.task/${encodeURIComponent(id)}`,
+      {},
+    );
+  }
+
+  /* ── Sondaggi: evento timeline it.v6.sondaggio, voto = reazione chiavata ── */
+
+  async inviaSondaggio(roomId: string, domanda: string, opzioni: string[]): Promise<string> {
+    const txnId = nextTxnId();
+    const inviato = await this.put<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(TIPO_SONDAGGIO)}/${txnId}`,
+      { domanda, opzioni },
+    );
+    return inviato.event_id;
+  }
+
+  async votaSondaggio(roomId: string, sondaggioId: string, opzione: string): Promise<void> {
+    await this.inviaReazione(roomId, sondaggioId, '📊 ' + opzione);
+  }
+
+  /* ── Livelli di potere: per la bacheca in sola lettura e i gate di fase ── */
+
+  async mioLivello(roomId: string): Promise<number> {
+    try {
+      const pl = await this.get<{
+        users?: Record<string, number>;
+        users_default?: number;
+      }>(
+        `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.power_levels/`,
+      );
+      const mio = pl.users && pl.users[this.session.userId];
+      return typeof mio === 'number' ? mio : (pl.users_default ?? 0);
+    } catch {
+      return 0;
+    }
   }
 
   /* Invio messaggio (o risposta quotata: m.in_reply_to + blockquote nel
