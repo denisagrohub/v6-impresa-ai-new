@@ -26,12 +26,15 @@ self.addEventListener('push', (event) => {
   } catch {
     data = {};
   }
-  const title = data.title || 'V6 Chat';
+  /* Il payload arriva dalla Push Gateway dell'API: {titolo, testo, roomId}.
+   * Accettiamo anche la variante title/body per compatibilita'. */
+  const title = data.titolo || data.title || 'V6 Chat';
   event.waitUntil(
     self.registration.showNotification(title, {
-      body: data.body || 'Nuovo messaggio in V6 Chat',
-      tag: data.tag,
+      body: data.testo || data.body || 'Nuovo messaggio in V6 Chat',
+      tag: data.roomId || data.tag,
       renotify: true,
+      silent: false,
       icon: '/chat/icons/icon.png',
       badge: '/chat/icons/icon-maskable.png',
       data: { roomId: data.roomId },

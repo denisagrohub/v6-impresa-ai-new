@@ -1,10 +1,7 @@
-export const PUSH_APP_ID = 'it.v6.chat.web';
-
-export function pushConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY && process.env.NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY,
-  );
-}
+/* Web Push lato PWA: chiede il permesso di notifica, si iscrive con la chiave
+ * VAPID pubblicata dall'API (POST /api/chat/push/chiave) e consegna
+ * l'abbonamento all'API (POST /api/chat/push/registra): e' poi l'API a salvarlo
+ * in account_data Matrix e a registrare il pusher su Synapse. */
 
 export function urlBase64ToUint8Array(base64: string): Uint8Array {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -17,15 +14,22 @@ export function urlBase64ToUint8Array(base64: string): Uint8Array {
   return output;
 }
 
-export function keepGatewayAwake(): void {
-  const gateway = process.env.NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY;
-  if (!gateway || typeof window === 'undefined') return;
-  fetch(`${gateway}/health`, { mode: 'no-cors' }).catch(() => undefined);
+/* La gateway push vive sull'API (https://host/_matrix/push/v1/notify):
+ * per tenere sveglio il servizio free di Render bussiamo alla sua /api/health. */
+export function keepGatewayAwake(gatewayUrl: string): void {
+  if (!gatewayUrl || typeof window === 'undefined') return;
+  try {
+    const salute = new URL(gatewayUrl).origin + '/api/health';
+    fetch(salute, { mode: 'no-cors' }).catch(() => undefined);
+  } catch {
+    /* URL di gateway malformato: silenzioso. */
+  }
 }
 
 export async function enablePush(
-  registerPusher: (subscriptionJson: string, gatewayUrl: string) => Promise<void>,
-): Promise<'granted' | 'denied' | 'unsupported'> {
+  chiaveVapid: string,
+  registra: (sottoscrizioneJson: string) => Promise<void>,
+): Promise<'granted' | 'denied' | 'unsupported' | 'errore'> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
     return 'unsupported';
   }
@@ -37,18 +41,21 @@ export async function enablePush(
     return 'denied';
   }
 
-  const registration = await navigator.serviceWorker.register('/chat/sw.js');
-  await navigator.serviceWorker.ready;
+  try {
+    const registration = await navigator.serviceWorker.register('/chat/sw.js');
+    await navigator.serviceWorker.ready;
 
-  const vapidKey = process.env.NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY as string;
-  const existing = await registration.pushManager.getSubscription();
-  const subscription =
-    existing ||
-    (await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(vapidKey) as BufferSource,
-    }));
+    const existing = await registration.pushManager.getSubscription();
+    const subscription =
+      existing ||
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(chiaveVapid) as BufferSource,
+      }));
 
-  await registerPusher(JSON.stringify(subscription), process.env.NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY as string);
-  return 'granted';
+    await registra(JSON.stringify(subscription));
+    return 'granted';
+  } catch {
+    return 'errore';
+  }
 }

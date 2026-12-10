@@ -653,3 +653,58 @@ export async function eliminaPerTutti(matrixToken: string, roomId: string): Prom
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
   }
 }
+/* ─── Notifiche a app chiusa (Web Push) ───────────────────────────────────
+ * La chiave VAPID e la gateway non stanno piu' nelle env del frontend: le
+ * pubblica l'API (POST /chat/push/chiave), che salva anche l'abbonamento
+ * (POST /chat/push/registra) e lo disattiva (POST /chat/push/disattiva). */
+
+export async function statoPushV6(
+  matrixToken: string,
+): Promise<{ ok: boolean; attivo?: boolean; chiavePubblica?: string; gateway?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/push/chiave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true, attivo: !!data.attivo, chiavePubblica: data.chiavePubblica, gateway: data.gateway };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+export async function attivaPushV6(
+  matrixToken: string,
+  sottoscrizione: { endpoint?: string; keys?: Record<string, string> },
+  dispositivo: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/push/registra`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, sottoscrizione, dispositivo }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+export async function disattivaPushV6(matrixToken: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/push/disattiva`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
