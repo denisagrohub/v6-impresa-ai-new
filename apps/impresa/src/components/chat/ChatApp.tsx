@@ -29,6 +29,7 @@ import LoginScreen from './LoginScreen';
 import QRCode from 'qrcode';
 import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
 import {
+  attivaAudio,
   IMPOSTAZIONI_DEFAULT,
   Impostazioni,
   leggiImpostazioni,
@@ -192,6 +193,11 @@ export default function ChatApp({ initialSession }: Props) {
     if (!session) return;
     const client = new V6ChatClient(session);
     clientRef.current = client;
+
+    /* Sblocca l'audio al primo tocco (autoplay policy: le PWA partono con
+     * l'AudioContext sospeso, senza questo i primi messaggi sono muti). */
+    const sblocca = () => attivaAudio();
+    window.addEventListener('pointerdown', sblocca, { once: true });
 
     /* Livello dell'utente (admin/chief/agente): se il server non risponde
      * resta null = nessun privilegio, l'uso normale della chat non si tocca. */
