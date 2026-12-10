@@ -669,6 +669,35 @@ export class V6ChatClient {
     }
   }
 
+  /* Archivio delle chat: elenco di roomId conservato nell'account_data globale
+   * ('it.v6.archivio') cosi' segue l'utente su ogni dispositivo. Il 404 iniziale
+   * e' normale (archivio ancora vuoto): si restituisce elenco vuoto. */
+  async leggiArchivio(): Promise<string[]> {
+    try {
+      const data = await this.get<{ archiviate?: string[] }>(
+        `/_matrix/client/v3/user/${encodeURIComponent(this.userId)}/account_data/it.v6.archivio`,
+      );
+      return Array.isArray(data.archiviate) ? data.archiviate : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async impostaArchivio(ids: string[]): Promise<void> {
+    await this.put(
+      `/_matrix/client/v3/user/${encodeURIComponent(this.userId)}/account_data/it.v6.archivio`,
+      { archiviate: ids },
+    );
+  }
+
+  /* Elimina una chat per questo utente: esce dalla stanza e la "dimentica",
+   * cosi' sparisce dall'elenco. La controparte conserva la sua copia; se
+   * riscrive (nuovo invito) la chat ricompare. */
+  async eliminaChat(roomId: string): Promise<void> {
+    await this.post(`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/leave`, {});
+    await this.post(`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/forget`, {});
+  }
+
   /* Ricerca full-text nei messaggi (server-side Matrix search): fallback
    * locale sui messaggi gia' caricati gestito dal client. */
   async cerca(termine: string, limit = 20): Promise<Array<{ roomId: string; eventId: string; testo: string; ts: number }>> {

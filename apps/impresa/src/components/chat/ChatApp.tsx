@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import {
   V6ChatClient,
   avatarColor,
@@ -90,6 +98,10 @@ export default function ChatApp({ initialSession }: Props) {
   const [debriefInCorso, setDebriefInCorso] = useState(false);
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
   const [nuovaChatSpaceId, setNuovaChatSpaceId] = useState<string | null>(null);
+  /* Archivio chat (account_data Matrix) + conferma eliminazione PWA-safe. */
+  const [archivio, setArchivio] = useState<string[]>([]);
+  const [eliminaChatId, setEliminaChatId] = useState<string | null>(null);
+  const [nuovoGruppo, setNuovoGruppo] = useState(false);
   const [organizzazione, setOrganizzazione] = useState(false);
   const [dispositiviOpen, setDispositiviOpen] = useState(false);
   const [ricerca, setRicerca] = useState(false);
@@ -180,6 +192,7 @@ export default function ChatApp({ initialSession }: Props) {
         const map: Record<string, RoomInfo> = {};
         for (const info of infos) map[info.id] = info;
         setRooms(map);
+        setArchivio(await client.leggiArchivio());
         setView({ kind: 'tavoli', spaceId: null });
         const hashRoom = typeof window !== 'undefined' ? window.location.hash.match(/^#room=(.+)$/) : null;
         if (hashRoom && joined.includes(decodeURIComponent(hashRoom[1]))) {
@@ -538,6 +551,47 @@ export default function ChatApp({ initialSession }: Props) {
     void clientRef.current?.impostaMuto(roomId, muto);
   }
 
+  /* Archiviazione: lo stato vive nell'account_data Matrix (segue l'utente sui
+   * dispositivi); se il salvataggio remoto fallisce resta almeno lo stato
+   * locale, cosi' il gesto non sembra morto. */
+  function handleArchivia(roomId: string) {
+    setArchivio((prev) => {
+      if (prev.includes(roomId)) return prev;
+      const nuovo = [...prev, roomId];
+      void clientRef.current?.impostaArchivio(nuovo).catch(() => {});
+      return nuovo;
+    });
+    if (openRoomRef.current === roomId) setView({ kind: 'tavoli', spaceId: null });
+  }
+
+  function handleRipristina(roomId: string) {
+    setArchivio((prev) => {
+      const nuovo = prev.filter((id) => id !== roomId);
+      void clientRef.current?.impostaArchivio(nuovo).catch(() => {});
+      return nuovo;
+    });
+  }
+
+  /* Eliminazione chat (utente/utente): leave + forget, la chat sparisce
+   * dall'elenco; la conferma arriva dal dialog PWA-safe (il window.confirm
+   * e' soppresso in modalita' standalone). */
+  async function handleEliminaChat(roomId: string) {
+    if (!clientRef.current) return;
+    await clientRef.current.eliminaChat(roomId);
+    setRooms((prev) => {
+      const nuovo = { ...prev };
+      delete nuovo[roomId];
+      return nuovo;
+    });
+    setArchivio((prev) => {
+      const nuovo = prev.filter((id) => id !== roomId);
+      void clientRef.current?.impostaArchivio(nuovo).catch(() => {});
+      return nuovo;
+    });
+    if (openRoomRef.current === roomId) setView({ kind: 'tavoli', spaceId: null });
+    setEliminaChatId(null);
+  }
+
   /* Messaggio programmato: lo sweeper del server lo invia all'ora stabilita. */
   async function handleProgrammaMessaggio(roomId: string, testo: string, quando: number) {
     if (!session) return false;
@@ -579,6 +633,18 @@ export default function ChatApp({ initialSession }: Props) {
     });
     await refreshRoomInfo(roomId);
     await refreshRoomInfo(spaceId);
+    setView({ kind: 'chat', roomId });
+  }
+
+  /* Nuovo gruppo (stile WhatsApp): chat autonoma con nome e membri scelti
+   * dalla rubrica azienda; anche qui il bot entra per i debrief. */
+  async function handleCreaGruppo(nome: string, invitati: string[]) {
+    if (!clientRef.current) return;
+    const roomId = await clientRef.current.createRoom({
+      name: nome,
+      invitati: [...invitati, ...(chi?.bot ? [chi.bot] : [])],
+    });
+    await refreshRoomInfo(roomId);
     setView({ kind: 'chat', roomId });
   }
 
@@ -732,6 +798,7 @@ export default function ChatApp({ initialSession }: Props) {
     clearSession();
     setSession(null);
     setRooms({});
+    setArchivio([]);
     setChi(null);
     setView({ kind: 'loading' });
   }
@@ -825,6 +892,18 @@ export default function ChatApp({ initialSession }: Props) {
       <Sidebar
         tavoli={tavoli}
         standaloneRooms={standaloneRooms}
+        archivio={archivio}
+        onArchivia={handleArchivia}
+        onRipristina={handleRipristina}
+        onEliminaChat={(id) => setEliminaChatId(id)}
+        onNuovoGruppo={
+          chi
+            ? () => {
+                setSidebarOpen(false);
+                setNuovoGruppo(true);
+              }
+            : undefined
+        }
         activeRoomId={view.kind === 'chat' ? view.roomId : null}
         userId={session.userId}
         pushState={pushState}
@@ -922,6 +1001,25 @@ export default function ChatApp({ initialSession }: Props) {
               await handleCreateChatInSpace(nuovaChatSpaceId, nome);
               setNuovaChatSpaceId(null);
             }}
+          />
+        )}
+
+        {nuovoGruppo && chi && (
+          <NuovoGruppoDialog
+            chi={chi}
+            onChiudi={() => setNuovoGruppo(false)}
+            onCrea={async (nome, invitati) => {
+              await handleCreaGruppo(nome, invitati);
+              setNuovoGruppo(false);
+            }}
+          />
+        )}
+
+        {eliminaChatId && (
+          <ConfermaEliminaChatDialog
+            nome={rooms[eliminaChatId]?.name || 'questa chat'}
+            onChiudi={() => setEliminaChatId(null)}
+            onConferma={() => handleEliminaChat(eliminaChatId)}
           />
         )}
 
@@ -1099,6 +1197,12 @@ interface SidebarProps {
   onApriTavoli?: () => void;
   tavoli: RoomInfo[];
   standaloneRooms: RoomInfo[];
+  /* Archivio + azioni a scorrimento sulle chat dirette. */
+  archivio: string[];
+  onArchivia: (id: string) => void;
+  onRipristina: (id: string) => void;
+  onEliminaChat: (id: string) => void;
+  onNuovoGruppo?: () => void;
   activeRoomId: string | null;
   userId: string;
   pushState: 'off' | 'on' | 'blocked' | 'na';
@@ -1124,6 +1228,11 @@ function Sidebar({
   onApriTavoli,
   tavoli,
   standaloneRooms,
+  archivio,
+  onArchivia,
+  onRipristina,
+  onEliminaChat,
+  onNuovoGruppo,
   activeRoomId,
   userId,
   pushState,
@@ -1143,6 +1252,11 @@ function Sidebar({
   onOpenTavolo,
   onLogout,
 }: SidebarProps) {
+  /* Sezione archivio richiudibile (solo se c'e' qualcosa dentro). */
+  const [archivioAperto, setArchivioAperto] = useState(false);
+  const archiviate = new Set(archivio);
+  const chatAttive = standaloneRooms.filter((r) => !archiviate.has(r.id));
+  const chatArchiviate = standaloneRooms.filter((r) => archiviate.has(r.id));
   return (
     <>
       {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={onClose} />}
@@ -1264,23 +1378,101 @@ function Sidebar({
             </button>
           ))}
 
-          {standaloneRooms.length > 0 && (
+          {(chatAttive.length > 0 || chatArchiviate.length > 0 || onNuovoGruppo) && (
             <>
-              <div className="px-2 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-wider text-white/40">
-                Chat dirette
+              <div className="flex items-center justify-between px-2 pb-2 pt-4">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-white/40">Chat</span>
+                {onNuovoGruppo && (
+                  <button
+                    onClick={onNuovoGruppo}
+                    title="Nuovo gruppo con nome"
+                    className="rounded-lg p-1 text-white/50 transition hover:bg-white/10 hover:text-white"
+                  >
+                    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
+                )}
               </div>
-              {standaloneRooms.map((r) => (
-                <button
+              {chatAttive.map((r) => (
+                <RigaSwip
                   key={r.id}
-                  onClick={() => onOpenRoom(r.id)}
-                  className={`mb-0.5 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
-                    activeRoomId === r.id ? 'bg-white/10 text-white' : 'text-white/80'
-                  }`}
+                  onDestra={() => onArchivia(r.id)}
+                  onSinistra={() => onEliminaChat(r.id)}
+                  sfondoDestra={
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      <IconaArchivio /> Archivia
+                    </span>
+                  }
+                  sfondoSinistra={
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      <IconaElimina /> Elimina
+                    </span>
+                  }
                 >
-                  <Avatar userId={r.id} size="sm" />
-                  <span className="truncate font-medium text-white">{r.name}</span>
-                </button>
+                  <button
+                    onClick={() => onOpenRoom(r.id)}
+                    className={`mb-0.5 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
+                      activeRoomId === r.id ? 'bg-white/10 text-white' : 'bg-violet-950 text-white/80'
+                    }`}
+                  >
+                    <AvatarChatRiga room={r} />
+                    <span className="truncate font-medium text-white">{r.name}</span>
+                  </button>
+                </RigaSwip>
               ))}
+              {chatArchiviate.length > 0 && (
+                <>
+                  <button
+                    onClick={() => setArchivioAperto((v) => !v)}
+                    className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-white/40 transition hover:text-white/70"
+                  >
+                    <IconaArchivio className="h-3.5 w-3.5" />
+                    Archivio ({chatArchiviate.length})
+                    <svg
+                      viewBox="0 0 24 24"
+                      className={`ml-auto h-3.5 w-3.5 transition-transform ${archivioAperto ? 'rotate-180' : ''}`}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+                  {archivioAperto &&
+                    chatArchiviate.map((r) => (
+                      <RigaSwip
+                        key={r.id}
+                        onDestra={() => onRipristina(r.id)}
+                        sfondoDestra={
+                          <span className="flex items-center gap-2 text-sm font-medium">
+                            <IconaRipristina /> Riporta in elenco
+                          </span>
+                        }
+                      >
+                        <button
+                          onClick={() => onOpenRoom(r.id)}
+                          className="mb-0.5 flex w-full items-center gap-3 rounded-lg bg-violet-950 px-2.5 py-2.5 text-left text-sm text-white/50 transition hover:bg-white/10"
+                        >
+                          <AvatarChatRiga room={r} />
+                          <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
+                          <span
+                            role="button"
+                            aria-label="Riporta in elenco"
+                            title="Riporta in elenco"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRipristina(r.id);
+                            }}
+                            className="shrink-0 rounded-lg p-1.5 text-white/40 transition hover:bg-white/10 hover:text-white"
+                          >
+                            <IconaRipristina className="h-4 w-4" />
+                          </span>
+                        </button>
+                      </RigaSwip>
+                    ))}
+                </>
+              )}
             </>
           )}
         </nav>
@@ -2717,6 +2909,313 @@ function NuovaChatDialog({ onChiudi, onCrea }: { onChiudi: () => void; onCrea: (
           </button>
           <button type="button" className="btn-primary" onClick={() => void crea()} disabled={!nome.trim() || creando}>
             {creando ? 'Creazione…' : 'Crea chat'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Icone e righe con azioni a scorrimento ────────────────────────────── */
+
+function IconaArchivio({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M3 7h18M5 7v12a2 2 0 002 2h10a2 2 0 002-2V7M4 3h16a1 1 0 011 1v2a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1zM10 12h4"
+      />
+    </svg>
+  );
+}
+
+function IconaElimina({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 7h16M10 11v6M14 11v6M6 7l1 13a2 2 0 002 2h6a2 2 0 002-2l1-13M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2"
+      />
+    </svg>
+  );
+}
+
+function IconaRipristina({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5" />
+    </svg>
+  );
+}
+
+/* Avatar della riga chat: il gruppo (piu' di 2 membri) ha l'icona dedicata,
+ * la chat 1:1 mostra l'avatar della persona. */
+function AvatarChatRiga({ room }: { room: RoomInfo }) {
+  if ((room.memberCount || 0) > 2) {
+    return (
+      <span
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-300"
+        title="Gruppo"
+      >
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+          />
+        </svg>
+      </span>
+    );
+  }
+  return <Avatar userId={room.id} size="sm" />;
+}
+
+/* Riga di elenco con azioni a scorrimento (stile WhatsApp): trascina a destra
+ * per la prima azione, a sinistra per la seconda. Pointer Events: funziona col
+ * dito e col mouse; touch-action pan-y lascia lo scroll verticale al browser.
+ * La soglia e' la larghezza di un pollice circa. */
+const SOGLIA_SWIPE = 72;
+
+function RigaSwip({
+  children,
+  onDestra,
+  onSinistra,
+  sfondoDestra,
+  sfondoSinistra,
+}: {
+  children: ReactNode;
+  onDestra: () => void;
+  onSinistra?: () => void;
+  sfondoDestra: ReactNode;
+  sfondoSinistra?: ReactNode;
+}) {
+  const [dx, setDx] = useState(0);
+  const trascina = useRef({ attivo: false, x0: 0, mosso: false });
+
+  function giu(e: ReactPointerEvent) {
+    if (e.button !== 0) return;
+    trascina.current = { attivo: true, x0: e.clientX, mosso: false };
+  }
+  function muovi(e: ReactPointerEvent) {
+    if (!trascina.current.attivo) return;
+    const d = e.clientX - trascina.current.x0;
+    if (Math.abs(d) > 10) trascina.current.mosso = true;
+    /* senza azione a sinistra la riga non si allontana oltre poco */
+    const ampiezza = onSinistra ? SOGLIA_SWIPE * 1.4 : SOGLIA_SWIPE * 0.4;
+    setDx(Math.max(-ampiezza, Math.min(ampiezza, d)));
+  }
+  function su(e: ReactPointerEvent) {
+    if (!trascina.current.attivo) return;
+    trascina.current.attivo = false;
+    const d = e.clientX - trascina.current.x0;
+    setDx(0);
+    if (d >= SOGLIA_SWIPE) onDestra();
+    else if (d <= -SOGLIA_SWIPE && onSinistra) onSinistra();
+  }
+  function annulla() {
+    if (!trascina.current.attivo) return;
+    trascina.current.attivo = false;
+    trascina.current.mosso = false;
+    setDx(0);
+  }
+  const progDx = Math.min(1, Math.max(0, dx / SOGLIA_SWIPE));
+  const progSx = onSinistra ? Math.min(1, Math.max(0, -dx / SOGLIA_SWIPE)) : 0;
+  return (
+    <div
+      className="relative overflow-hidden rounded-lg"
+      style={{ touchAction: 'pan-y' }}
+      onPointerDown={giu}
+      onPointerMove={muovi}
+      onPointerUp={su}
+      onPointerCancel={annulla}
+      onPointerLeave={annulla}
+    >
+      <div
+        className="absolute inset-y-0 left-0 flex items-center rounded-lg bg-emerald-600 px-4 text-white"
+        style={{ opacity: progDx }}
+      >
+        {sfondoDestra}
+      </div>
+      {onSinistra && (
+        <div
+          className="absolute inset-y-0 right-0 flex items-center rounded-lg bg-red-600 px-4 text-white"
+          style={{ opacity: progSx }}
+        >
+          {sfondoSinistra}
+        </div>
+      )}
+      <div
+        style={{ transform: `translateX(${dx}px)` }}
+        onClickCapture={(e) => {
+          /* dopo un trascinamento il "click" e' solo il rilascio del gesto */
+          if (trascina.current.mosso) {
+            e.preventDefault();
+            e.stopPropagation();
+            trascina.current.mosso = false;
+          }
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* Conferma di eliminazione chat: dialog PWA-safe (il window.confirm nativo
+ * e' soppresso in modalita' standalone, come gia' per il prompt). */
+function ConfermaEliminaChatDialog({
+  nome,
+  onChiudi,
+  onConferma,
+}: {
+  nome: string;
+  onChiudi: () => void;
+  onConferma: () => Promise<void>;
+}) {
+  const [elimino, setElimino] = useState(false);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  async function conferma() {
+    if (elimino) return;
+    setErrore(null);
+    setElimino(true);
+    try {
+      await onConferma();
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Eliminazione non riuscita');
+      setElimino(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-violet-900">Eliminare la chat?</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          «{nome}» esce dal tuo elenco e non riceverai più i suoi messaggi. La controparte conserva
+          la sua copia: se ti riscrive, la chat ricompare.
+        </p>
+        {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={elimino}>
+            Annulla
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ backgroundColor: '#dc2626' }}
+            onClick={() => void conferma()}
+            disabled={elimino}
+          >
+            {elimino ? 'Elimino…' : 'Elimina chat'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Nuovo gruppo (stile WhatsApp): nome del gruppo + membri scelti dalla
+ * rubrica azienda. La chat nasce autonoma (fuori dai tavoli) e compare
+ * nell'elenco "Chat" della sidebar. */
+function NuovoGruppoDialog({
+  chi,
+  onChiudi,
+  onCrea,
+}: {
+  chi: ChiSono;
+  onChiudi: () => void;
+  onCrea: (nome: string, invitati: string[]) => Promise<void>;
+}) {
+  const [nome, setNome] = useState('');
+  const [selezionati, setSelezionati] = useState<Set<string>>(new Set());
+  const [errore, setErrore] = useState<string | null>(null);
+  const [creando, setCreando] = useState(false);
+  const contatti = (chi.contatti || [])
+    .filter((c) => c.utente !== undefined)
+    .filter((c) => localpart(c.utente) !== localpart(chi.utente));
+
+  function toggle(id: string) {
+    setSelezionati((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function crea() {
+    if (!nome.trim() || creando) return;
+    setErrore(null);
+    setCreando(true);
+    try {
+      await onCrea(nome.trim(), Array.from(selezionati));
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Creazione non riuscita');
+      setCreando(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-violet-900">Nuovo gruppo</h2>
+        <p className="mt-1 text-sm text-brand-muted">Dai un nome al gruppo e scegli chi far entrare.</p>
+        <div className="mt-4">
+          <label htmlFor="gruppo-nome" className="mb-1 block text-sm font-medium text-violet-900">
+            Nome del gruppo
+          </label>
+          <input
+            id="gruppo-nome"
+            type="text"
+            className="input-field"
+            placeholder="Es. Cantieri Lombardia"
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void crea();
+            }}
+            maxLength={80}
+            autoFocus
+          />
+        </div>
+        {contatti.length > 0 && (
+          <div className="mt-3">
+            <div className="mb-1.5 text-sm font-medium text-violet-900">Aggiungi dall&apos;azienda</div>
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
+              {contatti.map((c) => (
+                <label
+                  key={c.utente}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition hover:bg-violet-900/5"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selezionati.has(c.utente)}
+                    onChange={() => toggle(c.utente)}
+                    className="h-4 w-4 accent-violet-600"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-brand-text">{displayName(c.utente)}</span>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      c.ruolo === 'admin' ? 'bg-violet-900/10 text-violet-900' : 'bg-violet-600/10 text-violet-600'
+                    }`}
+                  >
+                    {etichettaRuolo(c.ruolo)}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={creando}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" onClick={() => void crea()} disabled={!nome.trim() || creando}>
+            {creando ? 'Creazione…' : 'Crea gruppo'}
           </button>
         </div>
       </div>
