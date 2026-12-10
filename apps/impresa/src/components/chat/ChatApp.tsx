@@ -753,11 +753,18 @@ export default function ChatApp({ initialSession }: Props) {
    * installate in modalità standalone e la creazione sembrava non funzionare. */
   async function handleCreateChatInSpace(spaceId: string, name: string) {
     if (!clientRef.current) return;
-    /* Il bot entra in ogni nuova chat: è lui che prepara i debrief. */
+    /* Il bot entra in ogni nuova chat: è lui che prepara i debrief.
+     * E entrano TUTTI i membri del tavolo: la chat di lavoro appartiene al
+     * tavolo, non solo a chi la crea (prima chi non veniva invitato non
+     * vedeva la chat — es. "Sauna" creata da Martina, invisibile a Denis). */
+    const membriTavolo = (rooms[spaceId]?.membri || []).filter(
+      (m) => m && m !== clientRef.current!.userId,
+    );
+    const invitati = Array.from(new Set([...membriTavolo, ...(chi?.bot ? [chi.bot] : [])]));
     const roomId = await clientRef.current.createRoom({
       name,
       parentId: spaceId,
-      invitati: chi?.bot ? [chi.bot] : [],
+      invitati,
     });
     await refreshRoomInfo(roomId);
     await refreshRoomInfo(spaceId);
@@ -2962,11 +2969,21 @@ function ChatView({
   const [riservatoAperto, setRiservatoAperto] = useState(false);
   const [menzioneAperta, setMenzioneAperta] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const campoRef = useRef<HTMLTextAreaElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const pezziRef = useRef<Blob[]>([]);
   const secRef = useRef(0);
   const recTimerRef = useRef(0);
   const annullaRef = useRef(false);
+
+  /* Il campo di scrittura cresce con il testo (stile WhatsApp): parte da una
+   * riga alta e comoda da toccare e si allarga fino a ~6 righe, poi scorre. */
+  useEffect(() => {
+    const el = campoRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+  }, [draft, inModifica]);
 
   async function allega(file: File | null) {
     if (!file || allegando) return;
@@ -3532,7 +3549,7 @@ function ChatView({
           e.preventDefault();
           void send();
         }}
-        className="flex items-end gap-2 border-t border-brand-border bg-brand-card px-4 py-3"
+        className="flex items-end gap-1.5 border-t border-brand-border bg-brand-card px-2 py-2 sm:gap-2 sm:px-4 sm:py-3"
       >
         <input
           ref={fileRef}
@@ -3592,25 +3609,31 @@ function ChatView({
           </div>
         ) : (
           <>
-            <textarea
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setMenzioneAperta(e.target.value.endsWith('@'));
-                onTyping();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  setMenzioneAperta(false);
-                  void send();
-                }
-                if (e.key === 'Escape') setMenzioneAperta(false);
-              }}
-              rows={3}
-              placeholder={`Scrivi in ${room.name}…`}
-              className="input-field max-h-32 flex-1 resize-none text-[15px]"
-            />
+            {/* Bolla di scrittura: bordo morbido, dentro il testo a 16px
+             * (su iOS sotto i 16px il focus zooma la pagina). Il campo cresce
+             * da una riga alta fino a ~6 righe (effetto su draft). */}
+            <div className="min-w-0 flex-1 rounded-3xl border border-brand-border bg-white px-4 py-2 shadow-sm transition focus-within:border-violet-400 focus-within:ring-2 focus-within:ring-violet-500/20">
+              <textarea
+                ref={campoRef}
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setMenzioneAperta(e.target.value.endsWith('@'));
+                  onTyping();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    setMenzioneAperta(false);
+                    void send();
+                  }
+                  if (e.key === 'Escape') setMenzioneAperta(false);
+                }}
+                rows={1}
+                placeholder={`Scrivi in ${room.name}…`}
+                className="scrollbar-thin block max-h-36 w-full resize-none bg-transparent py-1 text-base leading-relaxed text-brand-text placeholder-brand-muted focus:outline-none"
+              />
+            </div>
             {!draft.trim() && !inModifica && (
               <button
                 type="button"
@@ -3629,7 +3652,12 @@ function ChatView({
             )}
           </>
         )}
-        <button type="submit" className="btn-primary px-3.5" disabled={registrando >= 0 || !draft.trim() || sending} title="Invia">
+        <button
+          type="submit"
+          className="btn-primary shrink-0 rounded-full p-3"
+          disabled={registrando >= 0 || !draft.trim() || sending}
+          title="Invia"
+        >
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
           </svg>
