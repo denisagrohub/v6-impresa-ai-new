@@ -43,6 +43,7 @@ import {
   chiSono,
   creaAgente,
   creaUtenteEsterno,
+  eliminaPerTutti,
   esportaChatPdf,
   etichettaRuolo,
   firmaDebriefConSign,
@@ -641,6 +642,13 @@ export default function ChatApp({ initialSession }: Props) {
   async function handleEliminaChat(roomId: string) {
     if (!clientRef.current) return;
     await clientRef.current.eliminaChat(roomId);
+    rimuoviChatDallElenco(roomId);
+    setEliminaChatId(null);
+  }
+
+  /* Dopo l'eliminazione (per me o per tutti) la chat sparisce dall'elenco
+   * e, se era aperta, si torna ai tavoli. */
+  function rimuoviChatDallElenco(roomId: string) {
     setRooms((prev) => {
       const nuovo = { ...prev };
       delete nuovo[roomId];
@@ -652,6 +660,14 @@ export default function ChatApp({ initialSession }: Props) {
       return nuovo;
     });
     if (openRoomRef.current === roomId) setView({ kind: 'tavoli', spaceId: null });
+  }
+
+  /* Superadmin: cancella la stanza per TUTTI (purge admin via API). */
+  async function handleEliminaPerTutti(roomId: string) {
+    if (!session) return;
+    const esito = await eliminaPerTutti(session.accessToken, roomId);
+    if (!esito.ok) throw new Error(esito.error || 'Eliminazione per tutti non riuscita');
+    rimuoviChatDallElenco(roomId);
     setEliminaChatId(null);
   }
 
@@ -1303,8 +1319,10 @@ export default function ChatApp({ initialSession }: Props) {
         {eliminaChatId && (
           <ConfermaEliminaChatDialog
             nome={rooms[eliminaChatId]?.name || 'questa chat'}
+            superadmin={chi?.ruolo === 'superadmin'}
             onChiudi={() => setEliminaChatId(null)}
             onConferma={() => handleEliminaChat(eliminaChatId)}
+            onEliminaPerTutti={() => handleEliminaPerTutti(eliminaChatId)}
           />
         )}
 
@@ -4699,14 +4717,19 @@ function RigaSwip({
  * e' soppresso in modalita' standalone, come gia' per il prompt). */
 function ConfermaEliminaChatDialog({
   nome,
+  superadmin,
   onChiudi,
   onConferma,
+  onEliminaPerTutti,
 }: {
   nome: string;
+  superadmin?: boolean;
   onChiudi: () => void;
   onConferma: () => Promise<void>;
+  onEliminaPerTutti?: () => Promise<void>;
 }) {
   const [elimino, setElimino] = useState(false);
+  const [tutti, setTutti] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
 
   async function conferma() {
@@ -4721,6 +4744,23 @@ function ConfermaEliminaChatDialog({
     }
   }
 
+  /* Doppia conferma per il purge: il primo tocco arma il pulsante. */
+  async function confermaTutti() {
+    if (elimino || !onEliminaPerTutti) return;
+    if (!tutti) {
+      setTutti(true);
+      return;
+    }
+    setErrore(null);
+    setElimino(true);
+    try {
+      await onEliminaPerTutti();
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Eliminazione per tutti non riuscita');
+      setElimino(false);
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
       <div className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
@@ -4730,6 +4770,23 @@ function ConfermaEliminaChatDialog({
           la sua copia: se ti riscrive, la chat ricompare.
         </p>
         {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
+        {superadmin && onEliminaPerTutti && (
+          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3">
+            <p className="text-xs font-semibold text-red-700">Sei il super amministratore</p>
+            <p className="mt-1 text-xs leading-snug text-red-600/90">
+              Puoi cancellare «{nome}» per TUTTI i membri, messaggi compresi: operazione irreversibile e tracciata
+              nell'audit della sicurezza.
+            </p>
+            <button
+              type="button"
+              className="btn-ghost mt-2 w-full border-red-300 text-xs text-red-700 hover:bg-red-100"
+              onClick={() => void confermaTutti()}
+              disabled={elimino}
+            >
+              {elimino && tutti ? 'Elimino per tutti…' : tutti ? 'Sì, elimina per TUTTI' : 'Elimina per tutti'}
+            </button>
+          </div>
+        )}
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className="btn-ghost" onClick={onChiudi} disabled={elimino}>
             Annulla
@@ -4741,7 +4798,7 @@ function ConfermaEliminaChatDialog({
             onClick={() => void conferma()}
             disabled={elimino}
           >
-            {elimino ? 'Elimino…' : 'Elimina chat'}
+            {elimino && !tutti ? 'Elimino…' : 'Elimina chat'}
           </button>
         </div>
       </div>
