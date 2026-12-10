@@ -312,6 +312,14 @@ export default function ChatApp({ initialSession }: Props) {
               }
               if (ev.type === 'm.room.message' && ev.event_id) {
                 if (openRoomRef.current === ev.room_id) {
+                  /* Debrief guidato: la domanda del bot viaggia come m.text con
+                   * il campo extra guidato {step, totale, domanda}. Va riconosciuta
+                   * ANCHE qui nel sync live: se resta 'normale' l'intercetto delle
+                   * risposte non scatta e il bot non fa la domanda successiva. */
+                  const guidatoLive = ev.content?.guidato as
+                    | { step?: unknown; totale?: unknown; domanda?: unknown }
+                    | undefined;
+                  const guidatoOk = !!guidatoLive && typeof guidatoLive === 'object';
                   setMessages((prev) => {
                     if (prev.some((m) => m.id === ev.event_id)) return prev;
                     return [
@@ -327,7 +335,17 @@ export default function ChatApp({ initialSession }: Props) {
                             ? 'debrief'
                             : ev.content?.msgtype === 'it.v6.call'
                               ? 'call'
-                              : 'normale',
+                              : guidatoOk
+                                ? 'guidato'
+                                : 'normale',
+                        guidato:
+                          guidatoOk && (typeof guidatoLive.step === 'number' || typeof guidatoLive.domanda === 'string')
+                            ? {
+                                step: typeof guidatoLive.step === 'number' ? guidatoLive.step : 0,
+                                totale: typeof guidatoLive.totale === 'number' ? guidatoLive.totale : 5,
+                                domanda: typeof guidatoLive.domanda === 'string' ? guidatoLive.domanda : '',
+                              }
+                            : undefined,
                         azione: ev.content?.azione,
                         allegato:
                           ev.content?.url &&
