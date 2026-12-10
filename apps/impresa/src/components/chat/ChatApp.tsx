@@ -45,6 +45,8 @@ import {
   chiSono,
   creaAgente,
   creaUtenteEsterno,
+  debriefEmailV6,
+  debriefGuidatoV6,
   disattivaPushV6,
   statoPushV6,
   esportaChatPdf,
@@ -119,6 +121,11 @@ export default function ChatApp({ initialSession }: Props) {
   const [gateCall, setGateCall] = useState<string | null>(null);
   const [debriefManuale, setDebriefManuale] = useState<string | null>(null);
   const [debriefInCorso, setDebriefInCorso] = useState(false);
+  /* Debrief guidato: interruista in corso, dialog email di riepilogo e
+   * dialog di correzione (riprende le risposte e pubblica una nuova versione). */
+  const [guidatoInCorso, setGuidatoInCorso] = useState(false);
+  const [emailDebrief, setEmailDebrief] = useState<string | null>(null);
+  const [modificaDebrief, setModificaDebrief] = useState<string | null>(null);
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
   const [nuovaChatSpaceId, setNuovaChatSpaceId] = useState<string | null>(null);
   /* Archivio chat (account_data Matrix) + conferma eliminazione PWA-safe. */
@@ -491,10 +498,48 @@ export default function ChatApp({ initialSession }: Props) {
   }, [rooms, tavoli]);
   const currentRoom = view.kind === 'chat' ? rooms[view.roomId] : null;
 
+  /* Risposta a una domanda del debrief guidato: va all'API, che la ripete
+   * in chat col token dell'utente (resta nel transcript) e posta la prossima
+   * domanda. Alla fine apre il dialog dell'email di riepilogo. */
+  async function inviaRispostaGuidato(roomId: string, risposta: string) {
+    if (!session) return;
+    const res = await debriefGuidatoV6(session.accessToken, roomId, 'risposta', { risposta });
+    if (!res.ok) {
+      setError(res.error || 'Risposta non accettata: riprova tra poco.');
+      return;
+    }
+    if (res.completa) setEmailDebrief(roomId);
+  }
+
+  /* Avvia (o riprende) il debrief guidato: il bot posta la prima domanda in chat. */
+  async function handleDebriefGuidato(roomId: string) {
+    if (!session) return;
+    setGuidatoInCorso(true);
+    const res = await debriefGuidatoV6(session.accessToken, roomId, 'avvia');
+    setGuidatoInCorso(false);
+    if (!res.ok) setError(res.error || 'Avvio del debrief guidato non riuscito');
+  }
+
+  /* Ferma l'intervista del bot: il debrief guidato resta sospeso/annullato. */
+  async function handleGuidatoAnnulla(roomId: string) {
+    if (!session) return;
+    const res = await debriefGuidatoV6(session.accessToken, roomId, 'annulla');
+    if (!res.ok) setError(res.error || 'Annullamento non riuscito');
+  }
+
   async function handleSend(body: string, replyTo?: string) {
     if (view.kind !== 'chat' || !clientRef.current || !body.trim()) return;
     keepGatewayAwake(pushGateway);
     const roomId = view.roomId;
+    /* Debrief guidato: se l'ultimo messaggio della chat e' una domanda del
+     * bot, la risposta non va inviata come messaggio normale: la intercetta
+     * l'API del debrief (la ripete in chat e fa la prossima domanda). */
+    const nonPending = messages.filter((m) => !m.pending);
+    const ultimoMsg = nonPending[nonPending.length - 1];
+    if (ultimoMsg && ultimoMsg.tipo === 'guidato' && ultimoMsg.sender !== clientRef.current.userId) {
+      await inviaRispostaGuidato(roomId, body.trim());
+      return;
+    }
     void clientRef.current.inviaTyping(roomId, false);
     typingRef.current = { roomId: null, at: 0 };
     const pending: ChatMessage = {
@@ -689,6 +734,13 @@ export default function ChatApp({ initialSession }: Props) {
     }
     window.open(res.link, '_blank', 'noopener');
     await handleSend(`\u270D\uFE0F Debrief inviato a V6 Sign per la firma: ${res.link}`);
+  }
+
+  /* Correzione del debrief: apre il modulo che riprende le risposte del
+   * debrief guidato (o le sezioni dell'ultimo debrief AI) e ripubblica
+   * una nuova versione. */
+  function handleCorreggiDebrief(roomId: string) {
+    setModificaDebrief(roomId);
   }
 
   async function handleEsporta(roomId: string) {
@@ -1392,6 +1444,10 @@ export default function ChatApp({ initialSession }: Props) {
             onAllega={(file) => handleAllega(file)}
             onScaricaAllegato={(m) => void handleScaricaAllegato(m)}
             onPreparaDebrief={() => void handlePreparaDebrief()}
+            onDebriefGuidato={() => void handleDebriefGuidato(view.roomId)}
+            debriefGuidatoInCorso={guidatoInCorso}
+            onAnnullaGuidato={() => void handleGuidatoAnnulla(view.roomId)}
+            onCorreggiDebrief={() => handleCorreggiDebrief(view.roomId)}
             scrivendo={scrivendoOra}
             visto={calcolaVisto(messages, letture[view.roomId], session.userId)}
             muto={(() => {
@@ -1451,6 +1507,22 @@ export default function ChatApp({ initialSession }: Props) {
               gestoreChiamataRef.current?.rispondi().catch((err) => setError(err instanceof Error ? err.message : 'Risposta non riuscita'));
             }}
             onRifiuta={() => void gestoreChiamataRef.current?.rifiuta()}
+          />
+        )}
+
+        {modificaDebrief && (
+          <ModificaDebriefDialog
+            token={session.accessToken}
+            roomId={modificaDebrief}
+            onChiudi={() => setModificaDebrief(null)}
+          />
+        )}
+
+        {emailDebrief && (
+          <EmailDebriefDialog
+            token={session.accessToken}
+            roomId={emailDebrief}
+            onChiudi={() => setEmailDebrief(null)}
           />
         )}
 
@@ -2644,6 +2716,12 @@ interface ChatViewProps {
   gateDebrief: boolean;
   debriefInCorso: boolean;
   onProgramma: () => void;
+  /* Debrief guidato: bottone nell'header, stato di avvio, annullamento
+   * dell'intervista e apertura del modulo di correzione. */
+  onDebriefGuidato: () => void;
+  debriefGuidatoInCorso: boolean;
+  onAnnullaGuidato: () => void;
+  onCorreggiDebrief: () => void;
   /* Chiamata WebRTC interna: solo nelle chat 1:1 (una controparte per volta,
    * come WhatsApp). */
   puoChiamare: boolean;
@@ -2835,6 +2913,10 @@ function ChatView({
   gateDebrief,
   debriefInCorso,
   onProgramma,
+  onDebriefGuidato,
+  debriefGuidatoInCorso,
+  onAnnullaGuidato,
+  onCorreggiDebrief,
   puoChiamare,
   chiamataStato,
   durataChiamata,
@@ -3112,6 +3194,17 @@ function ChatView({
             <span className="ml-1 hidden sm:inline">Sondaggio</span>
           </button>
         )}
+        {!solaLettura && (
+          <button
+            onClick={onDebriefGuidato}
+            disabled={debriefGuidatoInCorso}
+            className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5"
+            title="Debrief guidato: il bot fa le domande e prepara il documento, anche per riunioni fatte fuori da V6 Chat"
+          >
+            <span aria-hidden>📝</span>
+            <span className="ml-1 hidden sm:inline">{debriefGuidatoInCorso ? 'Avvio…' : 'Debrief guidato'}</span>
+          </button>
+        )}
         {!nascondiExport && (
           <button onClick={onEsporta} className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5" title="Esporta la conversazione in PDF">
             <span aria-hidden>⬇️</span>
@@ -3154,6 +3247,33 @@ function ChatView({
             return <MenuAiutoCard key={m.id} m={m} onTocco={onMenuAiuto} />;
           }
 
+          /* Debrief guidato: domanda del bot (card viola). Il pulsante
+           * Annulla ferma l'intervista (solo per chi la sta vivendo: il
+           * server comunque rifiuta gli altri). */
+          if (m.tipo === 'guidato') {
+            return (
+              <div key={m.id}>
+                <div className="mx-auto max-w-xl rounded-2xl border-2 border-violet-500/50 bg-violet-100/70 p-4 shadow-panel">
+                  <div className="mb-1.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-700">
+                    <span aria-hidden>🎤</span>
+                    <span>
+                      Debrief guidato
+                      {m.guidato ? ` · domanda ${m.guidato.step} di ${m.guidato.totale}` : ''}
+                    </span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-brand-text">{m.body}</p>
+                  {m.sender !== currentUserId && (
+                    <div className="mt-2 flex justify-end">
+                      <button onClick={onAnnullaGuidato} className="btn-ghost px-2.5 py-1.5 text-[11px]" title="Ferma l'intervista del bot">
+                        Annulla
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          }
+
           /* Debrief: card dedicata, ben visibile (è il documento che resta). */
           if (m.tipo === 'debrief') {
             return (
@@ -3175,6 +3295,9 @@ function ChatView({
                   </div>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed text-brand-text">{m.body}</p>
                   <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                    <button onClick={onCorreggiDebrief} className="btn-ghost px-2.5 py-1.5 text-[11px]" title="Riprendi e correggi il debrief: ne esce una nuova versione">
+                      ✏️ Correggi
+                    </button>
                     <button onClick={() => onFirmaSign(m)} className="btn-ghost px-2.5 py-1.5 text-[11px]" title="Genera il PDF e aprilo in V6 Sign per la firma">
                       ✍️ Firma con V6 Sign
                     </button>
@@ -3345,6 +3468,9 @@ function ChatView({
           </span>
           <button onClick={onPreparaDebrief} className="btn-primary px-3 py-1.5 text-xs" disabled={debriefInCorso}>
             {debriefInCorso ? 'Preparo…' : 'Prepara il debrief'}
+          </button>
+          <button onClick={onDebriefGuidato} className="btn-ghost px-3 py-1.5 text-xs" disabled={debriefGuidatoInCorso} title="Il bot fa le domande una alla volta">
+            📝 Guidato
           </button>
           <button onClick={() => setGateIgnorato(true)} className="btn-ghost px-2 py-1.5 text-xs">
             Più tardi
@@ -6160,6 +6286,247 @@ function DebriefDialog({
         >
           {scaricando ? 'Preparo il PDF…' : '📄 Scarica PDF compilabile'}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/* Correzione del debrief guidato: al mount legge le risposte (azione 'leggi')
+ * e le mette in 5 caselle di testo; al salvataggio ripubblica il debrief
+ * come versione aggiornata (azione 'modifica'). */
+function ModificaDebriefDialog({
+  token,
+  roomId,
+  onChiudi,
+}: {
+  token: string;
+  roomId: string;
+  onChiudi: () => void;
+}) {
+  const [domande, setDomande] = useState<Array<{ id: string; emoji: string; domanda: string }>>([]);
+  const [valori, setValori] = useState<Record<string, string>>({});
+  const [caricando, setCaricando] = useState(true);
+  const [salvando, setSalvando] = useState(false);
+  const [esito, setEsito] = useState<string | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      const res = await debriefGuidatoV6(token, roomId, 'leggi');
+      if (!vivo) return;
+      if (!res.ok) {
+        setErrore(res.error || 'Lettura del debrief non riuscita');
+        setCaricando(false);
+        return;
+      }
+      const dom = res.domande || [];
+      const mappa: Record<string, string> = {};
+      for (const r of res.risposte || []) mappa[r.id] = r.testo;
+      setDomande(dom);
+      setValori(mappa);
+      setCaricando(false);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [token, roomId]);
+
+  async function salva() {
+    setSalvando(true);
+    setErrore(null);
+    const risposte = domande.map((d) => ({ id: d.id, testo: (valori[d.id] || '').trim() }));
+    const res = await debriefGuidatoV6(token, roomId, 'modifica', { risposte });
+    setSalvando(false);
+    if (!res.ok) {
+      setErrore(res.error || 'Salvataggio non riuscito');
+      return;
+    }
+    setEsito(`Debrief ripubblicato: versione ${res.versione || '-'}${res.aggiornamento ? ' (aggiornamento)' : ''}.`);
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface scrollbar-thin max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">✏️ Correggi il debrief</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Sistemare qualcosa dopo la stesura: modifica i testi e salva. Il debrief viene ripubblicato come
+          nuova versione, il documento e l&apos;email usano sempre l&apos;ultima.
+        </p>
+        {caricando && <p className="mt-4 text-sm text-brand-muted">Leggo il debrief…</p>}
+        {!caricando &&
+          domande.map((d) => (
+            <div key={d.id} className="mt-3">
+              <label className="mb-1 block text-xs font-semibold text-violet-900">
+                {d.emoji} {d.domanda}
+              </label>
+              <textarea
+                className="input-field min-h-20 resize-y"
+                value={valori[d.id] || ''}
+                onChange={(e) => setValori((prev) => ({ ...prev, [d.id]: e.target.value }))}
+              />
+            </div>
+          ))}
+        {esito && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">✅ {esito}</p>}
+        {errore && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{errore}</p>}
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={onChiudi} className="btn-ghost flex-1">
+            Chiudi
+          </button>
+          <button
+            type="button"
+            onClick={() => void salva()}
+            className="btn-primary flex-1"
+            disabled={caricando || salvando || domande.length === 0}
+          >
+            {salvando ? 'Salvo…' : 'Salva nuova versione'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Email di riepilogo del debrief: al mount chiede l'anteprima all'API
+ * (testo, oggetto, agenti contattabili con la loro email dal registro);
+ * l'utente sceglie gli agenti in copia, aggiunge indirizzi esterni e se
+ * allegare anche il PDF, poi invia. */
+function EmailDebriefDialog({
+  token,
+  roomId,
+  onChiudi,
+}: {
+  token: string;
+  roomId: string;
+  onChiudi: () => void;
+}) {
+  const [caricando, setCaricando] = useState(true);
+  const [oggetto, setOggetto] = useState('');
+  const [testo, setTesto] = useState('');
+  const [agenti, setAgenti] = useState<Array<{ utente: string; nome: string; email: string; ruolo: string }>>([]);
+  const [scelti, setScelti] = useState<string[]>([]);
+  const [esterni, setEsterni] = useState('');
+  const [allega, setAllega] = useState(true);
+  const [invio, setInvio] = useState(false);
+  const [esito, setEsito] = useState<string | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      const res = await debriefEmailV6(token, roomId, 'anteprima');
+      if (!vivo) return;
+      if (!res.ok) {
+        setErrore(res.error || 'Anteprima non disponibile');
+        setCaricando(false);
+        return;
+      }
+      setOggetto(res.oggetto || 'Debrief V6 Chat');
+      setTesto(res.testo || '');
+      setAgenti(res.agenti || []);
+      /* Di default tutti gli agenti con email sono in copia. */
+      setScelti((res.agenti || []).map((a) => a.email));
+      setCaricando(false);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [token, roomId]);
+
+  function toggleEmail(email: string) {
+    setScelti((prev) => (prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]));
+  }
+
+  async function invia() {
+    setInvio(true);
+    setErrore(null);
+    const res = await debriefEmailV6(token, roomId, 'invia', {
+      ccAgenti: scelti,
+      ccEsterni: esterni
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+      allega,
+    });
+    setInvio(false);
+    if (!res.ok) {
+      setErrore(res.error || 'Invio non riuscito');
+      return;
+    }
+    const senza = res.senzaEmail && res.senzaEmail.length > 0 ? ` (senza email: ${res.senzaEmail.join(', ')})` : '';
+    setEsito(`✉️ Email inviata a ${(res.destinatari || []).join(', ')}${senza}`);
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface scrollbar-thin max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">✉️ Email di riepilogo</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Il bot ha preparato il messaggio: controllalo, scegli chi mettere in copia e invia.
+        </p>
+        {caricando && <p className="mt-4 text-sm text-brand-muted">Preparo l&apos;anteprima…</p>}
+        {!caricando && (
+          <>
+            <label className="mt-3 mb-1 block text-xs font-semibold text-violet-900">Oggetto</label>
+            <input className="input-field" value={oggetto} onChange={(e) => setOggetto(e.target.value)} readOnly />
+            <label className="mt-3 mb-1 block text-xs font-semibold text-violet-900">Messaggio</label>
+            <pre className="scrollbar-thin input-field max-h-48 overflow-auto whitespace-pre-wrap text-xs leading-relaxed">{testo}</pre>
+            {agenti.length > 0 && (
+              <>
+                <p className="mt-3 mb-1 text-xs font-semibold text-violet-900">Agenti in copia (CC)</p>
+                <div className="space-y-1">
+                  {agenti.map((a) => (
+                    <label key={a.email} className="flex items-center gap-2 text-sm text-brand-text">
+                      <input
+                        type="checkbox"
+                        checked={scelti.includes(a.email)}
+                        onChange={() => toggleEmail(a.email)}
+                        className="accent-violet-600"
+                      />
+                      <span className="min-w-0 truncate">
+                        {a.nome} <span className="text-brand-muted">({a.email})</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+            <label className="mt-3 mb-1 block text-xs font-semibold text-violet-900">
+              Altri indirizzi (uno per riga o separati da virgola)
+            </label>
+            <textarea
+              className="input-field min-h-16 resize-y"
+              value={esterni}
+              onChange={(e) => setEsterni(e.target.value)}
+              placeholder="esempio@azienda.it"
+            />
+            <label className="mt-3 flex items-center gap-2 text-sm text-brand-text">
+              <input type="checkbox" checked={allega} onChange={(e) => setAllega(e.target.checked)} className="accent-violet-600" />
+              📎 Allega anche il documento PDF del debrief
+            </label>
+          </>
+        )}
+        {esito && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{esito}</p>}
+        {errore && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{errore}</p>}
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={onChiudi} className="btn-ghost flex-1">
+            Chiudi
+          </button>
+          <button
+            type="button"
+            onClick={() => void invia()}
+            className="btn-primary flex-1"
+            disabled={caricando || invio || !!esito}
+          >
+            {invio ? 'Invio…' : 'Invia email'}
+          </button>
+        </div>
       </div>
     </div>
   );
