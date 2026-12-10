@@ -20,6 +20,9 @@ export interface RoomInfo {
   /* ID Matrix dei membri che hanno effettuato il join (per riutilizzare le
    * chat dirette esistenti invece di crearne una per ogni tocco). */
   membri?: string[];
+  /* La stanza non esiste piu' sul server (purgata): residuo di vecchi test.
+   * L'elenco la nasconde invece di mostrare l'ID grezzo. */
+  fantasma?: boolean;
 }
 
 /* Stato di attività di una persona (presenza Matrix: è il meccanismo con cui
@@ -41,9 +44,11 @@ export interface ChatMessage {
   /* 'debrief' = riassunto della discussione (bot o manuale), 'call' = annuncio
    * di call avviata/terminata, 'sondaggio' = domanda con opzioni votabili.
    * Assente = messaggio normale. */
-  tipo?: 'normale' | 'debrief' | 'call' | 'sondaggio';
+  tipo?: 'normale' | 'debrief' | 'call' | 'sondaggio' | 'menu';
   /* Solo per tipo 'sondaggio': domanda e opzioni votabili (reazioni chiavate). */
   sondaggio?: { domanda: string; opzioni: string[] };
+  /* Solo per tipo 'menu': pulsanti della guida — al tocco il bot spiega. */
+  menu?: Array<{ id: string; emoji: string; titolo: string }>;
   versione?: number;
   aggiornamento?: boolean;
   /* Solo per tipo 'call': azione speciale del bot, es. 'promemoria-debrief'
@@ -86,6 +91,8 @@ function targetRelazione(ev: { content?: { 'm.relates_to'?: { rel_type?: string;
 
 const MSGTYPE_ALLEGATI = ['m.file', 'm.image', 'm.audio', 'm.video'];
 const TIPO_SONDAGGIO = 'it.v6.sondaggio';
+/* Messaggio-menu della guida (bot): body leggibile + pulsanti in v6menu. */
+const TIPO_MENU = 'it.v6.menu';
 
 const SESSION_KEY = 'v6chat.session';
 
@@ -162,6 +169,7 @@ export interface TimelineEvent {
     aggiornamento?: boolean;
     azione?: string;
     url?: string;
+    v6menu?: unknown;
     info?: { mimetype?: string; size?: number; duration?: number };
     'm.relates_to'?: { rel_type?: string; event_id?: string; key?: string; 'm.in_reply_to'?: { event_id?: string } };
     'm.new_content'?: { body?: string; msgtype?: string };
@@ -237,9 +245,27 @@ export class V6ChatClient {
   }
 
   async getRoomInfo(roomId: string): Promise<RoomInfo> {
-    const events = await this.get<{ [key: string]: unknown[] }>(
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state`,
-    );
+    let events: { [key: string]: unknown[] };
+    try {
+      events = await this.get<{ [key: string]: unknown[] }>(
+        `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state`,
+      );
+    } catch {
+      /* Stanza purgata o non piu' accessibile (residuo di vecchi test):
+       * la segnaliamo come fantasma, l'elenco la nasconde. */
+      return {
+        id: roomId,
+        name: roomId,
+        topic: '',
+        isSpace: false,
+        parentId: null,
+        childIds: [],
+        memberCount: 0,
+        lastActivity: 0,
+        encrypted: false,
+        fantasma: true,
+      };
+    }
     const info: RoomInfo = {
       id: roomId,
       name: roomId,
@@ -295,6 +321,7 @@ export class V6ChatClient {
       const altri = (info.membri || []).filter((m) => m !== this.userId);
       if (altri.length === 1) info.name = displayName(altri[0]);
       else if (info.membri && info.membri.length > 2) info.name = 'Chat di gruppo';
+      else if ((info.membri || []).length <= 1) info.name = 'Chat senza nome';
     }
     return info;
   }
@@ -364,6 +391,7 @@ export class V6ChatClient {
           'm.new_content'?: { body?: string; msgtype?: string };
           domanda?: unknown;
           opzioni?: unknown;
+          v6menu?: unknown;
           v6cifrato?: { iv?: string };
         };
       };
@@ -418,6 +446,7 @@ export class V6ChatClient {
         msgtype !== 'm.notice' &&
         msgtype !== 'it.v6.debrief' &&
         msgtype !== 'it.v6.call' &&
+        msgtype !== TIPO_MENU &&
         !MSGTYPE_ALLEGATI.includes(msgtype)
       ) {
         continue;
@@ -433,7 +462,23 @@ export class V6ChatClient {
           }
         : undefined;
       const tipo: ChatMessage['tipo'] =
-        msgtype === 'it.v6.debrief' ? 'debrief' : msgtype === 'it.v6.call' ? 'call' : 'normale';
+        msgtype === 'it.v6.debrief'
+          ? 'debrief'
+          : msgtype === 'it.v6.call'
+            ? 'call'
+            : msgtype === TIPO_MENU
+              ? 'menu'
+              : 'normale';
+      /* Menu guida: le voci arrivano in content.v6menu (fallback: niente card). */
+      const menu =
+        msgtype === TIPO_MENU && Array.isArray(e.content?.v6menu)
+          ? (e.content.v6menu as unknown[])
+              .filter((v): v is { id: string; emoji?: string; titolo: string } =>
+                !!v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string' && typeof (v as { titolo?: unknown }).titolo === 'string'
+              )
+              .slice(0, 12)
+              .map((v) => ({ id: v.id, emoji: typeof v.emoji === 'string' ? v.emoji : '🔹', titolo: v.titolo }))
+          : undefined;
       const rispostaAId = rel?.['m.in_reply_to']?.event_id || '';
       messaggi.set(e.event_id, {
         id: e.event_id,
@@ -442,6 +487,7 @@ export class V6ChatClient {
         body: e.content?.body || '',
         ts: (e as { origin_server_ts?: number }).origin_server_ts || Date.now(),
         tipo,
+        menu,
         versione: e.content?.versione,
         aggiornamento: e.content?.aggiornamento,
         azione: e.content?.azione,

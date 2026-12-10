@@ -462,6 +462,27 @@ export async function firmaDebriefConSign(
   }
 }
 
+/* Menu guida: al tocco di un pulsante nella chat di benvenuto il bot
+ * risponde in chat con la spiegazione dell'argomento (API, immediata). */
+export async function chiediAiuto(
+  matrixToken: string,
+  roomId: string,
+  argomento: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/aiuto`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, argomento }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 /* Riassunto AI "cosa mi sono perso": il bot rilegge la chat e posta il punto
  * della situazione (API, usa la config AI del registro). */
 export async function richiediRiassunto(

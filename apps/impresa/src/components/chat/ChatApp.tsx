@@ -52,6 +52,7 @@ import {
   linkCalendario,
   listaCallV6,
   preparaDebrief,
+  chiediAiuto,
   richiediRiassunto,
   avviaCollegamentoGoogle,
   statoGoogle,
@@ -222,7 +223,10 @@ export default function ChatApp({ initialSession }: Props) {
         const infos = await Promise.all(joined.map((id) => client.getRoomInfo(id)));
         if (cancelled) return;
         const map: Record<string, RoomInfo> = {};
-        for (const info of infos) map[info.id] = info;
+        for (const info of infos) {
+          /* Stanze purgate (residui di vecchi test): fuori dall'elenco. */
+          if (!info.fantasma) map[info.id] = info;
+        }
         setRooms(map);
         setArchivio(await client.leggiArchivio());
         client.profiloDi(client.userId).then((p) => {
@@ -959,6 +963,19 @@ export default function ChatApp({ initialSession }: Props) {
     }
   }
 
+  /* Guida: tocco su un pulsante del menu → la domanda appare in chat e il
+   * bot risponde all'istante (la risposta arriva col long-poll). */
+  async function handleMenuAiuto(m: ChatMessage, voce: { id: string; titolo: string }) {
+    if (!clientRef.current || view.kind !== 'chat') return;
+    try {
+      await clientRef.current.sendMessage(view.roomId, `❓ ${voce.titolo}`);
+      const r = await chiediAiuto(session?.accessToken || '', view.roomId, voce.id);
+      if (!r.ok) setError(r.error || 'Il bot non ha risposto: riprova tra poco.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Richiesta non riuscita');
+    }
+  }
+
   /* Lotto A: voto di un sondaggio = reazione chiaviata, poi ricarico i contatori. */
   async function handleVotaSondaggio(m: ChatMessage, opzione: string) {
     if (!clientRef.current || view.kind !== 'chat' || !m.sondaggio) return;
@@ -1360,6 +1377,7 @@ export default function ChatApp({ initialSession }: Props) {
             }
             onAllegaRiservato={(f, p) => handleAllegaRiservato(f, p)}
             onVotaSondaggio={(m, o) => void handleVotaSondaggio(m, o)}
+            onMenuAiuto={(m, v) => void handleMenuAiuto(m, v)}
             nascondiExport={chi?.ruolo === 'esterno'}
           />
         )}
@@ -2608,6 +2626,7 @@ interface ChatViewProps {
   solaLettura: boolean;
   onAllegaRiservato: (file: File, passphrase: string) => Promise<void> | void;
   onVotaSondaggio: (m: ChatMessage, opzione: string) => void;
+  onMenuAiuto: (m: ChatMessage, voce: { id: string; titolo: string }) => void;
   nascondiExport?: boolean;
 }
 
@@ -2792,6 +2811,7 @@ function ChatView({
   solaLettura,
   onAllegaRiservato,
   onVotaSondaggio,
+  onMenuAiuto,
   nascondiExport,
 }: ChatViewProps) {
   const [draft, setDraft] = useState('');
@@ -3073,6 +3093,11 @@ function ChatView({
           /* Lotto A: sondaggio — card con opzioni, conteggi e voto. */
           if (m.tipo === 'sondaggio' && m.sondaggio) {
             return <PollCard key={m.id} m={m} currentUserId={currentUserId} onVota={onVotaSondaggio} />;
+          }
+
+          /* Guida: messaggio-menu del bot nella chat di benvenuto. */
+          if (m.tipo === 'menu' && m.menu && m.menu.length > 0) {
+            return <MenuAiutoCard key={m.id} m={m} onTocco={onMenuAiuto} />;
           }
 
           /* Debrief: card dedicata, ben visibile (è il documento che resta). */
@@ -3898,6 +3923,39 @@ function NuovaChatDialog({ onChiudi, onCrea }: { onChiudi: () => void; onCrea: (
 
 /* Card di un sondaggio: opzioni con conteggi dalle reazioni "📊 opzione",
  * barra percentuale e voto con un tap (come WhatsApp). */
+/* Menu guida del bot (chat di benvenuto): pulsanti degli argomenti,
+ * al tocco il bot spiega in chat. */
+function MenuAiutoCard({
+  m,
+  onTocco,
+}: {
+  m: ChatMessage;
+  onTocco: (m: ChatMessage, voce: { id: string; titolo: string }) => void;
+}) {
+  const voci = m.menu || [];
+  return (
+    <div className="flex items-start gap-2 px-1">
+      <div className="max-w-[85%] rounded-2xl border border-violet-600/30 bg-white px-3.5 py-2.5 shadow-panel">
+        <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-violet-600">🧭 Come funziona V6 Chat</div>
+        <p className="text-sm font-semibold text-violet-900">Tocca un argomento: il bot te lo spiega</p>
+        <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {voci.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => onTocco(m, { id: v.id, titolo: v.titolo })}
+              className="rounded-lg border border-brand-border bg-brand-card px-2.5 py-1.5 text-left text-xs font-medium text-brand-text transition hover:bg-violet-50"
+            >
+              <span className="mr-1">{v.emoji}</span>
+              {v.titolo}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PollCard({
   m,
   currentUserId,
@@ -4704,12 +4762,16 @@ function NuovoGruppoDialog({
   onCrea: (nome: string, invitati: string[]) => Promise<void>;
 }) {
   const [nome, setNome] = useState('');
+  const [ricerca, setRicerca] = useState('');
   const [selezionati, setSelezionati] = useState<Set<string>>(new Set());
   const [errore, setErrore] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
   const contatti = (chi.contatti || [])
     .filter((c) => c.utente !== undefined)
     .filter((c) => localpart(c.utente) !== localpart(chi.utente));
+  const filtrati = ricerca.trim()
+    ? contatti.filter((c) => displayName(c.utente).toLowerCase().includes(ricerca.trim().toLowerCase()))
+    : contatti;
 
   function toggle(id: string) {
     setSelezionati((prev) => {
@@ -4755,11 +4817,30 @@ function NuovoGruppoDialog({
             autoFocus
           />
         </div>
-        {contatti.length > 0 && (
-          <div className="mt-3">
-            <div className="mb-1.5 text-sm font-medium text-violet-900">Aggiungi dall&apos;azienda</div>
-            <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
-              {contatti.map((c) => (
+        {/* Partecipanti: sempre visibile, con ricerca e contatore. */}
+        <div className="mt-3">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-sm font-medium text-violet-900">Partecipanti</span>
+            {selezionati.size > 0 && (
+              <span className="rounded-full bg-violet-600/10 px-2 py-0.5 text-[11px] font-semibold text-violet-600">
+                {selezionati.size} selezionat{selezionati.size === 1 ? 'o' : 'i'}
+              </span>
+            )}
+          </div>
+          {contatti.length > 0 ? (
+            <>
+              <input
+                type="text"
+                className="input-field mb-2 py-1.5 text-sm"
+                placeholder="Cerca un collega…"
+                value={ricerca}
+                onChange={(e) => setRicerca(e.target.value)}
+              />
+              <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
+                {filtrati.length === 0 && (
+                  <p className="px-2 py-1.5 text-xs text-brand-muted">Nessun collega trovato per “{ricerca.trim()}”.</p>
+                )}
+                {filtrati.map((c) => (
                 <label
                   key={c.utente}
                   className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition hover:bg-violet-900/5"
@@ -4779,10 +4860,18 @@ function NuovoGruppoDialog({
                     {etichettaRuolo(c.ruolo)}
                   </span>
                 </label>
-              ))}
-            </div>
-          </div>
-        )}
+                ))}
+              </div>
+              <p className="mt-1 px-1 text-[11px] text-brand-muted">
+                Puoi anche crearlo vuoto e invitare le persone dopo.
+              </p>
+            </>
+          ) : (
+            <p className="rounded-lg border border-brand-border px-2.5 py-2 text-xs text-brand-muted">
+              Nessun altro collega in rubrica per ora: il gruppo parte con te, potrai invitare dopo.
+            </p>
+          )}
+        </div>
         {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className="btn-ghost" onClick={onChiudi} disabled={creando}>
