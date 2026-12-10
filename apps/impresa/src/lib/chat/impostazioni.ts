@@ -91,6 +91,23 @@ const PARTITURE: Record<string, Nota[]> = {
 
 let contesto: AudioContext | null = null;
 
+/* Sblocca l'audio al primo tocco dell'utente: i browser e le PWA partono con
+ * l'AudioContext sospeso finche' non c'e' interazione; senza questo i primi
+ * messaggi arrivano in silenzio. Non lancia mai. */
+export function attivaAudio(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    contesto = contesto || new Ctor();
+    if (contesto.state === 'suspended') void contesto.resume();
+  } catch {
+    /* audio non disponibile: proseguiamo */
+  }
+}
+
 /* Riproduce un tono. Non lancia mai: l'audio e' un extra, se il browser lo
  * blocca (autoplay policy) proseguiamo in silenzio. */
 export function suonaTono(id: string, volume = 0.6): void {

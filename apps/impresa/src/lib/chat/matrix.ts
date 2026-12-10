@@ -120,6 +120,20 @@ export function clearSession(): void {
 
 let txnCounter = 0;
 
+/* Raggruppa l'array di eventi di stato di GET /state in una mappa per tipo:
+ * e' la forma che il resto di getRoomInfo sa leggere. */
+function raggruppaStato(
+  eventi: Array<{ type?: string; state_key?: string; content?: unknown }>,
+): { [key: string]: unknown[] } {
+  const mappa: { [key: string]: unknown[] } = {};
+  for (const ev of eventi || []) {
+    if (!ev || typeof ev.type !== 'string') continue;
+    if (!mappa[ev.type]) mappa[ev.type] = [];
+    mappa[ev.type].push(ev);
+  }
+  return mappa;
+}
+
 export function nextTxnId(): string {
   txnCounter += 1;
   return `v6chat-${Date.now()}-${txnCounter}`;
@@ -219,8 +233,23 @@ export class V6ChatClient {
     const data = await res.json();
     if (!res.ok) {
       if (res.status === 401 && data.errcode === 'M_UNKNOWN_TOKEN') {
-        clearSession();
-        if (typeof window !== 'undefined') window.location.reload();
+        /* Prima di buttare la sessione chiediamo conferma al server: un 401
+         * spurio (deploy, lag, un istante di rete) non deve costare all'utente
+         * il login di nuovo. Solo un rifiuto esplicito di /whoami revoca. */
+        let confermatoMorto = false;
+        try {
+          const chk = await fetch(`${this.session.baseUrl}/_matrix/client/v3/account/whoami`, {
+            headers: { Authorization: `Bearer ${this.session.accessToken}` },
+          });
+          const cd = await chk.json().catch(() => ({}));
+          if (chk.status === 401 && cd.errcode === 'M_UNKNOWN_TOKEN') confermatoMorto = true;
+        } catch {
+          /* server irraggiungibile: non e' una prova che il token sia morto */
+        }
+        if (confermatoMorto) {
+          clearSession();
+          if (typeof window !== 'undefined') window.location.reload();
+        }
       }
       throw new Error(data.error || `Errore ${res.status}`);
     }
@@ -245,11 +274,19 @@ export class V6ChatClient {
   }
 
   async getRoomInfo(roomId: string): Promise<RoomInfo> {
+    /* GET /state risponde con un ARRAY di eventi di stato (spec Matrix);
+     * raggruppiamo per tipo per leggere i content con facilita'. Prima
+     * trattavamo la risposta come oggetto gia' raggruppato: ogni lettura
+     * (nome, tipo tavolo, membri) restava vuota e l'app mostrava 'Chat
+     * senza nome' e tavoli invisibili. Accettiamo entrambe le forme. */
     let events: { [key: string]: unknown[] };
     try {
-      events = await this.get<{ [key: string]: unknown[] }>(
+      const grezzo = await this.get<unknown>(
         `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state`,
       );
+      events = Array.isArray(grezzo)
+        ? raggruppaStato(grezzo as Array<{ type?: string; state_key?: string; content?: unknown }>)
+        : (grezzo as { [key: string]: unknown[] });
     } catch {
       /* Stanza purgata o non piu' accessibile (residuo di vecchi test):
        * la segnaliamo come fantasma, l'elenco la nasconde. */
