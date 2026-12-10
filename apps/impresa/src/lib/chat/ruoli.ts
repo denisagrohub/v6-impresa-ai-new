@@ -657,7 +657,49 @@ export async function statoPushV6(
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
   }
 }
+/* ─── Debrief guidato (il bot intervista per riunioni fuori da V6 Chat) ───
+ * Azioni: 'avvia' apre/riprende l'intervista, 'risposta' risponde alla
+ * domanda corrente ('ok' tiene quella attuale in correzione), 'annulla'
+ * ferma tutto, 'leggi' porta le risposte per il modulo di correzione,
+ * 'modifica' ripubblica il debrief come versione aggiornata. */
 
+export interface RispostaGuidatoV6 {
+  ok: boolean;
+  error?: string;
+  /* avvia/risposta */
+  completa?: boolean;
+  step?: number;
+  totale?: number;
+  correzione?: boolean;
+  /* alla fine (completa) */
+  versione?: number;
+  aggiornamento?: boolean;
+  testo?: string;
+  /* leggi: domande e risposte per il modulo */
+  domande?: Array<{ id: string; emoji: string; domanda: string }>;
+  risposte?: Array<{ id: string; testo: string }>;
+  fonte?: 'guidato' | 'ai';
+}
+
+export async function debriefGuidatoV6(
+  matrixToken: string,
+  roomId: string,
+  azione: 'avvia' | 'risposta' | 'annulla' | 'leggi' | 'modifica',
+  extra?: { risposta?: string; risposte?: Array<{ id: string; testo: string }> },
+): Promise<RispostaGuidatoV6> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/debrief/guidato`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, azione, ...extra }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return data as RispostaGuidatoV6;
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
 export async function attivaPushV6(
   matrixToken: string,
   sottoscrizione: { endpoint?: string; keys?: Record<string, string> },
@@ -687,6 +729,46 @@ export async function disattivaPushV6(matrixToken: string): Promise<{ ok: boolea
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
     return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+/* ─── Email di riepilogo del debrief ───
+ * 'anteprima' porta testo, oggetto e agenti contattabili (email dal registro);
+ * 'invia' manda a chi ha chiesto il debrief con CC = agenti scelti + esterni
+ * (validati dal server, max 12 destinatari), con o senza il PDF allegato. */
+
+export interface RispostaEmailDebriefV6 {
+  ok: boolean;
+  error?: string;
+  /* anteprima */
+  oggetto?: string;
+  testo?: string;
+  versione?: number;
+  chat?: string;
+  agenti?: Array<{ utente: string; nome: string; email: string; ruolo: string }>;
+  miaEmail?: string;
+  /* invia */
+  destinatari?: string[];
+  senzaEmail?: string[];
+  allegato?: boolean;
+}
+
+export async function debriefEmailV6(
+  matrixToken: string,
+  roomId: string,
+  azione: 'anteprima' | 'invia',
+  extra?: { ccAgenti?: string[]; ccEsterni?: string[]; allega?: boolean },
+): Promise<RispostaEmailDebriefV6> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/debrief/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, azione, ...extra }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return data as RispostaEmailDebriefV6;
   } catch {
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
   }
