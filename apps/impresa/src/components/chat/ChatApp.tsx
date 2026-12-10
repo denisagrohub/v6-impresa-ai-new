@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import {
   V6ChatClient,
   avatarColor,
@@ -21,6 +29,16 @@ import LoginScreen from './LoginScreen';
 import QRCode from 'qrcode';
 import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
 import {
+  IMPOSTAZIONI_DEFAULT,
+  Impostazioni,
+  leggiImpostazioni,
+  notificaDesktop,
+  salvaImpostazioni,
+  suonaNotifica,
+  suonaTono,
+  TONI,
+} from '@/lib/chat/impostazioni';
+import {
   assegnaRuolo,
   chiSono,
   creaAgente,
@@ -34,6 +52,10 @@ import {
   linkCalendario,
   listaCallV6,
   preparaDebrief,
+  richiediRiassunto,
+  avviaCollegamentoGoogle,
+  statoGoogle,
+  scollegaGoogleAccount,
   programmaCall,
   programmaMessaggio,
   ruoliAssegnabili,
@@ -90,6 +112,28 @@ export default function ChatApp({ initialSession }: Props) {
   const [debriefInCorso, setDebriefInCorso] = useState(false);
   const [nuovoTavolo, setNuovoTavolo] = useState(false);
   const [nuovaChatSpaceId, setNuovaChatSpaceId] = useState<string | null>(null);
+  /* Archivio chat (account_data Matrix) + conferma eliminazione PWA-safe. */
+  const [archivio, setArchivio] = useState<string[]>([]);
+  const [eliminaChatId, setEliminaChatId] = useState<string | null>(null);
+  const [nuovoGruppo, setNuovoGruppo] = useState(false);
+  /* Lot A-E: fissati, inoltra, sondaggi, riassunto AI, profilo. */
+  const [fissati, setFissati] = useState<string[]>([]);
+  const [inoltraMsg, setInoltraMsg] = useState<ChatMessage | null>(null);
+  const [sondaggioAperto, setSondaggioAperto] = useState(false);
+  const [riassuntoInCorso, setRiassuntoInCorso] = useState(false);
+  const [riservatoFile, setRiservatoFile] = useState<File | null>(null);
+  const [riservatoRichiesta, setRiservatoRichiesta] = useState<ChatMessage | null>(null);
+  const [profiloAperto, setProfiloAperto] = useState(false);
+  const [profilo, setProfilo] = useState<{ nome?: string; avatarUrl?: string }>({});
+  /* G1: stato del collegamento Calendario Google (per la sezione Impostazioni). */
+  const [google, setGoogle] = useState<{ connesso: boolean; email: string }>({ connesso: false, email: '' });
+  const [googleOccupato, setGoogleOccupato] = useState(false);
+  /* Lotto F: impostazioni personali (tono notifica, vibrazione, silenzio
+   * notturno). Il ref serve perche' il long-poll chiude sul primo render. */
+  const [impostazioni, setImpostazioni] = useState<Impostazioni>(IMPOSTAZIONI_DEFAULT);
+  const [impostazioniOpen, setImpostazioniOpen] = useState(false);
+  const impostazioniRef = useRef(impostazioni);
+  impostazioniRef.current = impostazioni;
   const [organizzazione, setOrganizzazione] = useState(false);
   const [dispositiviOpen, setDispositiviOpen] = useState(false);
   const [ricerca, setRicerca] = useState(false);
@@ -180,6 +224,13 @@ export default function ChatApp({ initialSession }: Props) {
         const map: Record<string, RoomInfo> = {};
         for (const info of infos) map[info.id] = info;
         setRooms(map);
+        setArchivio(await client.leggiArchivio());
+        client.profiloDi(client.userId).then((p) => {
+          if (!cancelled) setProfilo(p);
+        });
+        statoGoogle(client.accessToken).then((s) => {
+          if (!cancelled && s.ok) setGoogle({ connesso: !!s.connesso, email: s.email || '' });
+        });
         setView({ kind: 'tavoli', spaceId: null });
         const hashRoom = typeof window !== 'undefined' ? window.location.hash.match(/^#room=(.+)$/) : null;
         if (hashRoom && joined.includes(decodeURIComponent(hashRoom[1]))) {
@@ -274,6 +325,22 @@ export default function ChatApp({ initialSession }: Props) {
                   if (!room) return prev;
                   return { ...prev, [room.id]: { ...room, lastActivity: ev.origin_server_ts || Date.now() } };
                 });
+                /* Lotto F: messaggio di un altro = suono + vibrazione (se le
+                 * impostazioni lo vogliono) e notifica di sistema se l'app e'
+                 * in background, come WhatsApp. Niente suono se la chat e'
+                 * muta o se l'utente la sta gia' guardando. */
+                if (ev.sender && ev.sender !== client.userId) {
+                  let muta = false;
+                  try {
+                    muta = window.localStorage.getItem(`v6chat.muto.${ev.room_id}`) === '1';
+                  } catch {
+                    muta = false;
+                  }
+                  const impost = impostazioniRef.current;
+                  suonaNotifica(impost, muta, openRoomRef.current === ev.room_id);
+                  const mittente = (ev.sender.split(':')[0] || '').replace('@', '');
+                  notificaDesktop(`V6 Chat \u00b7 ${mittente}`, ev.content?.body || 'Nuovo messaggio', impost.anteprima);
+                }
               } else if (ev.type?.startsWith('m.call.')) {
                 void gestoreChiamataRef.current?.gestisci(ev);
               } else if (['m.room.name', 'm.room.topic', 'm.space.child', 'm.room.member', 'm.room.create', 'it.v6.tipo'].includes(ev.type)) {
@@ -319,9 +386,14 @@ export default function ChatApp({ initialSession }: Props) {
     setView({ kind: 'chat', roomId });
     setMessages([]);
     setMessagesLoading(true);
+    setFissati([]);
     try {
-      const history = await clientRef.current.getMessages(roomId);
+      const [history, fiss] = await Promise.all([
+        clientRef.current.getMessages(roomId),
+        clientRef.current.leggiFissati(roomId),
+      ]);
       setMessages(history);
+      setFissati(fiss);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Errore nel caricamento dei messaggi');
     } finally {
@@ -538,6 +610,47 @@ export default function ChatApp({ initialSession }: Props) {
     void clientRef.current?.impostaMuto(roomId, muto);
   }
 
+  /* Archiviazione: lo stato vive nell'account_data Matrix (segue l'utente sui
+   * dispositivi); se il salvataggio remoto fallisce resta almeno lo stato
+   * locale, cosi' il gesto non sembra morto. */
+  function handleArchivia(roomId: string) {
+    setArchivio((prev) => {
+      if (prev.includes(roomId)) return prev;
+      const nuovo = [...prev, roomId];
+      void clientRef.current?.impostaArchivio(nuovo).catch(() => {});
+      return nuovo;
+    });
+    if (openRoomRef.current === roomId) setView({ kind: 'tavoli', spaceId: null });
+  }
+
+  function handleRipristina(roomId: string) {
+    setArchivio((prev) => {
+      const nuovo = prev.filter((id) => id !== roomId);
+      void clientRef.current?.impostaArchivio(nuovo).catch(() => {});
+      return nuovo;
+    });
+  }
+
+  /* Eliminazione chat (utente/utente): leave + forget, la chat sparisce
+   * dall'elenco; la conferma arriva dal dialog PWA-safe (il window.confirm
+   * e' soppresso in modalita' standalone). */
+  async function handleEliminaChat(roomId: string) {
+    if (!clientRef.current) return;
+    await clientRef.current.eliminaChat(roomId);
+    setRooms((prev) => {
+      const nuovo = { ...prev };
+      delete nuovo[roomId];
+      return nuovo;
+    });
+    setArchivio((prev) => {
+      const nuovo = prev.filter((id) => id !== roomId);
+      void clientRef.current?.impostaArchivio(nuovo).catch(() => {});
+      return nuovo;
+    });
+    if (openRoomRef.current === roomId) setView({ kind: 'tavoli', spaceId: null });
+    setEliminaChatId(null);
+  }
+
   /* Messaggio programmato: lo sweeper del server lo invia all'ora stabilita. */
   async function handleProgrammaMessaggio(roomId: string, testo: string, quando: number) {
     if (!session) return false;
@@ -579,6 +692,18 @@ export default function ChatApp({ initialSession }: Props) {
     });
     await refreshRoomInfo(roomId);
     await refreshRoomInfo(spaceId);
+    setView({ kind: 'chat', roomId });
+  }
+
+  /* Nuovo gruppo (stile WhatsApp): chat autonoma con nome e membri scelti
+   * dalla rubrica azienda; anche qui il bot entra per i debrief. */
+  async function handleCreaGruppo(nome: string, invitati: string[]) {
+    if (!clientRef.current) return;
+    const roomId = await clientRef.current.createRoom({
+      name: nome,
+      invitati: [...invitati, ...(chi?.bot ? [chi.bot] : [])],
+    });
+    await refreshRoomInfo(roomId);
     setView({ kind: 'chat', roomId });
   }
 
@@ -664,9 +789,206 @@ export default function ChatApp({ initialSession }: Props) {
   async function handleScaricaAllegato(m: ChatMessage) {
     if (!clientRef.current || !m.allegato?.url) return;
     try {
+      if (m.allegato.cifrato) {
+        /* Allegato riservato: serve la passphrase del tavolo (S2). */
+        const roomId = m.roomId;
+        let passphrase = '';
+        try {
+          passphrase = window.localStorage.getItem(`v6chat.chiave.${roomId}`) || '';
+        } catch {
+          /* localStorage bloccato: chiediamo la passphrase ogni volta */
+        }
+        if (!passphrase) {
+          setRiservatoRichiesta(m);
+          return;
+        }
+        await clientRef.current.scaricaAllegatoCifrato(m.allegato.url, m.allegato.nome, passphrase, m.allegato.cifrato.iv, roomId);
+        return;
+      }
       await clientRef.current.scaricaAllegato(m.allegato.url, m.allegato.nome);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Download non riuscito');
+      setError('Download non riuscito: controlla la passphrase del documento riservato');
+    }
+  }
+
+  /* Allegato riservato (S2): cifra nel browser e invia; la passphrase resta
+   * sul dispositivo per i prossimi download di questa chat. */
+  async function handleAllegaRiservato(file: File, passphrase: string) {
+    if (view.kind !== 'chat' || !clientRef.current) return;
+    try {
+      window.localStorage.setItem(`v6chat.chiave.${view.roomId}`, passphrase);
+    } catch {
+      /* ok: la chiederemo di nuovo al download */
+    }
+    keepGatewayAwake();
+    const roomId = view.roomId;
+    const pending: ChatMessage = {
+      id: `pending-${Date.now()}`,
+      roomId,
+      sender: clientRef.current.userId,
+      body: '🔒 ' + file.name,
+      ts: Date.now(),
+      pending: true,
+      allegato: { nome: file.name, url: '', mimetype: 'application/octet-stream', size: file.size, msgtype: 'm.file' },
+    };
+    setMessages((prev) => [...prev, pending]);
+    try {
+      const inviato = await clientRef.current.inviaFileCifrato(roomId, file, passphrase);
+      setMessages((prev) => prev.map((x) => (x.id === pending.id ? inviato : x)));
+    } catch (err) {
+      setMessages((prev) => prev.filter((x) => x.id !== pending.id));
+      setError(err instanceof Error ? err.message : 'Cifratura o upload non riusciti');
+    }
+  }
+
+  /* Fixa (pin): la barra fissa in cima alla chat mostra il messaggio. */
+  async function handleFissa(m: ChatMessage) {
+    if (!clientRef.current || view.kind !== 'chat') return;
+    const roomId = view.roomId;
+    const giaFissato = fissati.includes(m.id);
+    const nuovo = giaFissato ? fissati.filter((id) => id !== m.id) : [...fissati, m.id];
+    setFissati(nuovo);
+    try {
+      await clientRef.current.fissaMessaggio(roomId, m.id, !giaFissato);
+    } catch (err) {
+      setFissati(fissati);
+      setError(err instanceof Error ? err.message : 'Fissaggio non riuscito (serve essere il creatore della chat)');
+    }
+  }
+
+  /* Inoltra: copia il testo del messaggio in un'altra chat (con prefisso). */
+  async function handleInoltra(destinazione: string) {
+    if (!clientRef.current || !inoltraMsg) return;
+    const m = inoltraMsg;
+    setInoltraMsg(null);
+    try {
+      await clientRef.current.sendMessage(destinazione, `↪ ${m.body}`);
+      await refreshRoomInfo(destinazione);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Inoltro non riuscito');
+    }
+  }
+
+  /* Sondaggio: evento timeline dedicato, i voti sono reazioni chiavate. */
+  async function handleCreaSondaggio(domanda: string, opzioni: string[]) {
+    if (!clientRef.current || view.kind !== 'chat') return;
+    await clientRef.current.inviaSondaggio(view.roomId, domanda, opzioni);
+    await ricaricaMessaggi(view.roomId);
+  }
+
+  /* Riassunto AI "cosa mi sono perso": il bot posta in chat il punto. */
+  async function handleRiassunto() {
+    if (view.kind !== 'chat' || !session || riassuntoInCorso) return;
+    const roomId = view.roomId;
+    setRiassuntoInCorso(true);
+    const res = await richiediRiassunto(session.accessToken, roomId);
+    setRiassuntoInCorso(false);
+    if (res.ok) {
+      await ricaricaMessaggi(roomId);
+    } else {
+      setError(res.error || 'Riassunto non riuscito');
+    }
+  }
+
+  /* Profilo: foto e nome visualizzato (Matrix profile, sincronizzati). */
+  async function handleImpostaAvatar(file: File) {
+    if (!clientRef.current) return;
+    await clientRef.current.impostaAvatar(file, file.name, file.type || 'image/png');
+    setProfilo((p) => ({ ...p, avatarUrl: 'aggiornato' }));
+    const nuovo = await clientRef.current!.profiloDi(clientRef.current!.userId);
+    setProfilo(nuovo);
+  }
+
+  async function handleImpostaNome(nome: string) {
+    if (!clientRef.current) return;
+    await clientRef.current.impostaNomeVisualizzato(nome);
+    setProfilo((p) => ({ ...p, nome }));
+  }
+
+  function chiaveRiservata(roomId: string): string {
+    try {
+      return window.localStorage.getItem(`v6chat.chiave.${roomId}`) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  /* Lotto F: salva le impostazioni personali (tono, vibrazione, silenzio
+   * notturno) su questo dispositivo. */
+  function handleImpostazioni(nuove: Impostazioni) {
+    setImpostazioni(nuove);
+    salvaImpostazioni(nuove);
+  }
+
+  /* G1: collega il Calendario Google (apre il consenso OAuth in una nuova
+   * finestra; la conferma arriva via callback sul server). */
+  async function handleCollegaGoogle() {
+    if (!session || googleOccupato) return;
+    setGoogleOccupato(true);
+    try {
+      const r = await avviaCollegamentoGoogle(session.accessToken);
+      if (r.ok && r.url) {
+        window.open(r.url, '_blank', 'noopener');
+        setError('Completa il consenso Google nella finestra aperta: torna qui quando hai finito.');
+      } else {
+        setError(r.error || 'Collegamento Google non disponibile');
+      }
+    } finally {
+      setGoogleOccupato(false);
+    }
+  }
+
+  /* Ricarica lo stato Google (dopo che l'utente ha chiuso la finestra OAuth). */
+  async function ricaricaGoogle() {
+    if (!session) return;
+    const s = await statoGoogle(session.accessToken);
+    if (s.ok) setGoogle({ connesso: !!s.connesso, email: s.email || '' });
+  }
+
+  /* G1: disconnette l'account Google (solo lettura, un tap). */
+  async function handleScollegaGoogle() {
+    if (!session || googleOccupato) return;
+    setGoogleOccupato(true);
+    try {
+      const r = await scollegaGoogleAccount(session.accessToken);
+      if (r.ok) setGoogle({ connesso: false, email: '' });
+      else setError(r.error || 'Scollegamento non riuscito');
+    } finally {
+      setGoogleOccupato(false);
+    }
+  }
+
+  /* Lotto A: voto di un sondaggio = reazione chiaviata, poi ricarico i contatori. */
+  async function handleVotaSondaggio(m: ChatMessage, opzione: string) {
+    if (!clientRef.current || view.kind !== 'chat' || !m.sondaggio) return;
+    try {
+      await clientRef.current.votaSondaggio(view.roomId, m.id, opzione);
+      await ricaricaMessaggi(view.roomId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Voto non registrato');
+    }
+  }
+
+  /* Lotto S2: download di un allegato riservato con la passphrase del dialog
+   * (arriva dal pannello di sblocco, non dal localStorage). */
+  async function handleScaricaCifrato(m: ChatMessage, passphrase: string) {
+    if (!clientRef.current || !m.allegato?.url) return;
+    try {
+      window.localStorage.setItem(`v6chat.chiave.${m.roomId}`, passphrase);
+    } catch {
+      /* ok: al prossimo download la ridomanderemo */
+    }
+    try {
+      await clientRef.current.scaricaAllegatoCifrato(
+        m.allegato.url,
+        m.allegato.nome,
+        passphrase,
+        m.allegato.cifrato?.iv || '',
+        m.roomId,
+      );
+    } catch {
+      setError('Passphrase errata o file non decifrabile');
     }
   }
 
@@ -732,6 +1054,7 @@ export default function ChatApp({ initialSession }: Props) {
     clearSession();
     setSession(null);
     setRooms({});
+    setArchivio([]);
     setChi(null);
     setView({ kind: 'loading' });
   }
@@ -781,6 +1104,8 @@ export default function ChatApp({ initialSession }: Props) {
         setPushState('na');
       }
     }
+    /* Lotto F: le impostazioni personali vivono in localStorage. */
+    setImpostazioni(leggiImpostazioni());
   }, []);
 
   useEffect(() => {
@@ -825,6 +1150,18 @@ export default function ChatApp({ initialSession }: Props) {
       <Sidebar
         tavoli={tavoli}
         standaloneRooms={standaloneRooms}
+        archivio={archivio}
+        onArchivia={handleArchivia}
+        onRipristina={handleRipristina}
+        onEliminaChat={(id) => setEliminaChatId(id)}
+        onNuovoGruppo={
+          chi
+            ? () => {
+                setSidebarOpen(false);
+                setNuovoGruppo(true);
+              }
+            : undefined
+        }
         activeRoomId={view.kind === 'chat' ? view.roomId : null}
         userId={session.userId}
         pushState={pushState}
@@ -861,6 +1198,15 @@ export default function ChatApp({ initialSession }: Props) {
           setSidebarOpen(false);
           setDispositiviOpen(true);
         }}
+        onApriImpostazioni={() => {
+          setSidebarOpen(false);
+          setImpostazioniOpen(true);
+        }}
+        onApriProfilo={() => {
+          setSidebarOpen(false);
+          setImpostazioniOpen(true);
+        }}
+        comunicazioni={chi?.comunicazioni}
         onEnablePush={handleEnablePush}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -884,6 +1230,7 @@ export default function ChatApp({ initialSession }: Props) {
             rooms={rooms}
             roomsOfSpace={roomsOfCurrentSpace}
             chi={chi}
+            client={clientRef.current}
             onNuovoTavolo={() => setNuovoTavolo(true)}
             onApriOrganizzazione={() => setOrganizzazione(true)}
             onOpenRoom={openRoom}
@@ -922,6 +1269,25 @@ export default function ChatApp({ initialSession }: Props) {
               await handleCreateChatInSpace(nuovaChatSpaceId, nome);
               setNuovaChatSpaceId(null);
             }}
+          />
+        )}
+
+        {nuovoGruppo && chi && (
+          <NuovoGruppoDialog
+            chi={chi}
+            onChiudi={() => setNuovoGruppo(false)}
+            onCrea={async (nome, invitati) => {
+              await handleCreaGruppo(nome, invitati);
+              setNuovoGruppo(false);
+            }}
+          />
+        )}
+
+        {eliminaChatId && (
+          <ConfermaEliminaChatDialog
+            nome={rooms[eliminaChatId]?.name || 'questa chat'}
+            onChiudi={() => setEliminaChatId(null)}
+            onConferma={() => handleEliminaChat(eliminaChatId)}
           />
         )}
 
@@ -977,6 +1343,24 @@ export default function ChatApp({ initialSession }: Props) {
             onProgrammaMessaggio={(testo, quando) => handleProgrammaMessaggio(view.roomId, testo, quando)}
             onFirmaSign={(m) => void handleFirmaSign(m)}
             risolutoreUrl={(mxc) => clientRef.current!.urlAllegato(mxc)}
+            /* Lotto A-E + F: fissati, inoltra, sondaggi, riassunto AI, allegati
+             * riservati, canale in sola lettura, profilo. */
+            fissati={fissati}
+            onFissa={(m) => void handleFissa(m)}
+            onInoltra={(m) => setInoltraMsg(m)}
+            onSondaggio={() => setSondaggioAperto(true)}
+            onRiassunto={() => void handleRiassunto()}
+            riassuntoInCorso={riassuntoInCorso}
+            solaLettura={
+              !!chi?.comunicazioni &&
+              chi.comunicazioni === view.roomId &&
+              chi?.ruolo !== 'superadmin' &&
+              chi?.ruolo !== 'admin' &&
+              chi?.ruolo !== 'chief'
+            }
+            onAllegaRiservato={(f, p) => handleAllegaRiservato(f, p)}
+            onVotaSondaggio={(m, o) => void handleVotaSondaggio(m, o)}
+            nascondiExport={chi?.ruolo === 'esterno'}
           />
         )}
 
@@ -1035,6 +1419,62 @@ export default function ChatApp({ initialSession }: Props) {
 
         {qrInvito && <QrInvitoDialog dati={qrInvito} onChiudi={() => setQrInvito(null)} />}
 
+        {/* Lotto A-E + F: sondaggi, inoltro, profilo/impostazioni, sblocco allegati riservati. */}
+        {sondaggioAperto && view.kind === 'chat' && (
+          <SondaggioDialog
+            onChiudi={() => setSondaggioAperto(false)}
+            onCrea={async (domanda, opzioni) => {
+              await handleCreaSondaggio(domanda, opzioni);
+              setSondaggioAperto(false);
+            }}
+          />
+        )}
+
+        {inoltraMsg && (
+          <InoltraDialog
+            tavoli={tavoli}
+            rooms={rooms}
+            chatDirette={standaloneRooms.filter((r) => !archivio.includes(r.id))}
+            onChiudi={() => setInoltraMsg(null)}
+            onInoltra={(dest) => void handleInoltra(dest)}
+          />
+        )}
+
+        {riservatoRichiesta && (
+          <RiservatoPassDialog
+            nome={riservatoRichiesta.allegato?.nome || 'documento'}
+            precompilata={chiaveRiservata(riservatoRichiesta.roomId)}
+            onChiudi={() => setRiservatoRichiesta(null)}
+            onConferma={(pass) => {
+              const m = riservatoRichiesta;
+              setRiservatoRichiesta(null);
+              void handleScaricaCifrato(m, pass);
+            }}
+          />
+        )}
+
+        {(impostazioniOpen || profiloAperto) && session && (
+          <ImpostazioniDialog
+            impostazioni={impostazioni}
+            profilo={profilo}
+            pushState={pushState}
+            pushAvailable={pushConfigured()}
+            userId={session.userId}
+            onChiudi={() => {
+              setImpostazioniOpen(false);
+              setProfiloAperto(false);
+            }}
+            onSalva={handleImpostazioni}
+            onImpostaAvatar={(f) => handleImpostaAvatar(f)}
+            onImpostaNome={(n) => handleImpostaNome(n)}
+            google={google}
+            googleOccupato={googleOccupato}
+            onCollegaGoogle={() => void handleCollegaGoogle()}
+            onRicaricaGoogle={() => void ricaricaGoogle()}
+            onScollegaGoogle={() => void handleScollegaGoogle()}
+          />
+        )}
+
         <audio ref={audioRef} autoPlay className="hidden" />
 
         {view.kind === 'chat' && !currentRoom && (
@@ -1071,8 +1511,11 @@ function Avatar({ userId, size = 'md' }: { userId: string; size?: 'sm' | 'md' })
 /* Trasforma gli URL in link cliccabili: i link di firma V6 Sign che il bot
  * posta in chat (catena agente -> chief -> controparte) devono poter essere
  * aperti con un tap, non copiati a mano. */
-function TestoConLink({ testo, mine, grande }: { testo: string; mine: boolean; grande?: boolean }) {
-  const pezzi = useMemo(() => String(testo || '').split(/(https?:\/\/[^\s<>"']+)/g), [testo]);
+function TestoConLink({ testo, mine, grande, evidenzia }: { testo: string; mine: boolean; grande?: boolean; evidenzia?: string[] }) {
+  /* Lotto A (menzioni): spezzo su URL e su @Nome; se il nome dopo la @
+   * corrisponde a un membro della chat lo evidenzio in viola. */
+  const pezzi = useMemo(() => String(testo || '').split(/(https?:\/\/[^\s<>"']+|@[\w.\-']+)/g), [testo]);
+  const nomi = evidenzia || [];
   return (
     <p className={`whitespace-pre-wrap break-words leading-snug ${grande ? 'text-[15px]' : ''}`}>
       {pezzi.map((p, i) =>
@@ -1086,6 +1529,18 @@ function TestoConLink({ testo, mine, grande }: { testo: string; mine: boolean; g
           >
             {p.length > 64 ? p.slice(0, 61) + '…' : p}
           </a>
+        ) : p.startsWith('@') && p.length > 1 ? (
+          (() => {
+            const senzaChiocciola = p.slice(1);
+            const trovato = nomi.some((n) => n.toLowerCase() === senzaChiocciola.toLowerCase());
+            return trovato ? (
+              <mark key={i} className={`rounded px-0.5 ${mine ? 'bg-white/25 text-white' : 'bg-violet-200 text-violet-900'}`}>
+                {p}
+              </mark>
+            ) : (
+              <span key={i}>{p}</span>
+            );
+          })()
         ) : (
           <span key={i}>{p}</span>
         )
@@ -1099,6 +1554,12 @@ interface SidebarProps {
   onApriTavoli?: () => void;
   tavoli: RoomInfo[];
   standaloneRooms: RoomInfo[];
+  /* Archivio + azioni a scorrimento sulle chat dirette. */
+  archivio: string[];
+  onArchivia: (id: string) => void;
+  onRipristina: (id: string) => void;
+  onEliminaChat: (id: string) => void;
+  onNuovoGruppo?: () => void;
   activeRoomId: string | null;
   userId: string;
   pushState: 'off' | 'on' | 'blocked' | 'na';
@@ -1111,6 +1572,10 @@ interface SidebarProps {
   onApriCalendario: () => void;
   onApriRicerca: () => void;
   onApriDispositivi: () => void;
+  onApriImpostazioni?: () => void;
+  onApriProfilo?: () => void;
+  /* Canale aziendale "Comunicazioni" (Lotto E): voce fissa in cima alle chat. */
+  comunicazioni?: string;
   onEnablePush: () => void;
   open: boolean;
   onClose: () => void;
@@ -1124,6 +1589,11 @@ function Sidebar({
   onApriTavoli,
   tavoli,
   standaloneRooms,
+  archivio,
+  onArchivia,
+  onRipristina,
+  onEliminaChat,
+  onNuovoGruppo,
   activeRoomId,
   userId,
   pushState,
@@ -1136,6 +1606,9 @@ function Sidebar({
   onApriCalendario,
   onApriRicerca,
   onApriDispositivi,
+  onApriImpostazioni,
+  onApriProfilo,
+  comunicazioni,
   onEnablePush,
   open,
   onClose,
@@ -1143,6 +1616,11 @@ function Sidebar({
   onOpenTavolo,
   onLogout,
 }: SidebarProps) {
+  /* Sezione archivio richiudibile (solo se c'e' qualcosa dentro). */
+  const [archivioAperto, setArchivioAperto] = useState(false);
+  const archiviate = new Set(archivio);
+  const chatAttive = standaloneRooms.filter((r) => !archiviate.has(r.id));
+  const chatArchiviate = standaloneRooms.filter((r) => archiviate.has(r.id));
   return (
     <>
       {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={onClose} />}
@@ -1239,6 +1717,38 @@ function Sidebar({
             </span>
             <span className="font-medium text-white">Cerca nei messaggi</span>
           </button>
+          {onApriImpostazioni && (
+            <button
+              onClick={onApriImpostazioni}
+              className="mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 text-white/80"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+                  />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </span>
+              <span className="font-medium text-white">Impostazioni</span>
+            </button>
+          )}
+          {comunicazioni && (
+            <button
+              onClick={() => onOpenRoom(comunicazioni)}
+              className="mb-3 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 text-white/80"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-400">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
+                </svg>
+              </span>
+              <span className="font-medium text-white">Comunicazioni</span>
+              <span className="ml-auto rounded-full bg-violet-600/30 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">Azienda</span>
+            </button>
+          )}
           <div className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-white/40">Tavoli</div>
           {tavoli.length === 0 && (
             <div className="px-2 pb-3 text-xs text-white/40">
@@ -1264,23 +1774,101 @@ function Sidebar({
             </button>
           ))}
 
-          {standaloneRooms.length > 0 && (
+          {(chatAttive.length > 0 || chatArchiviate.length > 0 || onNuovoGruppo) && (
             <>
-              <div className="px-2 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-wider text-white/40">
-                Chat dirette
+              <div className="flex items-center justify-between px-2 pb-2 pt-4">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-white/40">Chat</span>
+                {onNuovoGruppo && (
+                  <button
+                    onClick={onNuovoGruppo}
+                    title="Nuovo gruppo con nome"
+                    className="rounded-lg p-1 text-white/50 transition hover:bg-white/10 hover:text-white"
+                  >
+                    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
+                )}
               </div>
-              {standaloneRooms.map((r) => (
-                <button
+              {chatAttive.map((r) => (
+                <RigaSwip
                   key={r.id}
-                  onClick={() => onOpenRoom(r.id)}
-                  className={`mb-0.5 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
-                    activeRoomId === r.id ? 'bg-white/10 text-white' : 'text-white/80'
-                  }`}
+                  onDestra={() => onArchivia(r.id)}
+                  onSinistra={() => onEliminaChat(r.id)}
+                  sfondoDestra={
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      <IconaArchivio /> Archivia
+                    </span>
+                  }
+                  sfondoSinistra={
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      <IconaElimina /> Elimina
+                    </span>
+                  }
                 >
-                  <Avatar userId={r.id} size="sm" />
-                  <span className="truncate font-medium text-white">{r.name}</span>
-                </button>
+                  <button
+                    onClick={() => onOpenRoom(r.id)}
+                    className={`mb-0.5 flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm transition hover:bg-white/10 ${
+                      activeRoomId === r.id ? 'bg-white/10 text-white' : 'bg-violet-950 text-white/80'
+                    }`}
+                  >
+                    <AvatarChatRiga room={r} />
+                    <span className="truncate font-medium text-white">{r.name}</span>
+                  </button>
+                </RigaSwip>
               ))}
+              {chatArchiviate.length > 0 && (
+                <>
+                  <button
+                    onClick={() => setArchivioAperto((v) => !v)}
+                    className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-white/40 transition hover:text-white/70"
+                  >
+                    <IconaArchivio className="h-3.5 w-3.5" />
+                    Archivio ({chatArchiviate.length})
+                    <svg
+                      viewBox="0 0 24 24"
+                      className={`ml-auto h-3.5 w-3.5 transition-transform ${archivioAperto ? 'rotate-180' : ''}`}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+                  {archivioAperto &&
+                    chatArchiviate.map((r) => (
+                      <RigaSwip
+                        key={r.id}
+                        onDestra={() => onRipristina(r.id)}
+                        sfondoDestra={
+                          <span className="flex items-center gap-2 text-sm font-medium">
+                            <IconaRipristina /> Riporta in elenco
+                          </span>
+                        }
+                      >
+                        <button
+                          onClick={() => onOpenRoom(r.id)}
+                          className="mb-0.5 flex w-full items-center gap-3 rounded-lg bg-violet-950 px-2.5 py-2.5 text-left text-sm text-white/50 transition hover:bg-white/10"
+                        >
+                          <AvatarChatRiga room={r} />
+                          <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
+                          <span
+                            role="button"
+                            aria-label="Riporta in elenco"
+                            title="Riporta in elenco"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRipristina(r.id);
+                            }}
+                            className="shrink-0 rounded-lg p-1.5 text-white/40 transition hover:bg-white/10 hover:text-white"
+                          >
+                            <IconaRipristina className="h-4 w-4" />
+                          </span>
+                        </button>
+                      </RigaSwip>
+                    ))}
+                </>
+              )}
             </>
           )}
         </nav>
@@ -1304,7 +1892,13 @@ function Sidebar({
 
         <div className="border-t border-white/10 px-4 py-3">
           <div className="flex items-center gap-3">
-            <Avatar userId={userId} />
+            <button
+              onClick={onApriProfilo}
+              title="Il mio profilo"
+              className="shrink-0 rounded-full transition hover:opacity-80"
+            >
+              <Avatar userId={userId} />
+            </button>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium text-white">{displayName(userId)}</div>
               <div className="truncate text-[11px] text-white/40">{userId}</div>
@@ -1340,6 +1934,8 @@ interface TavoliViewProps {
   rooms: Record<string, RoomInfo>;
   roomsOfSpace: RoomInfo[];
   chi: ChiSono | null;
+  /* Lotto B/D: client Matrix per fase trattativa, task e documenti del tavolo. */
+  client: V6ChatClient | null;
   onNuovoTavolo: () => void;
   onApriOrganizzazione: () => void;
   onOpenRoom: (id: string) => void;
@@ -1367,6 +1963,7 @@ function TavoliView({
   rooms,
   roomsOfSpace,
   chi,
+  client,
   onNuovoTavolo,
   onApriOrganizzazione,
   onOpenRoom,
@@ -1416,55 +2013,9 @@ function TavoliView({
           </div>
         ) : (
           <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {tavoli.map((t) => {
-              const c = contiChat(t, rooms);
-              const bianco = t.tipo === 'bianco';
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => onOpenTavolo(t.id)}
-                  className={`card-surface p-5 text-left transition hover:shadow-hover ${
-                    bianco ? 'border-2 border-violet-700/40' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-violet-400 ${
-                        bianco ? 'bg-violet-700' : 'bg-violet-900'
-                      }`}
-                    >
-                      {initials(`tavolo:${t.name}`)}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-semibold text-violet-900">{t.name}</span>
-                        {bianco && (
-                          <span className="shrink-0 rounded-full bg-violet-700/10 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
-                            Tavolo bianco
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-brand-muted">{t.memberCount} membri</div>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-full bg-violet-900/5 px-2.5 py-1 font-medium text-violet-900">
-                      {c.totali} {c.totali === 1 ? 'chat' : 'chat'}
-                    </span>
-                    {c.totali > 0 && (
-                      <span
-                        className={`rounded-full px-2.5 py-1 font-medium ${
-                          c.attive > 0 ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'
-                        }`}
-                      >
-                        {c.attive > 0 ? `${c.attive} attive` : 'inattivo'}
-                      </span>
-                    )}
-                  </div>
-                  {t.topic && <p className="mt-3 line-clamp-2 text-sm text-brand-muted">{t.topic}</p>}
-                </button>
-              );
-            })}
+            {tavoli.map((t) => (
+              <CardTavolo key={t.id} tavolo={t} rooms={rooms} client={client} onOpenTavolo={onOpenTavolo} />
+            ))}
           </div>
         )}
       </div>
@@ -1503,6 +2054,9 @@ function TavoliView({
         </button>
       </div>
 
+      {/* Lotto B: fase della trattativa + esito, task e azioni da fare. */}
+      <PannelloFaseTask space={space} client={client} puoModificare={!!chi?.puoCreareTavolo} />
+
       <div className="mt-6 space-y-3">
         {roomsOfSpace.length === 0 && (
           <div className="card-surface p-8 text-center text-sm text-brand-muted">
@@ -1531,6 +2085,478 @@ function TavoliView({
           </button>
         ))}
       </div>
+
+      {/* Lotto D: documenti del tavolo (allegati e firme V6 Sign delle chat). */}
+      <PannelloDocumenti chatFiglie={roomsOfSpace} client={client} onOpenRoom={onOpenRoom} />
+    </div>
+  );
+}
+
+/* ─── Lotto B/D: fase trattativa, task e documenti del tavolo ────────── */
+
+type FaseTavolo = { fase: string; esito: string };
+
+const FASI: Array<{ id: string; nome: string; classe: string }> = [
+  { id: 'nuova', nome: 'Nuova', classe: 'bg-gray-100 text-gray-600' },
+  { id: 'in_corso', nome: 'In corso', classe: 'bg-violet-100 text-violet-700' },
+  { id: 'offerta', nome: 'Offerta inviata', classe: 'bg-amber-100 text-amber-700' },
+  { id: 'chiusa', nome: 'Chiusa', classe: 'bg-gray-200 text-gray-700' },
+];
+
+/* Badge compatto della fase (card dell'elenco e dettaglio). */
+function FaseBadge({ faseTavolo }: { faseTavolo: FaseTavolo | null }) {
+  if (!faseTavolo || !faseTavolo.fase) return null;
+  const def = FASI.find((f) => f.id === faseTavolo.fase);
+  const esitoVinto = faseTavolo.esito === 'vinta';
+  const esitoPerso = faseTavolo.esito === 'persa';
+  if (esitoVinto || esitoPerso) {
+    return (
+      <span
+        className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+          esitoVinto ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+        }`}
+      >
+        {esitoVinto ? '🏆 Vinta' : 'Persa'}
+      </span>
+    );
+  }
+  if (!def) return null;
+  return <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${def.classe}`}>{def.nome}</span>;
+}
+
+/* Card di un tavolo nell'elenco: come prima, piu' il badge della fase
+ * trattativa (caricato dallo stato it.v6.fase del tavolo). */
+function CardTavolo({
+  tavolo: t,
+  rooms,
+  client,
+  onOpenTavolo,
+}: {
+  tavolo: RoomInfo;
+  rooms: Record<string, RoomInfo>;
+  client: V6ChatClient | null;
+  onOpenTavolo: (id: string) => void;
+}) {
+  const [faseTavolo, setFaseTavolo] = useState<FaseTavolo | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    if (client) {
+      client
+        .leggiFaseTavolo(t.id)
+        .then((f) => {
+          if (vivo) setFaseTavolo(f);
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      vivo = false;
+    };
+  }, [client, t.id]);
+
+  const c = contiChat(t, rooms);
+  const bianco = t.tipo === 'bianco';
+  return (
+    <button
+      onClick={() => onOpenTavolo(t.id)}
+      className={`card-surface p-5 text-left transition hover:shadow-hover ${bianco ? 'border-2 border-violet-700/40' : ''}`}
+    >
+      <div className="flex items-center gap-3">
+        <div
+          className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-violet-400 ${
+            bianco ? 'bg-violet-700' : 'bg-violet-900'
+          }`}
+        >
+          {initials(`tavolo:${t.name}`)}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-semibold text-violet-900">{t.name}</span>
+            {bianco && (
+              <span className="shrink-0 rounded-full bg-violet-700/10 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
+                Tavolo bianco
+              </span>
+            )}
+          </div>
+          <div className="text-xs text-brand-muted">{t.memberCount} membri</div>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <span className="rounded-full bg-violet-900/5 px-2.5 py-1 font-medium text-violet-900">
+          {c.totali} {c.totali === 1 ? 'chat' : 'chat'}
+        </span>
+        {c.totali > 0 && (
+          <span
+            className={`rounded-full px-2.5 py-1 font-medium ${
+              c.attive > 0 ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'
+            }`}
+          >
+            {c.attive > 0 ? `${c.attive} attive` : 'inattivo'}
+          </span>
+        )}
+        <FaseBadge faseTavolo={faseTavolo} />
+      </div>
+      {t.topic && <p className="mt-3 line-clamp-2 text-sm text-brand-muted">{t.topic}</p>}
+    </button>
+  );
+}
+
+/* Pannello del dettaglio tavolo: selettore di fase (chips) + esito
+ * Vinta/Persa per chi puo' creare tavoli, e la lista delle azioni da fare
+ * (task), importabili dal debrief del bot. */
+function PannelloFaseTask({
+  space,
+  client,
+  puoModificare,
+}: {
+  space: RoomInfo;
+  client: V6ChatClient | null;
+  puoModificare: boolean;
+}) {
+  const [faseTavolo, setFaseTavolo] = useState<FaseTavolo | null>(null);
+  const [tasks, setTasks] = useState<Array<{ id: string; testo: string; assegnatoA: string; fatta: boolean; da: string }>>([]);
+  const [nuovoTask, setNuovoTask] = useState('');
+  const [caricati, setCaricati] = useState(false);
+  const [nota, setNota] = useState<string | null>(null);
+
+  const ricarica = useCallback(async () => {
+    if (!client) return;
+    const [f, t] = await Promise.all([
+      client.leggiFaseTavolo(space.id).catch(() => null),
+      client.leggiTask(space.id).catch(() => []),
+    ]);
+    setFaseTavolo(f);
+    setTasks(t || []);
+    setCaricati(true);
+  }, [client, space.id]);
+
+  useEffect(() => {
+    void ricarica();
+  }, [ricarica]);
+
+  async function impostaFase(fase: string) {
+    if (!client || !puoModificare) return;
+    /* Cambiare fase azzera l'esito, se non e' la stessa fase. */
+    const esito = fase === faseTavolo?.fase ? faseTavolo.esito : '';
+    setFaseTavolo({ fase, esito });
+    try {
+      await client.impostaFaseTavolo(space.id, fase, esito);
+    } catch {
+      setNota('Fase non aggiornata: serve essere il creatore o moderatore del tavolo');
+      void ricarica();
+    }
+  }
+
+  async function impostaEsito(esito: string) {
+    if (!client || !puoModificare) return;
+    const nuovo = faseTavolo?.esito === esito ? '' : esito;
+    setFaseTavolo({ fase: faseTavolo?.fase || 'in_corso', esito: nuovo });
+    try {
+      await client.impostaFaseTavolo(space.id, faseTavolo?.fase || 'in_corso', nuovo);
+    } catch {
+      setNota('Esito non aggiornato: serve essere il creatore o moderatore del tavolo');
+      void ricarica();
+    }
+  }
+
+  async function aggiungiTask() {
+    const testo = nuovoTask.trim();
+    if (!client || !testo) return;
+    setNuovoTask('');
+    try {
+      await client.scriviTask(space.id, `task-${Date.now().toString(36)}`, { testo, assegnatoA: '', fatta: false });
+      await ricarica();
+    } catch {
+      setNota('Task non aggiunto: riprova');
+    }
+  }
+
+  async function toggleTask(id: string, fatta: boolean, testo: string, assegnatoA: string) {
+    if (!client) return;
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, fatta } : t)));
+    try {
+      await client.scriviTask(space.id, id, { testo, assegnatoA, fatta });
+    } catch {
+      void ricarica();
+    }
+  }
+
+  async function rimuoviTask(id: string) {
+    if (!client) return;
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+    try {
+      await client.cancellaTask(space.id, id);
+    } catch {
+      void ricarica();
+    }
+  }
+
+  /* Importa le azioni dal debrief: cerca l'ultimo debrief nelle chat del
+   * tavolo e trasforma le righe della sezione "azioni:" in task. */
+  async function importaDalDebrief() {
+    if (!client) return;
+    setNota(null);
+    const figlie = space.childIds || [];
+    let trovato: { testo: string; ts: number } | null = null;
+    for (const roomId of figlie) {
+      try {
+        const msgs = await client.getMessages(roomId, 60);
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          if (msgs[i].tipo === 'debrief' && msgs[i].body) {
+            if (!trovato || msgs[i].ts > trovato.ts) trovato = { testo: msgs[i].body, ts: msgs[i].ts };
+            break;
+          }
+        }
+      } catch {
+        /* chat non leggibile: si prosegue con le altre */
+      }
+    }
+    const azioni = trovato ? estraiAzioniDebrief(trovato.testo) : [];
+    if (azioni.length === 0) {
+      setNota('Nessuna azione trovata nel debrief: la sezione "azioni:" e\u0300 vuota o assente.');
+      return;
+    }
+    try {
+      for (const a of azioni) {
+        await client.scriviTask(space.id, `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, {
+          testo: a.testo,
+          assegnatoA: a.assegnatoA,
+          fatta: false,
+        });
+      }
+      await ricarica();
+      setNota(`${azioni.length} azion${azioni.length === 1 ? 'e importata' : 'i importate'} dal debrief.`);
+    } catch {
+      setNota('Importazione non riuscita: riprova');
+    }
+  }
+
+  const aperte = tasks.filter((t) => !t.fatta).length;
+  return (
+    <div className="card-surface mt-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-violet-900">Fase della trattativa</h3>
+        {puoModificare && (
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => impostaEsito('vinta')}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                faseTavolo?.esito === 'vinta' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 hover:bg-green-100'
+              }`}
+              title="Segna la trattativa come vinta (vale per i KPI)"
+            >
+              🏆 Vinta
+            </button>
+            <button
+              onClick={() => impostaEsito('persa')}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                faseTavolo?.esito === 'persa' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100'
+              }`}
+              title="Segna la trattativa come persa"
+            >
+              Persa
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {FASI.map((f) => {
+          const attiva = faseTavolo?.fase === f.id;
+          const cliccabile = puoModificare && faseTavolo?.esito !== 'vinta' && faseTavolo?.esito !== 'persa';
+          return (
+            <button
+              key={f.id}
+              onClick={() => cliccabile && impostaFase(f.id)}
+              disabled={!cliccabile}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                attiva ? f.classe + ' ring-2 ring-violet-500/40' : 'bg-gray-50 text-gray-500'
+              } ${cliccabile ? 'hover:bg-violet-100' : 'cursor-default'}`}
+            >
+              {f.nome}
+            </button>
+          );
+        })}
+        {!faseTavolo?.fase && <span className="px-2 py-1 text-xs text-brand-muted">Fase non ancora impostata</span>}
+      </div>
+
+      <div className="mt-5 border-t border-brand-border pt-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-violet-900">
+            Azioni da fare{' '}
+            {tasks.length > 0 && <span className="text-xs font-medium text-brand-muted">({aperte} da fare)</span>}
+          </h3>
+          {client && (
+            <button onClick={() => void importaDalDebrief()} className="btn-ghost px-2.5 py-1.5 text-xs" title="Prende le azioni dalla sezione del debrief del bot">
+              📋 Importa dal debrief
+            </button>
+          )}
+        </div>
+        <div className="mt-2 flex gap-2">
+          <input
+            type="text"
+            className="input-field flex-1"
+            placeholder="Nuova azione (es. inviare il contratto revisionato)…"
+            value={nuovoTask}
+            maxLength={140}
+            onChange={(e) => setNuovoTask(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void aggiungiTask();
+            }}
+          />
+          <button onClick={() => void aggiungiTask()} disabled={!nuovoTask.trim()} className="btn-primary px-3 text-sm">
+            Aggiungi
+          </button>
+        </div>
+        {nota && <p className="mt-2 text-xs text-amber-700">{nota}</p>}
+        <div className="mt-2 space-y-1">
+          {caricati && tasks.length === 0 && (
+            <p className="py-2 text-xs text-brand-muted">
+              Nessuna azione: aggiungine una o importale dal debrief della call.
+            </p>
+          )}
+          {tasks.map((t) => (
+            <div
+              key={t.id}
+              className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-violet-50"
+            >
+              <input
+                type="checkbox"
+                className="h-4 w-4 shrink-0 accent-violet-600"
+                checked={t.fatta}
+                onChange={(e) => void toggleTask(t.id, e.target.checked, t.testo, t.assegnatoA)}
+              />
+              <span className={`min-w-0 flex-1 truncate text-sm ${t.fatta ? 'text-brand-muted line-through' : 'text-brand-text'}`}>
+                {t.testo}
+                {t.assegnatoA && <span className="ml-1.5 text-xs text-violet-600">@{displayName(t.assegnatoA)}</span>}
+              </span>
+              <button
+                onClick={() => void rimuoviTask(t.id)}
+                className="shrink-0 rounded px-1.5 text-xs text-brand-muted opacity-0 transition hover:text-red-600 group-hover:opacity-100"
+                title="Rimuovi"
+              >
+                🗑
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Estrae le azioni dal testo di un debrief: dalla riga "azioni:" (o
+ * "azioni da fare:") in poi, ogni riga con bullet/diviso e\u0300 un'azione;
+ * se c'e' una "@nome" diventa l'assegnatario. Tollerante ai formati. */
+export function estraiAzioniDebrief(testo: string): Array<{ testo: string; assegnatoA: string }> {
+  const righe = String(testo || '').split('\n');
+  let dentro = false;
+  const azioni: Array<{ testo: string; assegnatoA: string }> = [];
+  for (const riga of righe) {
+    const t = riga.trim();
+    if (/^azion[ei][^:]*:/i.test(t)) {
+      dentro = true;
+      const resto = t.replace(/^azion[ei][^:]*:/i, '').trim();
+      if (resto) azioni.push(pulisciAzione(resto));
+      continue;
+    }
+    if (dentro) {
+      /* Nuova sezione (riga che finisce con ':') = fine azioni. */
+      if (/^[^•\-*\d].*:$/.test(t) && !/^azion/i.test(t)) break;
+      if (!t) continue;
+      if (/^[•\-*]|\d+[.)]/.test(t)) azioni.push(pulisciAzione(t));
+    }
+  }
+  return azioni.filter((a) => a.testo.length > 2).slice(0, 12);
+}
+
+function pulisciAzione(riga: string): { testo: string; assegnatoA: string } {
+  let t = riga.replace(/^[•\-*]\s*|\d+[.)]\s*/g, '').trim();
+  let assegnatoA = '';
+  const m = t.match(/@([\w.\-']+)/);
+  if (m) {
+    assegnatoA = `@${m[1]}`;
+    t = t.replace(/@[\w.\-']+/, '').replace(/\s{2,}/g, ' ').trim();
+  }
+  return { testo: t.replace(/[-–—]\s*$/, '').trim(), assegnatoA };
+}
+
+/* Pannello documenti del tavolo: allegati e firme V6 Sign di tutte le chat
+ * del tavolo, in un unico elenco (prima erano sparsi nelle conversazioni). */
+function PannelloDocumenti({
+  chatFiglie,
+  client,
+  onOpenRoom,
+}: {
+  chatFiglie: RoomInfo[];
+  client: V6ChatClient | null;
+  onOpenRoom: (id: string) => void;
+}) {
+  const [docs, setDocs] = useState<Array<{ roomId: string; nome: string; tipo: 'allegato' | 'firma'; ts: number }> | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    if (!client || chatFiglie.length === 0) {
+      setDocs([]);
+      return () => {
+        vivo = false;
+      };
+    }
+    Promise.all(
+      chatFiglie.map(async (r) => {
+        try {
+          const msgs = await client.getMessages(r.id, 60);
+          const trovati: Array<{ roomId: string; nome: string; tipo: 'allegato' | 'firma'; ts: number }> = [];
+          for (const m of msgs) {
+            if (m.allegato && m.allegato.url) {
+              trovati.push({ roomId: r.id, nome: m.allegato.nome, tipo: 'allegato', ts: m.ts });
+            } else if (m.body && /https?:\/\/\S*v6sign|\/firma\//i.test(m.body)) {
+              const link = m.body.match(/https?:\/\/\S+/)?.[0] || 'Firma V6 Sign';
+              trovati.push({ roomId: r.id, nome: `✍️ ${link}`, tipo: 'firma', ts: m.ts });
+            }
+          }
+          return trovati;
+        } catch {
+          return [];
+        }
+      }),
+    ).then((gruppi) => {
+      if (!vivo) return;
+      setDocs(gruppi.flat().sort((a, b) => b.ts - a.ts));
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [client, chatFiglie]);
+
+  const nomeChat = (roomId: string) => chatFiglie.find((r) => r.id === roomId)?.name || 'Chat';
+  return (
+    <div className="card-surface mt-4 p-4">
+      <h3 className="text-sm font-bold text-violet-900">Documenti del tavolo</h3>
+      <p className="mt-0.5 text-xs text-brand-muted">Allegati e firme V6 Sign di tutte le chat, in un posto solo.</p>
+      {!docs && <p className="mt-3 text-xs text-brand-muted">Cerco i documenti…</p>}
+      {docs && docs.length === 0 && (
+        <p className="mt-3 text-xs text-brand-muted">Nessun documento ancora: allega un file o firma un debrief nelle chat.</p>
+      )}
+      {docs && docs.length > 0 && (
+        <div className="mt-3 space-y-1">
+          {docs.slice(0, 20).map((d, i) => (
+            <button
+              key={`${d.roomId}-${i}`}
+              onClick={() => onOpenRoom(d.roomId)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition hover:bg-violet-50"
+            >
+              <span className="shrink-0 text-base">{d.tipo === 'firma' ? '✍️' : '📄'}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-violet-900">{d.nome}</span>
+                <span className="block truncate text-[11px] text-brand-muted">
+                  {nomeChat(d.roomId)} · {new Date(d.ts).toLocaleDateString('it-IT', { day: '2-digit', month: 'short' })}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs text-violet-600">Apri →</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1571,6 +2597,18 @@ interface ChatViewProps {
   onProgrammaMessaggio: (testo: string, quando: number) => Promise<boolean>;
   onFirmaSign: (m: ChatMessage) => void;
   risolutoreUrl: (mxc: string) => Promise<string>;
+  /* Lotto A-E + F: fissati, inoltra, sondaggi, riassunto AI, allegati
+   * riservati, canale in sola lettura (Comunicazioni), esportazione. */
+  fissati: string[];
+  onFissa: (m: ChatMessage) => void;
+  onInoltra: (m: ChatMessage) => void;
+  onSondaggio: () => void;
+  onRiassunto: () => void;
+  riassuntoInCorso: boolean;
+  solaLettura: boolean;
+  onAllegaRiservato: (file: File, passphrase: string) => Promise<void> | void;
+  onVotaSondaggio: (m: ChatMessage, opzione: string) => void;
+  nascondiExport?: boolean;
 }
 
 const EMOJI_RAPIDI = ['👍', '❤️', '🎉'];
@@ -1623,6 +2661,9 @@ function AudioBolla({ mxc, risolutoreUrl }: { mxc: string; risolutoreUrl: (mxc: 
 function AzioniMessaggio({
   m,
   mine,
+  fissato,
+  onFissa,
+  onInoltra,
   onReagisci,
   onRispondi,
   onModifica,
@@ -1630,6 +2671,9 @@ function AzioniMessaggio({
 }: {
   m: ChatMessage;
   mine: boolean;
+  fissato: boolean;
+  onFissa: (m: ChatMessage) => void;
+  onInoltra: (m: ChatMessage) => void;
   onReagisci: (m: ChatMessage, emoji: string) => void;
   onRispondi: (m: ChatMessage) => void;
   onModifica: (m: ChatMessage) => void;
@@ -1644,6 +2688,17 @@ function AzioniMessaggio({
       ))}
       <button onClick={() => onRispondi(m)} className="rounded px-1 py-0.5 transition hover:bg-violet-900/5" title="Rispondi">
         ↩
+      </button>
+      {/* Lotto A: fissa in cima alla chat e inoltra in un'altra chat. */}
+      <button
+        onClick={() => onFissa(m)}
+        className={`rounded px-1 py-0.5 transition hover:bg-violet-900/5 ${fissato ? 'text-violet-600' : ''}`}
+        title={fissato ? 'Togli dalla barra fissa' : 'Fissa in cima alla chat'}
+      >
+        📌
+      </button>
+      <button onClick={() => onInoltra(m)} className="rounded px-1 py-0.5 transition hover:bg-violet-900/5" title="Inoltra in un'altra chat">
+        ➦
       </button>
       {mine && !m.pending && (
         <>
@@ -1728,6 +2783,16 @@ function ChatView({
   onProgrammaMessaggio,
   onFirmaSign,
   risolutoreUrl,
+  fissati,
+  onFissa,
+  onInoltra,
+  onSondaggio,
+  onRiassunto,
+  riassuntoInCorso,
+  solaLettura,
+  onAllegaRiservato,
+  onVotaSondaggio,
+  nascondiExport,
 }: ChatViewProps) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -1737,6 +2802,9 @@ function ChatView({
   const [inModifica, setInModifica] = useState<ChatMessage | null>(null);
   const [programmaAperto, setProgrammaAperto] = useState(false);
   const [registrando, setRegistrando] = useState(-1);
+  /* Lotto A-E + S2: allegato riservato (file + passphrase) e menzioni. */
+  const [riservatoAperto, setRiservatoAperto] = useState(false);
+  const [menzioneAperta, setMenzioneAperta] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const pezziRef = useRef<Blob[]>([]);
@@ -1832,6 +2900,22 @@ function ChatView({
 
   const durataFormattata = durataChiamata === null ? '' : `${Math.floor(durataChiamata / 60)}:${String(durataChiamata % 60).padStart(2, '0')}`;
 
+  /* Lotto A: barra fissati — il primo messaggio fissato della chat. */
+  const primoFissato = useMemo(() => messages.find((m) => fissati.includes(m.id)) || null, [messages, fissati]);
+  /* Lotto A: nomi dei membri per l'evidenziazione delle menzioni. */
+  const nomiMembri = useMemo(() => (room.membri || []).map(displayName), [room.membri]);
+  /* Menzioni: se il draft finisce con '@' propongo i membri della chat. */
+  const suggerimenti = useMemo(() => {
+    if (!draft.endsWith('@')) return [];
+    const base = nomiMembri.filter((n) => n && n.length > 1);
+    return base.slice(0, 6);
+  }, [draft, nomiMembri]);
+
+  function inserisciMenzione(nome: string) {
+    setDraft((d) => `${d}@${nome} `);
+    setMenzioneAperta(false);
+  }
+
   async function send() {
     if (!draft.trim() || sending) return;
     const body = draft;
@@ -1888,10 +2972,6 @@ function ChatView({
             </svg>
           )}
         </button>
-        <button onClick={onEsporta} className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5" title="Esporta la conversazione in PDF">
-          <span aria-hidden>⬇️</span>
-          <span className="ml-1 hidden sm:inline">Esporta</span>
-        </button>
         {room.encrypted && (
           <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-medium text-amber-700">Cifrata</span>
         )}
@@ -1937,7 +3017,45 @@ function ChatView({
             )}
           </>
         )}
+        {!solaLettura && (
+          <button
+            onClick={onRiassunto}
+            disabled={riassuntoInCorso}
+            className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5"
+            title="Riassunto AI: cosa e' stato detto finora, lo scrive il bot in chat"
+          >
+            <span aria-hidden>✨</span>
+            <span className="ml-1 hidden sm:inline">{riassuntoInCorso ? 'Riassumo…' : 'Riassunto'}</span>
+          </button>
+        )}
+        {!solaLettura && (
+          <button
+            onClick={onSondaggio}
+            className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5"
+            title="Crea un sondaggio per decidere insieme"
+          >
+            <span aria-hidden>📊</span>
+            <span className="ml-1 hidden sm:inline">Sondaggio</span>
+          </button>
+        )}
+        {!nascondiExport && (
+          <button onClick={onEsporta} className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5" title="Esporta la conversazione in PDF">
+            <span aria-hidden>⬇️</span>
+            <span className="ml-1 hidden sm:inline">Esporta</span>
+          </button>
+        )}
       </header>
+
+      {/* Lotto A: barra fissati — il messaggio importante resta in cima, come in Telegram. */}
+      {primoFissato && (
+        <div className="flex items-center gap-2 border-b border-brand-border bg-violet-100/70 px-4 py-1.5 text-xs">
+          <span aria-hidden>📌</span>
+          <span className="min-w-0 flex-1 truncate text-brand-text">
+            {primoFissato.body || primoFissato.allegato?.nome || 'Messaggio fissato'}
+          </span>
+          <span className="shrink-0 text-brand-muted">{displayName(primoFissato.sender)}</span>
+        </div>
+      )}
 
       <div className="scrollbar-thin flex-1 space-y-1 overflow-y-auto bg-violet-50 px-4 py-4">
         {loading && <div className="py-8 text-center text-sm text-brand-muted">Caricamento conversazione…</div>}
@@ -1951,6 +3069,11 @@ function ChatView({
           const day = formatDay(m.ts);
           const showDay = day !== lastDay;
           lastDay = day;
+
+          /* Lotto A: sondaggio — card con opzioni, conteggi e voto. */
+          if (m.tipo === 'sondaggio' && m.sondaggio) {
+            return <PollCard key={m.id} m={m} currentUserId={currentUserId} onVota={onVotaSondaggio} />;
+          }
 
           /* Debrief: card dedicata, ben visibile (è il documento che resta). */
           if (m.tipo === 'debrief') {
@@ -2087,7 +3210,7 @@ function ChatView({
                       <span className="line-clamp-2">{m.rispostaA.testo || '(non disponibile in pagina)'}</span>
                     </button>
                   )}
-                  <TestoConLink testo={m.body} mine={mine} grande />
+                  <TestoConLink testo={m.body} mine={mine} grande evidenzia={nomiMembri} />
                   <div className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${mine ? 'text-white/70' : 'text-brand-muted'}`}>
                     {m.modificato && <span>(modificato)</span>}
                     {formatTime(m.ts)}
@@ -2117,6 +3240,9 @@ function ChatView({
                 <AzioniMessaggio
                   m={m}
                   mine={mine}
+                  fissato={fissati.includes(m.id)}
+                  onFissa={onFissa}
+                  onInoltra={onInoltra}
                   onReagisci={onReagisci}
                   onRispondi={setRispostaA}
                   onModifica={setInModifica}
@@ -2175,6 +3301,27 @@ function ChatView({
         </div>
       )}
 
+      {/* Lotto A (menzioni): lista suggerimenti sopra la barra di scrittura. */}
+      {menzioneAperta && suggerimenti.length > 0 && (
+        <div className="mx-4 mb-1 flex flex-wrap gap-1.5 rounded-xl border border-brand-border bg-brand-card px-3 py-2 shadow-panel">
+          {suggerimenti.map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => inserisciMenzione(n)}
+              className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-700 transition hover:bg-violet-100"
+            >
+              @{n}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {solaLettura ? (
+        <div className="flex items-center justify-center gap-2 border-t border-brand-border bg-brand-card px-4 py-4 text-sm text-brand-muted">
+          <span aria-hidden>📢</span> Canale aziendale in sola lettura: qui scrivono amministrazione e chief.
+        </div>
+      ) : (
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -2217,6 +3364,14 @@ function ChatView({
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </button>
+        <button
+          type="button"
+          onClick={() => setRiservatoAperto(true)}
+          className="btn-ghost shrink-0 p-2"
+          title="Allegato riservato: cifrato nel browser, si apre solo con la passphrase"
+        >
+          🔒
+        </button>
         {registrando >= 0 ? (
           <div className="flex flex-1 items-center gap-2 rounded-lg bg-red-50 px-3 py-2">
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" />
@@ -2236,13 +3391,16 @@ function ChatView({
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
+                setMenzioneAperta(e.target.value.endsWith('@'));
                 onTyping();
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
+                  setMenzioneAperta(false);
                   void send();
                 }
+                if (e.key === 'Escape') setMenzioneAperta(false);
               }}
               rows={3}
               placeholder={`Scrivi in ${room.name}…`}
@@ -2272,6 +3430,7 @@ function ChatView({
           </svg>
         </button>
       </form>
+      )}
 
       {programmaAperto && (
         <ProgrammaMessaggioDialog
@@ -2283,6 +3442,17 @@ function ChatView({
               setProgrammaAperto(false);
               setDraft('');
             }
+          }}
+        />
+      )}
+
+      {/* Lotto S2: allegato riservato — file cifrato nel browser + passphrase. */}
+      {riservatoAperto && (
+        <AllegaRiservatoDialog
+          onChiudi={() => setRiservatoAperto(false)}
+          onInvia={async (file, passphrase) => {
+            setRiservatoAperto(false);
+            await onAllegaRiservato(file, passphrase);
           }}
         />
       )}
@@ -2717,6 +3887,909 @@ function NuovaChatDialog({ onChiudi, onCrea }: { onChiudi: () => void; onCrea: (
           </button>
           <button type="button" className="btn-primary" onClick={() => void crea()} disabled={!nome.trim() || creando}>
             {creando ? 'Creazione…' : 'Crea chat'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Lotto A: sondaggi ─────────────────────────────────────────────── */
+
+/* Card di un sondaggio: opzioni con conteggi dalle reazioni "📊 opzione",
+ * barra percentuale e voto con un tap (come WhatsApp). */
+function PollCard({
+  m,
+  currentUserId,
+  onVota,
+}: {
+  m: ChatMessage;
+  currentUserId: string;
+  onVota: (m: ChatMessage, opzione: string) => void;
+}) {
+  const sondaggio = m.sondaggio!;
+  const conteggi = sondaggio.opzioni.map((opzione) => {
+    const chiave = `📊 ${opzione}`;
+    return { opzione, count: m.reazioni?.[chiave]?.count || 0, mio: !!m.reazioni?.[chiave]?.mioEventId };
+  });
+  const totale = conteggi.reduce((s, c) => s + c.count, 0);
+  return (
+    <div className="flex items-start gap-2 px-1">
+      <div className="max-w-[85%] rounded-2xl border border-violet-600/30 bg-white px-3.5 py-2.5 shadow-panel">
+        <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-violet-600">📊 Sondaggio</div>
+        <p className="text-sm font-semibold text-violet-900">{sondaggio.domanda}</p>
+        <div className="mt-2 space-y-1.5">
+          {conteggi.map((c) => {
+            const perc = totale > 0 ? Math.round((c.count / totale) * 100) : 0;
+            return (
+              <button
+                key={c.opzione}
+                onClick={() => onVota(m, c.opzione)}
+                className={`block w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
+                  c.mio ? 'border-violet-600/60 bg-violet-50' : 'border-brand-border bg-brand-card hover:bg-violet-50'
+                }`}
+              >
+                <span className="flex items-center justify-between gap-2 text-xs">
+                  <span className="min-w-0 truncate font-medium text-brand-text">
+                    {c.mio ? '✅ ' : ''}
+                    {c.opzione}
+                  </span>
+                  <span className="shrink-0 text-brand-muted">{totale > 0 ? `${perc}% · ${c.count}` : ''}</span>
+                </span>
+                {totale > 0 && (
+                  <span className="mt-1 block h-1 w-full overflow-hidden rounded-full bg-brand-border">
+                    <span className="block h-full rounded-full bg-violet-500" style={{ width: `${perc}%` }} />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-1.5 flex items-center justify-between text-[10px] text-brand-muted">
+          <span>{totale === 0 ? 'Nessun voto' : `${totale} ${totale === 1 ? 'voto' : 'voti'}`}</span>
+          <span>{m.sender === currentUserId ? 'il tuo sondaggio' : displayName(m.sender)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Composizione di un sondaggio: domanda + 2-4 opzioni. */
+function SondaggioDialog({
+  onChiudi,
+  onCrea,
+}: {
+  onChiudi: () => void;
+  onCrea: (domanda: string, opzioni: string[]) => Promise<void>;
+}) {
+  const [domanda, setDomanda] = useState('');
+  const [opzioni, setOpzioni] = useState(['', '']);
+  const [creando, setCreando] = useState(false);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  const piene = opzioni.map((o) => o.trim()).filter(Boolean);
+  const valida = !!domanda.trim() && piene.length >= 2;
+
+  async function crea() {
+    if (!valida || creando) return;
+    setCreando(true);
+    setErrore(null);
+    try {
+      await onCrea(domanda.trim(), piene);
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Creazione non riuscita');
+      setCreando(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">Nuovo sondaggio</h2>
+        <p className="mt-1 text-sm text-brand-muted">Per decidere insieme, con un tap.</p>
+        <div className="mt-4">
+          <label htmlFor="sondaggio-domanda" className="mb-1 block text-sm font-medium text-violet-900">
+            Domanda
+          </label>
+          <input
+            id="sondaggio-domanda"
+            type="text"
+            className="input-field"
+            placeholder="Es. Concludiamo l'offerta al 12%?"
+            value={domanda}
+            onChange={(e) => setDomanda(e.target.value)}
+            maxLength={140}
+            autoFocus
+          />
+        </div>
+        <div className="mt-3 space-y-2">
+          {opzioni.map((o, i) => (
+            <input
+              key={i}
+              type="text"
+              className="input-field"
+              placeholder={`Opzione ${i + 1}`}
+              value={o}
+              maxLength={60}
+              onChange={(e) => setOpzioni((prev) => prev.map((p, j) => (j === i ? e.target.value : p)))}
+            />
+          ))}
+          {opzioni.length < 4 && (
+            <button type="button" className="btn-ghost w-full text-xs" onClick={() => setOpzioni((p) => [...p, ''])}>
+              + Aggiungi opzione
+            </button>
+          )}
+        </div>
+        {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={creando}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" onClick={() => void crea()} disabled={!valida || creando}>
+            {creando ? 'Invio…' : 'Invia sondaggio'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Inoltro di un messaggio: chat dirette + i tavoli con le loro chat. */
+function InoltraDialog({
+  tavoli,
+  rooms,
+  chatDirette,
+  onChiudi,
+  onInoltra,
+}: {
+  tavoli: RoomInfo[];
+  rooms: Record<string, RoomInfo>;
+  chatDirette: RoomInfo[];
+  onChiudi: () => void;
+  onInoltra: (roomId: string) => void;
+}) {
+  const [filtro, setFiltro] = useState('');
+  const f = filtro.trim().toLowerCase();
+  const match = (nome: string) => !f || nome.toLowerCase().includes(f);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[80vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">Inoltra in…</h2>
+        <input
+          type="text"
+          className="input-field mt-3"
+          placeholder="Cerca chat o tavolo…"
+          value={filtro}
+          onChange={(e) => setFiltro(e.target.value)}
+          autoFocus
+        />
+        <div className="mt-3 space-y-1">
+          {chatDirette.filter((r) => match(r.name)).map((r) => (
+            <button
+              key={r.id}
+              onClick={() => onInoltra(r.id)}
+              className="block w-full rounded-lg border border-brand-border px-3 py-2 text-left transition hover:bg-violet-50"
+            >
+              <span className="block truncate text-sm font-medium text-violet-900">💬 {r.name}</span>
+            </button>
+          ))}
+          {tavoli.map((t) => {
+            const figlie = t.childIds.map((cid) => rooms[cid]).filter(Boolean).filter((r) => match(r.name));
+            if (figlie.length === 0) return null;
+            return (
+              <div key={t.id}>
+                <div className="mt-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-brand-muted">{t.name}</div>
+                {figlie.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => onInoltra(r.id)}
+                    className="block w-full rounded-lg px-3 py-2 text-left text-sm transition hover:bg-violet-50"
+                  >
+                    <span className="truncate text-brand-text">{r.name}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-4 flex justify-end">
+          <button type="button" onClick={onChiudi} className="btn-ghost">
+            Annulla
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Lotto S2: allegati riservati ───────────────────────────────────── */
+
+/* Invio: si sceglie il file e la passphrase (cifratura AES-256-GCM nel
+ * browser: il server vede solo un blob). */
+function AllegaRiservatoDialog({
+  onChiudi,
+  onInvia,
+}: {
+  onChiudi: () => void;
+  onInvia: (file: File, passphrase: string) => Promise<void> | void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [passphrase, setPassphrase] = useState('');
+  const [invio, setInvio] = useState(false);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">🔒 Allegato riservato</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          Il file viene cifrato nel browser con AES-256-GCM: nessuno senza la passphrase può leggerlo, nemmeno il server.
+        </p>
+        <input
+          type="file"
+          className="input-field mt-4"
+          onChange={(e) => setFile(e.target.files?.[0] || null)}
+        />
+        <label htmlFor="riservato-pass" className="mt-3 mb-1 block text-sm font-medium text-violet-900">
+          Passphrase (minimo 8 caratteri)
+        </label>
+        <input
+          id="riservato-pass"
+          type="password"
+          className="input-field"
+          value={passphrase}
+          onChange={(e) => setPassphrase(e.target.value)}
+          placeholder="Condividila di persona o a voce"
+        />
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={invio}>
+            Annulla
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!file || passphrase.length < 8 || invio}
+            onClick={async () => {
+              if (!file) return;
+              setInvio(true);
+              await onInvia(file, passphrase);
+              setInvio(false);
+            }}
+          >
+            {invio ? 'Cifro e invio…' : 'Cifra e invia'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Sblocco in ricezione: chiede la passphrase (precompilata se già salvata
+ * sul dispositivo per questa chat) e scarica il file decifrato. */
+function RiservatoPassDialog({
+  nome,
+  precompilata,
+  onChiudi,
+  onConferma,
+}: {
+  nome: string;
+  precompilata: string;
+  onChiudi: () => void;
+  onConferma: (passphrase: string) => void;
+}) {
+  const [passphrase, setPassphrase] = useState(precompilata);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface w-full max-w-sm rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">🔒 Documento riservato</h2>
+        <p className="mt-1 truncate text-sm text-brand-muted">{nome}</p>
+        <input
+          type="password"
+          className="input-field mt-4"
+          placeholder="Passphrase del documento"
+          value={passphrase}
+          onChange={(e) => setPassphrase(e.target.value)}
+          autoFocus
+        />
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" disabled={!passphrase} onClick={() => onConferma(passphrase)}>
+            Scarica
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Lotto F: impostazioni personali ────────────────────────────────── */
+
+/* Pannello "Impostazioni" in stile WhatsApp/Telegram: profilo in cima,
+ * poi notifiche (tono, volume, vibrazione, anteprima, silenzio notturno)
+ * e stato delle push. Tutto salvato sul dispositivo. */
+function ImpostazioniDialog({
+  impostazioni,
+  profilo,
+  pushState,
+  pushAvailable,
+  userId,
+  google,
+  googleOccupato,
+  onCollegaGoogle,
+  onRicaricaGoogle,
+  onScollegaGoogle,
+  onChiudi,
+  onSalva,
+  onImpostaAvatar,
+  onImpostaNome,
+}: {
+  impostazioni: Impostazioni;
+  profilo: { nome?: string; avatarUrl?: string };
+  pushState: 'off' | 'on' | 'blocked' | 'na';
+  pushAvailable: boolean;
+  userId: string;
+  google: { connesso: boolean; email: string };
+  googleOccupato: boolean;
+  onCollegaGoogle: () => void;
+  onRicaricaGoogle: () => void;
+  onScollegaGoogle: () => void;
+  onChiudi: () => void;
+  onSalva: (nuove: Impostazioni) => void;
+  onImpostaAvatar: (file: File) => void | Promise<void>;
+  onImpostaNome: (nome: string) => void | Promise<void>;
+}) {
+  const [bozza, setBozza] = useState(impostazioni);
+  const [nome, setNome] = useState(profilo.nome || '');
+  const avatarRef = useRef<HTMLInputElement | null>(null);
+  const [salvatoNome, setSalvatoNome] = useState(false);
+
+  function salva() {
+    onSalva(bozza);
+    onChiudi();
+  }
+
+  const etichettaPush =
+    pushState === 'on'
+      ? 'Attive: ricevi i messaggi anche a app chiusa'
+      : pushState === 'blocked'
+        ? 'Bloccate dal browser: sbloccale dalle impostazioni del sito'
+        : pushState === 'na'
+          ? 'Non disponibili su questo dispositivo'
+          : pushAvailable
+            ? 'Da attivare per ricevere i messaggi anche a app chiusa'
+            : 'Servono le chiavi push sul server: parlane con l\'amministrazione';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div
+        className="card-surface max-h-[90vh] w-full max-w-md overflow-y-auto rounded-b-none p-6 sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-lg font-bold text-violet-900">Impostazioni</h2>
+
+        {/* Profilo: foto e nome visualizzato (sincronizzati su Matrix). */}
+        <div className="mt-4 flex items-center gap-3 rounded-xl border border-brand-border p-3">
+          <button
+            type="button"
+            onClick={() => avatarRef.current?.click()}
+            title="Cambia la foto profilo"
+            className="shrink-0 rounded-full transition hover:opacity-80"
+          >
+            <Avatar userId={userId} />
+          </button>
+          <input
+            ref={avatarRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void onImpostaAvatar(f);
+              if (avatarRef.current) avatarRef.current.value = '';
+            }}
+          />
+          <div className="min-w-0 flex-1">
+            <label htmlFor="profilo-nome" className="mb-1 block text-[11px] font-medium text-brand-muted">
+              Nome visualizzato (tocca la foto per cambiarla)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="profilo-nome"
+                type="text"
+                className="input-field flex-1"
+                value={nome}
+                maxLength={60}
+                onChange={(e) => {
+                  setNome(e.target.value);
+                  setSalvatoNome(false);
+                }}
+              />
+              <button
+                type="button"
+                className="btn-ghost px-2.5 text-xs"
+                disabled={!nome.trim() || nome === profilo.nome}
+                onClick={async () => {
+                  await onImpostaNome(nome.trim());
+                  setSalvatoNome(true);
+                }}
+              >
+                {salvatoNome ? 'Salvato ✓' : 'Salva'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Notifiche. */}
+        <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Notifiche</h3>
+        <div className="mt-2 space-y-1">
+          <label className="flex items-center justify-between rounded-lg px-1 py-2 text-sm text-brand-text">
+            Suono dei messaggi
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-violet-600"
+              checked={bozza.notifiche}
+              onChange={(e) => setBozza({ ...bozza, notifiche: e.target.checked })}
+            />
+          </label>
+          <div className="flex items-center justify-between gap-2 rounded-lg px-1 py-2 text-sm text-brand-text">
+            <span className="min-w-0">Tono</span>
+            <div className="flex items-center gap-2">
+              <select
+                className="input-field max-w-[190px] py-1.5 text-xs"
+                value={bozza.tono}
+                onChange={(e) => setBozza({ ...bozza, tono: e.target.value })}
+              >
+                {TONI.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nome}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn-ghost px-2 py-1.5 text-xs"
+                title="Ascolta il tono"
+                onClick={() => suonaTono(bozza.tono, bozza.volume)}
+              >
+                ▶
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-lg px-1 py-2 text-sm text-brand-text">
+            <span className="shrink-0">Volume</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.1}
+              value={bozza.volume}
+              onChange={(e) => setBozza({ ...bozza, volume: Number(e.target.value) })}
+              className="flex-1 accent-violet-600"
+            />
+          </div>
+          <label className="flex items-center justify-between rounded-lg px-1 py-2 text-sm text-brand-text">
+            Vibrazione (se il telefono lo permette)
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-violet-600"
+              checked={bozza.vibrazione}
+              onChange={(e) => setBozza({ ...bozza, vibrazione: e.target.checked })}
+            />
+          </label>
+          <label className="flex items-center justify-between rounded-lg px-1 py-2 text-sm text-brand-text">
+            Anteprima del messaggio nella notifica
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-violet-600"
+              checked={bozza.anteprima}
+              onChange={(e) => setBozza({ ...bozza, anteprima: e.target.checked })}
+            />
+          </label>
+          <div className="rounded-lg px-1 py-2">
+            <div className="flex items-center justify-between text-sm text-brand-text">
+              Silenzio notturno
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-violet-600"
+                checked={!!bozza.silenzioDa && !!bozza.silenzioA}
+                onChange={(e) =>
+                  setBozza({
+                    ...bozza,
+                    silenzioDa: e.target.checked ? '22:00' : '',
+                    silenzioA: e.target.checked ? '07:00' : '',
+                  })
+                }
+              />
+            </div>
+            {!!bozza.silenzioDa && (
+              <div className="mt-2 flex items-center gap-2 text-xs text-brand-muted">
+                dalle
+                <input
+                  type="time"
+                  className="input-field py-1 text-xs"
+                  value={bozza.silenzioDa}
+                  onChange={(e) => setBozza({ ...bozza, silenzioDa: e.target.value })}
+                />
+                alle
+                <input
+                  type="time"
+                  className="input-field py-1 text-xs"
+                  value={bozza.silenzioA}
+                  onChange={(e) => setBozza({ ...bozza, silenzioA: e.target.value })}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Notifiche di sistema (push) a app chiusa. */}
+        <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Notifiche a app chiusa</h3>
+        <p className="mt-1 px-1 text-xs leading-snug text-brand-muted">{etichettaPush}</p>
+
+        {/* G1: Calendario Google personale (sola lettura, token solo sul server). */}
+        <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Calendario Google</h3>
+        <div className="mt-2 rounded-xl border border-brand-border p-3">
+          {google.connesso ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 text-sm text-brand-text">
+                <div>✅ Collegato</div>
+                <div className="truncate text-xs text-brand-muted">{google.email}</div>
+              </div>
+              <button
+                type="button"
+                className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+                disabled={googleOccupato}
+                onClick={onScollegaGoogle}
+              >
+                Scollega
+              </button>
+            </div>
+          ) : (
+            <div>
+              <p className="text-xs leading-snug text-brand-muted">
+                Collega il tuo calendario: il bot ti avvisa in una chat privata dei tuoi impegni in arrivo. Sola lettura,
+                solo il tuo calendario, disconnessione con un tap.
+              </p>
+              <button type="button" className="btn-primary mt-2 w-full text-sm" disabled={googleOccupato} onClick={onCollegaGoogle}>
+                {googleOccupato ? 'Attendi…' : '📅 Collega Google'}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost mt-1 w-full text-xs"
+                disabled={googleOccupato}
+                onClick={onRicaricaGoogle}
+              >
+                Ho completato il consenso: verifica
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" onClick={salva}>
+            Salva
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Icone e righe con azioni a scorrimento ────────────────────────────── */
+
+function IconaArchivio({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M3 7h18M5 7v12a2 2 0 002 2h10a2 2 0 002-2V7M4 3h16a1 1 0 011 1v2a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1zM10 12h4"
+      />
+    </svg>
+  );
+}
+
+function IconaElimina({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 7h16M10 11v6M14 11v6M6 7l1 13a2 2 0 002 2h6a2 2 0 002-2l1-13M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2"
+      />
+    </svg>
+  );
+}
+
+function IconaRipristina({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5" />
+    </svg>
+  );
+}
+
+/* Avatar della riga chat: il gruppo (piu' di 2 membri) ha l'icona dedicata,
+ * la chat 1:1 mostra l'avatar della persona. */
+function AvatarChatRiga({ room }: { room: RoomInfo }) {
+  if ((room.memberCount || 0) > 2) {
+    return (
+      <span
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-300"
+        title="Gruppo"
+      >
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+          />
+        </svg>
+      </span>
+    );
+  }
+  return <Avatar userId={room.id} size="sm" />;
+}
+
+/* Riga di elenco con azioni a scorrimento (stile WhatsApp): trascina a destra
+ * per la prima azione, a sinistra per la seconda. Pointer Events: funziona col
+ * dito e col mouse; touch-action pan-y lascia lo scroll verticale al browser.
+ * La soglia e' la larghezza di un pollice circa. */
+const SOGLIA_SWIPE = 72;
+
+function RigaSwip({
+  children,
+  onDestra,
+  onSinistra,
+  sfondoDestra,
+  sfondoSinistra,
+}: {
+  children: ReactNode;
+  onDestra: () => void;
+  onSinistra?: () => void;
+  sfondoDestra: ReactNode;
+  sfondoSinistra?: ReactNode;
+}) {
+  const [dx, setDx] = useState(0);
+  const trascina = useRef({ attivo: false, x0: 0, mosso: false });
+
+  function giu(e: ReactPointerEvent) {
+    if (e.button !== 0) return;
+    trascina.current = { attivo: true, x0: e.clientX, mosso: false };
+  }
+  function muovi(e: ReactPointerEvent) {
+    if (!trascina.current.attivo) return;
+    const d = e.clientX - trascina.current.x0;
+    if (Math.abs(d) > 10) trascina.current.mosso = true;
+    /* senza azione a sinistra la riga non si allontana oltre poco */
+    const ampiezza = onSinistra ? SOGLIA_SWIPE * 1.4 : SOGLIA_SWIPE * 0.4;
+    setDx(Math.max(-ampiezza, Math.min(ampiezza, d)));
+  }
+  function su(e: ReactPointerEvent) {
+    if (!trascina.current.attivo) return;
+    trascina.current.attivo = false;
+    const d = e.clientX - trascina.current.x0;
+    setDx(0);
+    if (d >= SOGLIA_SWIPE) onDestra();
+    else if (d <= -SOGLIA_SWIPE && onSinistra) onSinistra();
+  }
+  function annulla() {
+    if (!trascina.current.attivo) return;
+    trascina.current.attivo = false;
+    trascina.current.mosso = false;
+    setDx(0);
+  }
+  const progDx = Math.min(1, Math.max(0, dx / SOGLIA_SWIPE));
+  const progSx = onSinistra ? Math.min(1, Math.max(0, -dx / SOGLIA_SWIPE)) : 0;
+  return (
+    <div
+      className="relative overflow-hidden rounded-lg"
+      style={{ touchAction: 'pan-y' }}
+      onPointerDown={giu}
+      onPointerMove={muovi}
+      onPointerUp={su}
+      onPointerCancel={annulla}
+      onPointerLeave={annulla}
+    >
+      <div
+        className="absolute inset-y-0 left-0 flex items-center rounded-lg bg-emerald-600 px-4 text-white"
+        style={{ opacity: progDx }}
+      >
+        {sfondoDestra}
+      </div>
+      {onSinistra && (
+        <div
+          className="absolute inset-y-0 right-0 flex items-center rounded-lg bg-red-600 px-4 text-white"
+          style={{ opacity: progSx }}
+        >
+          {sfondoSinistra}
+        </div>
+      )}
+      <div
+        style={{ transform: `translateX(${dx}px)` }}
+        onClickCapture={(e) => {
+          /* dopo un trascinamento il "click" e' solo il rilascio del gesto */
+          if (trascina.current.mosso) {
+            e.preventDefault();
+            e.stopPropagation();
+            trascina.current.mosso = false;
+          }
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* Conferma di eliminazione chat: dialog PWA-safe (il window.confirm nativo
+ * e' soppresso in modalita' standalone, come gia' per il prompt). */
+function ConfermaEliminaChatDialog({
+  nome,
+  onChiudi,
+  onConferma,
+}: {
+  nome: string;
+  onChiudi: () => void;
+  onConferma: () => Promise<void>;
+}) {
+  const [elimino, setElimino] = useState(false);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  async function conferma() {
+    if (elimino) return;
+    setErrore(null);
+    setElimino(true);
+    try {
+      await onConferma();
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Eliminazione non riuscita');
+      setElimino(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-violet-900">Eliminare la chat?</h2>
+        <p className="mt-1 text-sm text-brand-muted">
+          «{nome}» esce dal tuo elenco e non riceverai più i suoi messaggi. La controparte conserva
+          la sua copia: se ti riscrive, la chat ricompare.
+        </p>
+        {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={elimino}>
+            Annulla
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ backgroundColor: '#dc2626' }}
+            onClick={() => void conferma()}
+            disabled={elimino}
+          >
+            {elimino ? 'Elimino…' : 'Elimina chat'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Nuovo gruppo (stile WhatsApp): nome del gruppo + membri scelti dalla
+ * rubrica azienda. La chat nasce autonoma (fuori dai tavoli) e compare
+ * nell'elenco "Chat" della sidebar. */
+function NuovoGruppoDialog({
+  chi,
+  onChiudi,
+  onCrea,
+}: {
+  chi: ChiSono;
+  onChiudi: () => void;
+  onCrea: (nome: string, invitati: string[]) => Promise<void>;
+}) {
+  const [nome, setNome] = useState('');
+  const [selezionati, setSelezionati] = useState<Set<string>>(new Set());
+  const [errore, setErrore] = useState<string | null>(null);
+  const [creando, setCreando] = useState(false);
+  const contatti = (chi.contatti || [])
+    .filter((c) => c.utente !== undefined)
+    .filter((c) => localpart(c.utente) !== localpart(chi.utente));
+
+  function toggle(id: string) {
+    setSelezionati((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function crea() {
+    if (!nome.trim() || creando) return;
+    setErrore(null);
+    setCreando(true);
+    try {
+      await onCrea(nome.trim(), Array.from(selezionati));
+    } catch (err) {
+      setErrore(err instanceof Error ? err.message : 'Creazione non riuscita');
+      setCreando(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={onChiudi}>
+      <div className="card-surface w-full max-w-md rounded-b-none p-6 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold text-violet-900">Nuovo gruppo</h2>
+        <p className="mt-1 text-sm text-brand-muted">Dai un nome al gruppo e scegli chi far entrare.</p>
+        <div className="mt-4">
+          <label htmlFor="gruppo-nome" className="mb-1 block text-sm font-medium text-violet-900">
+            Nome del gruppo
+          </label>
+          <input
+            id="gruppo-nome"
+            type="text"
+            className="input-field"
+            placeholder="Es. Cantieri Lombardia"
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void crea();
+            }}
+            maxLength={80}
+            autoFocus
+          />
+        </div>
+        {contatti.length > 0 && (
+          <div className="mt-3">
+            <div className="mb-1.5 text-sm font-medium text-violet-900">Aggiungi dall&apos;azienda</div>
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
+              {contatti.map((c) => (
+                <label
+                  key={c.utente}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition hover:bg-violet-900/5"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selezionati.has(c.utente)}
+                    onChange={() => toggle(c.utente)}
+                    className="h-4 w-4 accent-violet-600"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-brand-text">{displayName(c.utente)}</span>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      c.ruolo === 'admin' ? 'bg-violet-900/10 text-violet-900' : 'bg-violet-600/10 text-violet-600'
+                    }`}
+                  >
+                    {etichettaRuolo(c.ruolo)}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onChiudi} disabled={creando}>
+            Annulla
+          </button>
+          <button type="button" className="btn-primary" onClick={() => void crea()} disabled={!nome.trim() || creando}>
+            {creando ? 'Creazione…' : 'Crea gruppo'}
           </button>
         </div>
       </div>
@@ -3472,7 +5545,7 @@ function KpiView({ token, onOpenSidebar }: { token: string; onOpenSidebar: () =>
       </p>
 
       {kpi && (
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
           <div className="card-surface p-3 text-center">
             <div className="text-lg font-bold text-violet-900">{kpi.totali.debrief}</div>
             <div className="text-[11px] uppercase tracking-wide text-brand-muted">Attivita&apos; chiuse</div>
@@ -3484,6 +5557,15 @@ function KpiView({ token, onOpenSidebar }: { token: string; onOpenSidebar: () =>
           <div className="card-surface p-3 text-center">
             <div className="text-lg font-bold text-violet-900">{kpi.totali.messaggi}</div>
             <div className="text-[11px] uppercase tracking-wide text-brand-muted">Messaggi</div>
+          </div>
+          {/* Lotto B: esiti della fase trattativa (quando il server li manda). */}
+          <div className="card-surface p-3 text-center">
+            <div className="text-lg font-bold text-green-700">{kpi.totali.vinte ?? '—'}</div>
+            <div className="text-[11px] uppercase tracking-wide text-brand-muted">Trattative vinte</div>
+          </div>
+          <div className="card-surface p-3 text-center">
+            <div className="text-lg font-bold text-red-700">{kpi.totali.perse ?? '—'}</div>
+            <div className="text-[11px] uppercase tracking-wide text-brand-muted">Trattative perse</div>
           </div>
         </div>
       )}
@@ -3520,6 +5602,11 @@ function KpiView({ token, onOpenSidebar }: { token: string; onOpenSidebar: () =>
                 <span className="font-bold text-violet-900">{p.debriefChiusi}</span> attivita&apos; chiuse ·{' '}
                 <span className="font-semibold">{p.messaggi}</span> messaggi
               </div>
+              {(p.vinte ?? 0) > 0 && (
+                <div className="mt-1 text-xs font-semibold text-green-700">
+                  🏆 {p.vinte} trattativ{p.vinte === 1 ? 'a vinta' : 'e vinte'}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -3550,6 +5637,7 @@ function RigaKpi({ p, posizione }: { p: KpiPersona; posizione: number }) {
       <div className="shrink-0 text-right text-xs text-brand-text">
         <div>
           <span className="font-bold text-violet-900">{p.debriefChiusi}</span> chiuse
+          {(p.vinte ?? 0) > 0 && <span className="ml-1 font-semibold text-green-700">· 🏆 {p.vinte}</span>}
         </div>
         <div className="text-brand-muted">
           {p.messaggi} msg · {p.tavoliCreati} tavoli
@@ -3729,7 +5817,16 @@ function SezioneAudit({ chi, token }: { chi: ChiSono | null; token: string }) {
               {voci.slice(0, 30).map((v, i) => (
                 <li key={i} className="text-xs leading-snug text-brand-text">
                   <span className="font-semibold text-violet-900">{displayName(v.da || v.utente)}</span>{' '}
-                  {v.tipo === 'ruolo' ? 'ha assegnato' : 'ha configurato'}{' '}
+                  {/* Lotto S3: anche export, nuovi dispositivi e scadenze esterni. */}
+                  {v.tipo === 'ruolo'
+                    ? 'ha assegnato'
+                    : v.tipo === 'export'
+                      ? 'ha esportato'
+                      : v.tipo === 'dispositivo'
+                        ? 'nuovo dispositivo per'
+                        : v.tipo === 'scadenza'
+                          ? 'account esterno scaduto e disattivato:'
+                          : 'ha configurato'}{' '}
                   <span className="font-medium">{v.dettaglio}</span>
                   {v.tipo === 'ruolo' && <> a <span className="font-medium">{displayName(v.utente)}</span></>}
                   {v.ts > 0 && <span className="text-brand-muted"> · {new Date(v.ts).toLocaleString('it-IT')}</span>}

@@ -47,6 +47,9 @@ export interface ChiSono {
   /* Identità del bot V6 (debrief e annunci di call): l'app lo invita in ogni
    * nuova chat perché possa leggere il transcript e scrivere i riassunti. */
   bot?: string;
+  /* Canale aziendale "Comunicazioni" (Lotto E): i chief e chi gestisce i ruoli
+   * scrivono, tutti gli altri lo leggono. E' l'id della room dedicata. */
+  comunicazioni?: string;
 }
 
 export function chatApiBase(): string {
@@ -133,6 +136,7 @@ export async function chiSono(matrixToken: string): Promise<ChiSono | null> {
       contatti: Array.isArray(data.contatti) ? data.contatti : undefined,
       organizzazione: data.organizzazione || null,
       bot: data.bot || undefined,
+      comunicazioni: typeof data.comunicazioni === 'string' ? data.comunicazioni : undefined,
       aiBase: typeof data.aiBase === 'string' ? data.aiBase : undefined,
       ai: Array.isArray(data.ai) ? data.ai : undefined,
     };
@@ -373,7 +377,7 @@ export async function programmaMessaggio(
 
 /* Voce di audit: chi ha cambiato cosa e quando (ruoli e config AI). */
 export interface VoceAudit {
-  tipo: 'ruolo' | 'ai';
+  tipo: 'ruolo' | 'ai' | 'export' | 'dispositivo' | 'scadenza';
   utente: string;
   dettaglio: string;
   reparto?: string;
@@ -410,11 +414,15 @@ export interface KpiPersona {
   debriefChiusi: number;
   tavoliCreati: number;
   ultimo: number;
+  /* Esiti della fase trattativa (Lotto B): l'esito del tavolo e' accreditato
+   * a chi l'ha aperto. Opzionali: il server meno recente non li manda. */
+  vinte?: number;
+  perse?: number;
 }
 
 export interface KpiAzienda {
   utenti: KpiPersona[];
-  totali: { chat: number; debrief: number; messaggi: number };
+  totali: { chat: number; debrief: number; messaggi: number; vinte?: number; perse?: number };
 }
 
 /* Classifica (superadmin tutta l'azienda, amministratore di reparto il
@@ -449,6 +457,87 @@ export async function firmaDebriefConSign(
     const data = await res.json().catch(() => ({}));
     if (res.ok && data && data.ok && data.link) return { ok: true, link: data.link };
     return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Riassunto AI "cosa mi sono perso": il bot rilegge la chat e posta il punto
+ * della situazione (API, usa la config AI del registro). */
+export async function richiediRiassunto(
+  matrixToken: string,
+  roomId: string,
+): Promise<{ ok: boolean; testo?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/riassunto`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const motivi: Record<string, string> = {
+        pochi_messaggi: 'Troppo pochi messaggi da riassumere.',
+        ai_offline: 'AI non configurata: chiedi all\'amministratore.',
+        fuori_dalla_chat: 'Non fai parte di questa chat.',
+      };
+      return { ok: false, error: motivi[data.motivo] || data.error || `Errore ${res.status}` };
+    }
+    return { ok: true, testo: data.testo };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Calendario Google (G1): stato del collegamento dell'utente (per Impostazioni). */
+export async function statoGoogle(
+  matrixToken: string,
+): Promise<{ ok: boolean; connesso?: boolean; email?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/google/stato`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true, connesso: !!data.connesso, email: data.email || '' };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Calendario Google: apre il consenso OAuth (il server ritorna l'URL da aprire). */
+export async function avviaCollegamentoGoogle(
+  matrixToken: string,
+): Promise<{ ok: boolean; url?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/google/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true, url: data.url };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Calendario Google: disconnette l'account (audit + rimozione dal registro). */
+export async function scollegaGoogleAccount(
+  matrixToken: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/google/scollega`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true };
   } catch {
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
   }
