@@ -753,11 +753,18 @@ export default function ChatApp({ initialSession }: Props) {
    * installate in modalità standalone e la creazione sembrava non funzionare. */
   async function handleCreateChatInSpace(spaceId: string, name: string) {
     if (!clientRef.current) return;
-    /* Il bot entra in ogni nuova chat: è lui che prepara i debrief. */
+    /* Il bot entra in ogni nuova chat: è lui che prepara i debrief.
+     * E entrano TUTTI i membri del tavolo: la chat di lavoro appartiene al
+     * tavolo, non solo a chi la crea (prima chi non veniva invitato non
+     * vedeva la chat — es. "Sauna" creata da Martina, invisibile a Denis). */
+    const membriTavolo = (rooms[spaceId]?.membri || []).filter(
+      (m) => m && m !== clientRef.current!.userId,
+    );
+    const invitati = Array.from(new Set([...membriTavolo, ...(chi?.bot ? [chi.bot] : [])]));
     const roomId = await clientRef.current.createRoom({
       name,
       parentId: spaceId,
-      invitati: chi?.bot ? [chi.bot] : [],
+      invitati,
     });
     await refreshRoomInfo(roomId);
     await refreshRoomInfo(spaceId);
