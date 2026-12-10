@@ -20,6 +20,9 @@ export interface RoomInfo {
   /* ID Matrix dei membri che hanno effettuato il join (per riutilizzare le
    * chat dirette esistenti invece di crearne una per ogni tocco). */
   membri?: string[];
+  /* La stanza non esiste piu' sul server (purgata): residuo di vecchi test.
+   * L'elenco la nasconde invece di mostrare l'ID grezzo. */
+  fantasma?: boolean;
 }
 
 /* Stato di attività di una persona (presenza Matrix: è il meccanismo con cui
@@ -242,9 +245,27 @@ export class V6ChatClient {
   }
 
   async getRoomInfo(roomId: string): Promise<RoomInfo> {
-    const events = await this.get<{ [key: string]: unknown[] }>(
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state`,
-    );
+    let events: { [key: string]: unknown[] };
+    try {
+      events = await this.get<{ [key: string]: unknown[] }>(
+        `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state`,
+      );
+    } catch {
+      /* Stanza purgata o non piu' accessibile (residuo di vecchi test):
+       * la segnaliamo come fantasma, l'elenco la nasconde. */
+      return {
+        id: roomId,
+        name: roomId,
+        topic: '',
+        isSpace: false,
+        parentId: null,
+        childIds: [],
+        memberCount: 0,
+        lastActivity: 0,
+        encrypted: false,
+        fantasma: true,
+      };
+    }
     const info: RoomInfo = {
       id: roomId,
       name: roomId,
@@ -300,6 +321,7 @@ export class V6ChatClient {
       const altri = (info.membri || []).filter((m) => m !== this.userId);
       if (altri.length === 1) info.name = displayName(altri[0]);
       else if (info.membri && info.membri.length > 2) info.name = 'Chat di gruppo';
+      else if ((info.membri || []).length <= 1) info.name = 'Chat senza nome';
     }
     return info;
   }

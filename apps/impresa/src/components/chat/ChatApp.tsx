@@ -223,7 +223,10 @@ export default function ChatApp({ initialSession }: Props) {
         const infos = await Promise.all(joined.map((id) => client.getRoomInfo(id)));
         if (cancelled) return;
         const map: Record<string, RoomInfo> = {};
-        for (const info of infos) map[info.id] = info;
+        for (const info of infos) {
+          /* Stanze purgate (residui di vecchi test): fuori dall'elenco. */
+          if (!info.fantasma) map[info.id] = info;
+        }
         setRooms(map);
         setArchivio(await client.leggiArchivio());
         client.profiloDi(client.userId).then((p) => {
@@ -4759,12 +4762,16 @@ function NuovoGruppoDialog({
   onCrea: (nome: string, invitati: string[]) => Promise<void>;
 }) {
   const [nome, setNome] = useState('');
+  const [ricerca, setRicerca] = useState('');
   const [selezionati, setSelezionati] = useState<Set<string>>(new Set());
   const [errore, setErrore] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
   const contatti = (chi.contatti || [])
     .filter((c) => c.utente !== undefined)
     .filter((c) => localpart(c.utente) !== localpart(chi.utente));
+  const filtrati = ricerca.trim()
+    ? contatti.filter((c) => displayName(c.utente).toLowerCase().includes(ricerca.trim().toLowerCase()))
+    : contatti;
 
   function toggle(id: string) {
     setSelezionati((prev) => {
@@ -4810,11 +4817,30 @@ function NuovoGruppoDialog({
             autoFocus
           />
         </div>
-        {contatti.length > 0 && (
-          <div className="mt-3">
-            <div className="mb-1.5 text-sm font-medium text-violet-900">Aggiungi dall&apos;azienda</div>
-            <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
-              {contatti.map((c) => (
+        {/* Partecipanti: sempre visibile, con ricerca e contatore. */}
+        <div className="mt-3">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-sm font-medium text-violet-900">Partecipanti</span>
+            {selezionati.size > 0 && (
+              <span className="rounded-full bg-violet-600/10 px-2 py-0.5 text-[11px] font-semibold text-violet-600">
+                {selezionati.size} selezionat{selezionati.size === 1 ? 'o' : 'i'}
+              </span>
+            )}
+          </div>
+          {contatti.length > 0 ? (
+            <>
+              <input
+                type="text"
+                className="input-field mb-2 py-1.5 text-sm"
+                placeholder="Cerca un collega…"
+                value={ricerca}
+                onChange={(e) => setRicerca(e.target.value)}
+              />
+              <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-brand-border p-2">
+                {filtrati.length === 0 && (
+                  <p className="px-2 py-1.5 text-xs text-brand-muted">Nessun collega trovato per “{ricerca.trim()}”.</p>
+                )}
+                {filtrati.map((c) => (
                 <label
                   key={c.utente}
                   className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition hover:bg-violet-900/5"
@@ -4834,10 +4860,18 @@ function NuovoGruppoDialog({
                     {etichettaRuolo(c.ruolo)}
                   </span>
                 </label>
-              ))}
-            </div>
-          </div>
-        )}
+                ))}
+              </div>
+              <p className="mt-1 px-1 text-[11px] text-brand-muted">
+                Puoi anche crearlo vuoto e invitare le persone dopo.
+              </p>
+            </>
+          ) : (
+            <p className="rounded-lg border border-brand-border px-2.5 py-2 text-xs text-brand-muted">
+              Nessun altro collega in rubrica per ora: il gruppo parte con te, potrai invitare dopo.
+            </p>
+          )}
+        </div>
         {errore && <p className="mt-3 text-sm text-red-600">{errore}</p>}
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className="btn-ghost" onClick={onChiudi} disabled={creando}>
