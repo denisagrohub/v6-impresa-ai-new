@@ -42,9 +42,12 @@ export interface ChatMessage {
   ts: number;
   pending?: boolean;
   /* 'debrief' = riassunto della discussione (bot o manuale), 'call' = annuncio
-   * di call avviata/terminata, 'sondaggio' = domanda con opzioni votabili.
+   * di call avviata/terminata, 'sondaggio' = domanda con opzioni votabili,
+   * 'guidato' = domanda del debrief guidato (il bot intervista in chat).
    * Assente = messaggio normale. */
-  tipo?: 'normale' | 'debrief' | 'call' | 'sondaggio' | 'menu';
+  tipo?: 'normale' | 'debrief' | 'call' | 'sondaggio' | 'menu' | 'guidato';
+  /* Solo per tipo 'guidato': passo dell'intervista del bot. */
+  guidato?: { step: number; totale: number; domanda: string };
   /* Solo per tipo 'sondaggio': domanda e opzioni votabili (reazioni chiavate). */
   sondaggio?: { domanda: string; opzioni: string[] };
   /* Solo per tipo 'menu': pulsanti della guida — al tocco il bot spiega. */
@@ -182,6 +185,7 @@ export interface TimelineEvent {
     versione?: number;
     aggiornamento?: boolean;
     azione?: string;
+    guidato?: { step?: number; totale?: number; domanda?: string };
     url?: string;
     v6menu?: unknown;
     info?: { mimetype?: string; size?: number; duration?: number };
@@ -424,6 +428,7 @@ export class V6ChatClient {
           versione?: number;
           aggiornamento?: boolean;
           azione?: string;
+          guidato?: { step?: number; totale?: number; domanda?: string };
           'm.relates_to'?: { rel_type?: string; event_id?: string; key?: string; 'm.in_reply_to'?: { event_id?: string } };
           'm.new_content'?: { body?: string; msgtype?: string };
           domanda?: unknown;
@@ -498,14 +503,27 @@ export class V6ChatClient {
             cifrato: e.content?.v6cifrato && e.content.v6cifrato.iv ? { iv: String(e.content.v6cifrato.iv) } : undefined,
           }
         : undefined;
+      /* Debrief guidato: il bot posta la domanda come m.text con il campo
+       * guidato {step, totale, domanda} nel content. */
+      const guidatoField = e.content?.guidato as { step?: unknown; totale?: unknown; domanda?: unknown } | undefined;
+      const guidato =
+        guidatoField && typeof guidatoField === 'object'
+          ? {
+              step: typeof guidatoField.step === 'number' ? guidatoField.step : 0,
+              totale: typeof guidatoField.totale === 'number' ? guidatoField.totale : 5,
+              domanda: typeof guidatoField.domanda === 'string' ? guidatoField.domanda : '',
+            }
+          : undefined;
       const tipo: ChatMessage['tipo'] =
-        msgtype === 'it.v6.debrief'
-          ? 'debrief'
-          : msgtype === 'it.v6.call'
-            ? 'call'
-            : msgtype === TIPO_MENU
-              ? 'menu'
-              : 'normale';
+        guidato
+          ? 'guidato'
+          : msgtype === 'it.v6.debrief'
+            ? 'debrief'
+            : msgtype === 'it.v6.call'
+              ? 'call'
+              : msgtype === TIPO_MENU
+                ? 'menu'
+                : 'normale';
       /* Menu guida: le voci arrivano in content.v6menu (fallback: niente card). */
       const menu =
         msgtype === TIPO_MENU && Array.isArray(e.content?.v6menu)
@@ -524,6 +542,7 @@ export class V6ChatClient {
         body: e.content?.body || '',
         ts: (e as { origin_server_ts?: number }).origin_server_ts || Date.now(),
         tipo,
+        guidato,
         menu,
         versione: e.content?.versione,
         aggiornamento: e.content?.aggiornamento,
