@@ -1183,6 +1183,7 @@ export default function ChatApp({ initialSession }: Props) {
             rooms={rooms}
             roomsOfSpace={roomsOfCurrentSpace}
             chi={chi}
+            client={clientRef.current}
             onNuovoTavolo={() => setNuovoTavolo(true)}
             onApriOrganizzazione={() => setOrganizzazione(true)}
             onOpenRoom={openRoom}
@@ -1881,6 +1882,8 @@ interface TavoliViewProps {
   rooms: Record<string, RoomInfo>;
   roomsOfSpace: RoomInfo[];
   chi: ChiSono | null;
+  /* Lotto B/D: client Matrix per fase trattativa, task e documenti del tavolo. */
+  client: V6ChatClient | null;
   onNuovoTavolo: () => void;
   onApriOrganizzazione: () => void;
   onOpenRoom: (id: string) => void;
@@ -1908,6 +1911,7 @@ function TavoliView({
   rooms,
   roomsOfSpace,
   chi,
+  client,
   onNuovoTavolo,
   onApriOrganizzazione,
   onOpenRoom,
@@ -1957,55 +1961,9 @@ function TavoliView({
           </div>
         ) : (
           <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {tavoli.map((t) => {
-              const c = contiChat(t, rooms);
-              const bianco = t.tipo === 'bianco';
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => onOpenTavolo(t.id)}
-                  className={`card-surface p-5 text-left transition hover:shadow-hover ${
-                    bianco ? 'border-2 border-violet-700/40' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-violet-400 ${
-                        bianco ? 'bg-violet-700' : 'bg-violet-900'
-                      }`}
-                    >
-                      {initials(`tavolo:${t.name}`)}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-semibold text-violet-900">{t.name}</span>
-                        {bianco && (
-                          <span className="shrink-0 rounded-full bg-violet-700/10 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
-                            Tavolo bianco
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-brand-muted">{t.memberCount} membri</div>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-full bg-violet-900/5 px-2.5 py-1 font-medium text-violet-900">
-                      {c.totali} {c.totali === 1 ? 'chat' : 'chat'}
-                    </span>
-                    {c.totali > 0 && (
-                      <span
-                        className={`rounded-full px-2.5 py-1 font-medium ${
-                          c.attive > 0 ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'
-                        }`}
-                      >
-                        {c.attive > 0 ? `${c.attive} attive` : 'inattivo'}
-                      </span>
-                    )}
-                  </div>
-                  {t.topic && <p className="mt-3 line-clamp-2 text-sm text-brand-muted">{t.topic}</p>}
-                </button>
-              );
-            })}
+            {tavoli.map((t) => (
+              <CardTavolo key={t.id} tavolo={t} rooms={rooms} client={client} onOpenTavolo={onOpenTavolo} />
+            ))}
           </div>
         )}
       </div>
@@ -2044,6 +2002,9 @@ function TavoliView({
         </button>
       </div>
 
+      {/* Lotto B: fase della trattativa + esito, task e azioni da fare. */}
+      <PannelloFaseTask space={space} client={client} puoModificare={!!chi?.puoCreareTavolo} />
+
       <div className="mt-6 space-y-3">
         {roomsOfSpace.length === 0 && (
           <div className="card-surface p-8 text-center text-sm text-brand-muted">
@@ -2072,6 +2033,478 @@ function TavoliView({
           </button>
         ))}
       </div>
+
+      {/* Lotto D: documenti del tavolo (allegati e firme V6 Sign delle chat). */}
+      <PannelloDocumenti chatFiglie={roomsOfSpace} client={client} onOpenRoom={onOpenRoom} />
+    </div>
+  );
+}
+
+/* ─── Lotto B/D: fase trattativa, task e documenti del tavolo ────────── */
+
+type FaseTavolo = { fase: string; esito: string };
+
+const FASI: Array<{ id: string; nome: string; classe: string }> = [
+  { id: 'nuova', nome: 'Nuova', classe: 'bg-gray-100 text-gray-600' },
+  { id: 'in_corso', nome: 'In corso', classe: 'bg-violet-100 text-violet-700' },
+  { id: 'offerta', nome: 'Offerta inviata', classe: 'bg-amber-100 text-amber-700' },
+  { id: 'chiusa', nome: 'Chiusa', classe: 'bg-gray-200 text-gray-700' },
+];
+
+/* Badge compatto della fase (card dell'elenco e dettaglio). */
+function FaseBadge({ faseTavolo }: { faseTavolo: FaseTavolo | null }) {
+  if (!faseTavolo || !faseTavolo.fase) return null;
+  const def = FASI.find((f) => f.id === faseTavolo.fase);
+  const esitoVinto = faseTavolo.esito === 'vinta';
+  const esitoPerso = faseTavolo.esito === 'persa';
+  if (esitoVinto || esitoPerso) {
+    return (
+      <span
+        className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+          esitoVinto ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+        }`}
+      >
+        {esitoVinto ? '🏆 Vinta' : 'Persa'}
+      </span>
+    );
+  }
+  if (!def) return null;
+  return <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${def.classe}`}>{def.nome}</span>;
+}
+
+/* Card di un tavolo nell'elenco: come prima, piu' il badge della fase
+ * trattativa (caricato dallo stato it.v6.fase del tavolo). */
+function CardTavolo({
+  tavolo: t,
+  rooms,
+  client,
+  onOpenTavolo,
+}: {
+  tavolo: RoomInfo;
+  rooms: Record<string, RoomInfo>;
+  client: V6ChatClient | null;
+  onOpenTavolo: (id: string) => void;
+}) {
+  const [faseTavolo, setFaseTavolo] = useState<FaseTavolo | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    if (client) {
+      client
+        .leggiFaseTavolo(t.id)
+        .then((f) => {
+          if (vivo) setFaseTavolo(f);
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      vivo = false;
+    };
+  }, [client, t.id]);
+
+  const c = contiChat(t, rooms);
+  const bianco = t.tipo === 'bianco';
+  return (
+    <button
+      onClick={() => onOpenTavolo(t.id)}
+      className={`card-surface p-5 text-left transition hover:shadow-hover ${bianco ? 'border-2 border-violet-700/40' : ''}`}
+    >
+      <div className="flex items-center gap-3">
+        <div
+          className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-violet-400 ${
+            bianco ? 'bg-violet-700' : 'bg-violet-900'
+          }`}
+        >
+          {initials(`tavolo:${t.name}`)}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-semibold text-violet-900">{t.name}</span>
+            {bianco && (
+              <span className="shrink-0 rounded-full bg-violet-700/10 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
+                Tavolo bianco
+              </span>
+            )}
+          </div>
+          <div className="text-xs text-brand-muted">{t.memberCount} membri</div>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <span className="rounded-full bg-violet-900/5 px-2.5 py-1 font-medium text-violet-900">
+          {c.totali} {c.totali === 1 ? 'chat' : 'chat'}
+        </span>
+        {c.totali > 0 && (
+          <span
+            className={`rounded-full px-2.5 py-1 font-medium ${
+              c.attive > 0 ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'
+            }`}
+          >
+            {c.attive > 0 ? `${c.attive} attive` : 'inattivo'}
+          </span>
+        )}
+        <FaseBadge faseTavolo={faseTavolo} />
+      </div>
+      {t.topic && <p className="mt-3 line-clamp-2 text-sm text-brand-muted">{t.topic}</p>}
+    </button>
+  );
+}
+
+/* Pannello del dettaglio tavolo: selettore di fase (chips) + esito
+ * Vinta/Persa per chi puo' creare tavoli, e la lista delle azioni da fare
+ * (task), importabili dal debrief del bot. */
+function PannelloFaseTask({
+  space,
+  client,
+  puoModificare,
+}: {
+  space: RoomInfo;
+  client: V6ChatClient | null;
+  puoModificare: boolean;
+}) {
+  const [faseTavolo, setFaseTavolo] = useState<FaseTavolo | null>(null);
+  const [tasks, setTasks] = useState<Array<{ id: string; testo: string; assegnatoA: string; fatta: boolean; da: string }>>([]);
+  const [nuovoTask, setNuovoTask] = useState('');
+  const [caricati, setCaricati] = useState(false);
+  const [nota, setNota] = useState<string | null>(null);
+
+  const ricarica = useCallback(async () => {
+    if (!client) return;
+    const [f, t] = await Promise.all([
+      client.leggiFaseTavolo(space.id).catch(() => null),
+      client.leggiTask(space.id).catch(() => []),
+    ]);
+    setFaseTavolo(f);
+    setTasks(t || []);
+    setCaricati(true);
+  }, [client, space.id]);
+
+  useEffect(() => {
+    void ricarica();
+  }, [ricarica]);
+
+  async function impostaFase(fase: string) {
+    if (!client || !puoModificare) return;
+    /* Cambiare fase azzera l'esito, se non e' la stessa fase. */
+    const esito = fase === faseTavolo?.fase ? faseTavolo.esito : '';
+    setFaseTavolo({ fase, esito });
+    try {
+      await client.impostaFaseTavolo(space.id, fase, esito);
+    } catch {
+      setNota('Fase non aggiornata: serve essere il creatore o moderatore del tavolo');
+      void ricarica();
+    }
+  }
+
+  async function impostaEsito(esito: string) {
+    if (!client || !puoModificare) return;
+    const nuovo = faseTavolo?.esito === esito ? '' : esito;
+    setFaseTavolo({ fase: faseTavolo?.fase || 'in_corso', esito: nuovo });
+    try {
+      await client.impostaFaseTavolo(space.id, faseTavolo?.fase || 'in_corso', nuovo);
+    } catch {
+      setNota('Esito non aggiornato: serve essere il creatore o moderatore del tavolo');
+      void ricarica();
+    }
+  }
+
+  async function aggiungiTask() {
+    const testo = nuovoTask.trim();
+    if (!client || !testo) return;
+    setNuovoTask('');
+    try {
+      await client.scriviTask(space.id, `task-${Date.now().toString(36)}`, { testo, assegnatoA: '', fatta: false });
+      await ricarica();
+    } catch {
+      setNota('Task non aggiunto: riprova');
+    }
+  }
+
+  async function toggleTask(id: string, fatta: boolean, testo: string, assegnatoA: string) {
+    if (!client) return;
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, fatta } : t)));
+    try {
+      await client.scriviTask(space.id, id, { testo, assegnatoA, fatta });
+    } catch {
+      void ricarica();
+    }
+  }
+
+  async function rimuoviTask(id: string) {
+    if (!client) return;
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+    try {
+      await client.cancellaTask(space.id, id);
+    } catch {
+      void ricarica();
+    }
+  }
+
+  /* Importa le azioni dal debrief: cerca l'ultimo debrief nelle chat del
+   * tavolo e trasforma le righe della sezione "azioni:" in task. */
+  async function importaDalDebrief() {
+    if (!client) return;
+    setNota(null);
+    const figlie = space.childIds || [];
+    let trovato: { testo: string; ts: number } | null = null;
+    for (const roomId of figlie) {
+      try {
+        const msgs = await client.getMessages(roomId, 60);
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          if (msgs[i].tipo === 'debrief' && msgs[i].body) {
+            if (!trovato || msgs[i].ts > trovato.ts) trovato = { testo: msgs[i].body, ts: msgs[i].ts };
+            break;
+          }
+        }
+      } catch {
+        /* chat non leggibile: si prosegue con le altre */
+      }
+    }
+    const azioni = trovato ? estraiAzioniDebrief(trovato.testo) : [];
+    if (azioni.length === 0) {
+      setNota('Nessuna azione trovata nel debrief: la sezione "azioni:" e\u0300 vuota o assente.');
+      return;
+    }
+    try {
+      for (const a of azioni) {
+        await client.scriviTask(space.id, `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, {
+          testo: a.testo,
+          assegnatoA: a.assegnatoA,
+          fatta: false,
+        });
+      }
+      await ricarica();
+      setNota(`${azioni.length} azion${azioni.length === 1 ? 'e importata' : 'i importate'} dal debrief.`);
+    } catch {
+      setNota('Importazione non riuscita: riprova');
+    }
+  }
+
+  const aperte = tasks.filter((t) => !t.fatta).length;
+  return (
+    <div className="card-surface mt-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-violet-900">Fase della trattativa</h3>
+        {puoModificare && (
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => impostaEsito('vinta')}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                faseTavolo?.esito === 'vinta' ? 'bg-green-600 text-white' : 'bg-green-50 text-green-700 hover:bg-green-100'
+              }`}
+              title="Segna la trattativa come vinta (vale per i KPI)"
+            >
+              🏆 Vinta
+            </button>
+            <button
+              onClick={() => impostaEsito('persa')}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                faseTavolo?.esito === 'persa' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100'
+              }`}
+              title="Segna la trattativa come persa"
+            >
+              Persa
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {FASI.map((f) => {
+          const attiva = faseTavolo?.fase === f.id;
+          const cliccabile = puoModificare && faseTavolo?.esito !== 'vinta' && faseTavolo?.esito !== 'persa';
+          return (
+            <button
+              key={f.id}
+              onClick={() => cliccabile && impostaFase(f.id)}
+              disabled={!cliccabile}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                attiva ? f.classe + ' ring-2 ring-violet-500/40' : 'bg-gray-50 text-gray-500'
+              } ${cliccabile ? 'hover:bg-violet-100' : 'cursor-default'}`}
+            >
+              {f.nome}
+            </button>
+          );
+        })}
+        {!faseTavolo?.fase && <span className="px-2 py-1 text-xs text-brand-muted">Fase non ancora impostata</span>}
+      </div>
+
+      <div className="mt-5 border-t border-brand-border pt-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-violet-900">
+            Azioni da fare{' '}
+            {tasks.length > 0 && <span className="text-xs font-medium text-brand-muted">({aperte} da fare)</span>}
+          </h3>
+          {client && (
+            <button onClick={() => void importaDalDebrief()} className="btn-ghost px-2.5 py-1.5 text-xs" title="Prende le azioni dalla sezione del debrief del bot">
+              📋 Importa dal debrief
+            </button>
+          )}
+        </div>
+        <div className="mt-2 flex gap-2">
+          <input
+            type="text"
+            className="input-field flex-1"
+            placeholder="Nuova azione (es. inviare il contratto revisionato)…"
+            value={nuovoTask}
+            maxLength={140}
+            onChange={(e) => setNuovoTask(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void aggiungiTask();
+            }}
+          />
+          <button onClick={() => void aggiungiTask()} disabled={!nuovoTask.trim()} className="btn-primary px-3 text-sm">
+            Aggiungi
+          </button>
+        </div>
+        {nota && <p className="mt-2 text-xs text-amber-700">{nota}</p>}
+        <div className="mt-2 space-y-1">
+          {caricati && tasks.length === 0 && (
+            <p className="py-2 text-xs text-brand-muted">
+              Nessuna azione: aggiungine una o importale dal debrief della call.
+            </p>
+          )}
+          {tasks.map((t) => (
+            <div
+              key={t.id}
+              className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-violet-50"
+            >
+              <input
+                type="checkbox"
+                className="h-4 w-4 shrink-0 accent-violet-600"
+                checked={t.fatta}
+                onChange={(e) => void toggleTask(t.id, e.target.checked, t.testo, t.assegnatoA)}
+              />
+              <span className={`min-w-0 flex-1 truncate text-sm ${t.fatta ? 'text-brand-muted line-through' : 'text-brand-text'}`}>
+                {t.testo}
+                {t.assegnatoA && <span className="ml-1.5 text-xs text-violet-600">@{displayName(t.assegnatoA)}</span>}
+              </span>
+              <button
+                onClick={() => void rimuoviTask(t.id)}
+                className="shrink-0 rounded px-1.5 text-xs text-brand-muted opacity-0 transition hover:text-red-600 group-hover:opacity-100"
+                title="Rimuovi"
+              >
+                🗑
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Estrae le azioni dal testo di un debrief: dalla riga "azioni:" (o
+ * "azioni da fare:") in poi, ogni riga con bullet/diviso e\u0300 un'azione;
+ * se c'e' una "@nome" diventa l'assegnatario. Tollerante ai formati. */
+export function estraiAzioniDebrief(testo: string): Array<{ testo: string; assegnatoA: string }> {
+  const righe = String(testo || '').split('\n');
+  let dentro = false;
+  const azioni: Array<{ testo: string; assegnatoA: string }> = [];
+  for (const riga of righe) {
+    const t = riga.trim();
+    if (/^azion[ei][^:]*:/i.test(t)) {
+      dentro = true;
+      const resto = t.replace(/^azion[ei][^:]*:/i, '').trim();
+      if (resto) azioni.push(pulisciAzione(resto));
+      continue;
+    }
+    if (dentro) {
+      /* Nuova sezione (riga che finisce con ':') = fine azioni. */
+      if (/^[^•\-*\d].*:$/.test(t) && !/^azion/i.test(t)) break;
+      if (!t) continue;
+      if (/^[•\-*]|\d+[.)]/.test(t)) azioni.push(pulisciAzione(t));
+    }
+  }
+  return azioni.filter((a) => a.testo.length > 2).slice(0, 12);
+}
+
+function pulisciAzione(riga: string): { testo: string; assegnatoA: string } {
+  let t = riga.replace(/^[•\-*]\s*|\d+[.)]\s*/g, '').trim();
+  let assegnatoA = '';
+  const m = t.match(/@([\w.\-']+)/);
+  if (m) {
+    assegnatoA = `@${m[1]}`;
+    t = t.replace(/@[\w.\-']+/, '').replace(/\s{2,}/g, ' ').trim();
+  }
+  return { testo: t.replace(/[-–—]\s*$/, '').trim(), assegnatoA };
+}
+
+/* Pannello documenti del tavolo: allegati e firme V6 Sign di tutte le chat
+ * del tavolo, in un unico elenco (prima erano sparsi nelle conversazioni). */
+function PannelloDocumenti({
+  chatFiglie,
+  client,
+  onOpenRoom,
+}: {
+  chatFiglie: RoomInfo[];
+  client: V6ChatClient | null;
+  onOpenRoom: (id: string) => void;
+}) {
+  const [docs, setDocs] = useState<Array<{ roomId: string; nome: string; tipo: 'allegato' | 'firma'; ts: number }> | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    if (!client || chatFiglie.length === 0) {
+      setDocs([]);
+      return () => {
+        vivo = false;
+      };
+    }
+    Promise.all(
+      chatFiglie.map(async (r) => {
+        try {
+          const msgs = await client.getMessages(r.id, 60);
+          const trovati: Array<{ roomId: string; nome: string; tipo: 'allegato' | 'firma'; ts: number }> = [];
+          for (const m of msgs) {
+            if (m.allegato && m.allegato.url) {
+              trovati.push({ roomId: r.id, nome: m.allegato.nome, tipo: 'allegato', ts: m.ts });
+            } else if (m.body && /https?:\/\/\S*v6sign|\/firma\//i.test(m.body)) {
+              const link = m.body.match(/https?:\/\/\S+/)?.[0] || 'Firma V6 Sign';
+              trovati.push({ roomId: r.id, nome: `✍️ ${link}`, tipo: 'firma', ts: m.ts });
+            }
+          }
+          return trovati;
+        } catch {
+          return [];
+        }
+      }),
+    ).then((gruppi) => {
+      if (!vivo) return;
+      setDocs(gruppi.flat().sort((a, b) => b.ts - a.ts));
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [client, chatFiglie]);
+
+  const nomeChat = (roomId: string) => chatFiglie.find((r) => r.id === roomId)?.name || 'Chat';
+  return (
+    <div className="card-surface mt-4 p-4">
+      <h3 className="text-sm font-bold text-violet-900">Documenti del tavolo</h3>
+      <p className="mt-0.5 text-xs text-brand-muted">Allegati e firme V6 Sign di tutte le chat, in un posto solo.</p>
+      {!docs && <p className="mt-3 text-xs text-brand-muted">Cerco i documenti…</p>}
+      {docs && docs.length === 0 && (
+        <p className="mt-3 text-xs text-brand-muted">Nessun documento ancora: allega un file o firma un debrief nelle chat.</p>
+      )}
+      {docs && docs.length > 0 && (
+        <div className="mt-3 space-y-1">
+          {docs.slice(0, 20).map((d, i) => (
+            <button
+              key={`${d.roomId}-${i}`}
+              onClick={() => onOpenRoom(d.roomId)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition hover:bg-violet-50"
+            >
+              <span className="shrink-0 text-base">{d.tipo === 'firma' ? '✍️' : '📄'}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-violet-900">{d.nome}</span>
+                <span className="block truncate text-[11px] text-brand-muted">
+                  {nomeChat(d.roomId)} · {new Date(d.ts).toLocaleDateString('it-IT', { day: '2-digit', month: 'short' })}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs text-violet-600">Apri →</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
