@@ -52,6 +52,7 @@ import {
   linkCalendario,
   listaCallV6,
   preparaDebrief,
+  chiediAiuto,
   richiediRiassunto,
   avviaCollegamentoGoogle,
   statoGoogle,
@@ -959,6 +960,19 @@ export default function ChatApp({ initialSession }: Props) {
     }
   }
 
+  /* Guida: tocco su un pulsante del menu → la domanda appare in chat e il
+   * bot risponde all'istante (la risposta arriva col long-poll). */
+  async function handleMenuAiuto(m: ChatMessage, voce: { id: string; titolo: string }) {
+    if (!clientRef.current || view.kind !== 'chat') return;
+    try {
+      await clientRef.current.sendMessage(view.roomId, `❓ ${voce.titolo}`);
+      const r = await chiediAiuto(session?.accessToken || '', view.roomId, voce.id);
+      if (!r.ok) setError(r.error || 'Il bot non ha risposto: riprova tra poco.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Richiesta non riuscita');
+    }
+  }
+
   /* Lotto A: voto di un sondaggio = reazione chiaviata, poi ricarico i contatori. */
   async function handleVotaSondaggio(m: ChatMessage, opzione: string) {
     if (!clientRef.current || view.kind !== 'chat' || !m.sondaggio) return;
@@ -1360,6 +1374,7 @@ export default function ChatApp({ initialSession }: Props) {
             }
             onAllegaRiservato={(f, p) => handleAllegaRiservato(f, p)}
             onVotaSondaggio={(m, o) => void handleVotaSondaggio(m, o)}
+            onMenuAiuto={(m, v) => void handleMenuAiuto(m, v)}
             nascondiExport={chi?.ruolo === 'esterno'}
           />
         )}
@@ -2608,6 +2623,7 @@ interface ChatViewProps {
   solaLettura: boolean;
   onAllegaRiservato: (file: File, passphrase: string) => Promise<void> | void;
   onVotaSondaggio: (m: ChatMessage, opzione: string) => void;
+  onMenuAiuto: (m: ChatMessage, voce: { id: string; titolo: string }) => void;
   nascondiExport?: boolean;
 }
 
@@ -2792,6 +2808,7 @@ function ChatView({
   solaLettura,
   onAllegaRiservato,
   onVotaSondaggio,
+  onMenuAiuto,
   nascondiExport,
 }: ChatViewProps) {
   const [draft, setDraft] = useState('');
@@ -3073,6 +3090,11 @@ function ChatView({
           /* Lotto A: sondaggio — card con opzioni, conteggi e voto. */
           if (m.tipo === 'sondaggio' && m.sondaggio) {
             return <PollCard key={m.id} m={m} currentUserId={currentUserId} onVota={onVotaSondaggio} />;
+          }
+
+          /* Guida: messaggio-menu del bot nella chat di benvenuto. */
+          if (m.tipo === 'menu' && m.menu && m.menu.length > 0) {
+            return <MenuAiutoCard key={m.id} m={m} onTocco={onMenuAiuto} />;
           }
 
           /* Debrief: card dedicata, ben visibile (è il documento che resta). */
@@ -3898,6 +3920,39 @@ function NuovaChatDialog({ onChiudi, onCrea }: { onChiudi: () => void; onCrea: (
 
 /* Card di un sondaggio: opzioni con conteggi dalle reazioni "📊 opzione",
  * barra percentuale e voto con un tap (come WhatsApp). */
+/* Menu guida del bot (chat di benvenuto): pulsanti degli argomenti,
+ * al tocco il bot spiega in chat. */
+function MenuAiutoCard({
+  m,
+  onTocco,
+}: {
+  m: ChatMessage;
+  onTocco: (m: ChatMessage, voce: { id: string; titolo: string }) => void;
+}) {
+  const voci = m.menu || [];
+  return (
+    <div className="flex items-start gap-2 px-1">
+      <div className="max-w-[85%] rounded-2xl border border-violet-600/30 bg-white px-3.5 py-2.5 shadow-panel">
+        <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-violet-600">🧭 Come funziona V6 Chat</div>
+        <p className="text-sm font-semibold text-violet-900">Tocca un argomento: il bot te lo spiega</p>
+        <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {voci.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => onTocco(m, { id: v.id, titolo: v.titolo })}
+              className="rounded-lg border border-brand-border bg-brand-card px-2.5 py-1.5 text-left text-xs font-medium text-brand-text transition hover:bg-violet-50"
+            >
+              <span className="mr-1">{v.emoji}</span>
+              {v.titolo}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PollCard({
   m,
   currentUserId,

@@ -41,9 +41,11 @@ export interface ChatMessage {
   /* 'debrief' = riassunto della discussione (bot o manuale), 'call' = annuncio
    * di call avviata/terminata, 'sondaggio' = domanda con opzioni votabili.
    * Assente = messaggio normale. */
-  tipo?: 'normale' | 'debrief' | 'call' | 'sondaggio';
+  tipo?: 'normale' | 'debrief' | 'call' | 'sondaggio' | 'menu';
   /* Solo per tipo 'sondaggio': domanda e opzioni votabili (reazioni chiavate). */
   sondaggio?: { domanda: string; opzioni: string[] };
+  /* Solo per tipo 'menu': pulsanti della guida — al tocco il bot spiega. */
+  menu?: Array<{ id: string; emoji: string; titolo: string }>;
   versione?: number;
   aggiornamento?: boolean;
   /* Solo per tipo 'call': azione speciale del bot, es. 'promemoria-debrief'
@@ -86,6 +88,8 @@ function targetRelazione(ev: { content?: { 'm.relates_to'?: { rel_type?: string;
 
 const MSGTYPE_ALLEGATI = ['m.file', 'm.image', 'm.audio', 'm.video'];
 const TIPO_SONDAGGIO = 'it.v6.sondaggio';
+/* Messaggio-menu della guida (bot): body leggibile + pulsanti in v6menu. */
+const TIPO_MENU = 'it.v6.menu';
 
 const SESSION_KEY = 'v6chat.session';
 
@@ -162,6 +166,7 @@ export interface TimelineEvent {
     aggiornamento?: boolean;
     azione?: string;
     url?: string;
+    v6menu?: unknown;
     info?: { mimetype?: string; size?: number; duration?: number };
     'm.relates_to'?: { rel_type?: string; event_id?: string; key?: string; 'm.in_reply_to'?: { event_id?: string } };
     'm.new_content'?: { body?: string; msgtype?: string };
@@ -364,6 +369,7 @@ export class V6ChatClient {
           'm.new_content'?: { body?: string; msgtype?: string };
           domanda?: unknown;
           opzioni?: unknown;
+          v6menu?: unknown;
           v6cifrato?: { iv?: string };
         };
       };
@@ -418,6 +424,7 @@ export class V6ChatClient {
         msgtype !== 'm.notice' &&
         msgtype !== 'it.v6.debrief' &&
         msgtype !== 'it.v6.call' &&
+        msgtype !== TIPO_MENU &&
         !MSGTYPE_ALLEGATI.includes(msgtype)
       ) {
         continue;
@@ -433,7 +440,23 @@ export class V6ChatClient {
           }
         : undefined;
       const tipo: ChatMessage['tipo'] =
-        msgtype === 'it.v6.debrief' ? 'debrief' : msgtype === 'it.v6.call' ? 'call' : 'normale';
+        msgtype === 'it.v6.debrief'
+          ? 'debrief'
+          : msgtype === 'it.v6.call'
+            ? 'call'
+            : msgtype === TIPO_MENU
+              ? 'menu'
+              : 'normale';
+      /* Menu guida: le voci arrivano in content.v6menu (fallback: niente card). */
+      const menu =
+        msgtype === TIPO_MENU && Array.isArray(e.content?.v6menu)
+          ? (e.content.v6menu as unknown[])
+              .filter((v): v is { id: string; emoji?: string; titolo: string } =>
+                !!v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string' && typeof (v as { titolo?: unknown }).titolo === 'string'
+              )
+              .slice(0, 12)
+              .map((v) => ({ id: v.id, emoji: typeof v.emoji === 'string' ? v.emoji : '🔹', titolo: v.titolo }))
+          : undefined;
       const rispostaAId = rel?.['m.in_reply_to']?.event_id || '';
       messaggi.set(e.event_id, {
         id: e.event_id,
@@ -442,6 +465,7 @@ export class V6ChatClient {
         body: e.content?.body || '',
         ts: (e as { origin_server_ts?: number }).origin_server_ts || Date.now(),
         tipo,
+        menu,
         versione: e.content?.versione,
         aggiornamento: e.content?.aggiornamento,
         azione: e.content?.azione,
