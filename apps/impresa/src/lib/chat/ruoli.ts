@@ -489,6 +489,60 @@ export async function richiediRiassunto(
   }
 }
 
+/* Calendario Google (G1): stato del collegamento dell'utente (per Impostazioni). */
+export async function statoGoogle(
+  matrixToken: string,
+): Promise<{ ok: boolean; connesso?: boolean; email?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/google/stato`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true, connesso: !!data.connesso, email: data.email || '' };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Calendario Google: apre il consenso OAuth (il server ritorna l'URL da aprire). */
+export async function avviaCollegamentoGoogle(
+  matrixToken: string,
+): Promise<{ ok: boolean; url?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/google/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true, url: data.url };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Calendario Google: disconnette l'account (audit + rimozione dal registro). */
+export async function scollegaGoogleAccount(
+  matrixToken: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/google/scollega`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 /* Esporta il transcript della chat in PDF (server, pdf-lib): blob -> download. */
 export async function esportaChatPdf(matrixToken: string, roomId: string): Promise<{ ok: boolean; error?: string }> {
   try {

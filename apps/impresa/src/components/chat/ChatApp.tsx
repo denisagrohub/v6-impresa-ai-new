@@ -53,6 +53,9 @@ import {
   listaCallV6,
   preparaDebrief,
   richiediRiassunto,
+  avviaCollegamentoGoogle,
+  statoGoogle,
+  scollegaGoogleAccount,
   programmaCall,
   programmaMessaggio,
   ruoliAssegnabili,
@@ -122,6 +125,9 @@ export default function ChatApp({ initialSession }: Props) {
   const [riservatoRichiesta, setRiservatoRichiesta] = useState<ChatMessage | null>(null);
   const [profiloAperto, setProfiloAperto] = useState(false);
   const [profilo, setProfilo] = useState<{ nome?: string; avatarUrl?: string }>({});
+  /* G1: stato del collegamento Calendario Google (per la sezione Impostazioni). */
+  const [google, setGoogle] = useState<{ connesso: boolean; email: string }>({ connesso: false, email: '' });
+  const [googleOccupato, setGoogleOccupato] = useState(false);
   /* Lotto F: impostazioni personali (tono notifica, vibrazione, silenzio
    * notturno). Il ref serve perche' il long-poll chiude sul primo render. */
   const [impostazioni, setImpostazioni] = useState<Impostazioni>(IMPOSTAZIONI_DEFAULT);
@@ -221,6 +227,9 @@ export default function ChatApp({ initialSession }: Props) {
         setArchivio(await client.leggiArchivio());
         client.profiloDi(client.userId).then((p) => {
           if (!cancelled) setProfilo(p);
+        });
+        statoGoogle(client.accessToken).then((s) => {
+          if (!cancelled && s.ok) setGoogle({ connesso: !!s.connesso, email: s.email || '' });
         });
         setView({ kind: 'tavoli', spaceId: null });
         const hashRoom = typeof window !== 'undefined' ? window.location.hash.match(/^#room=(.+)$/) : null;
@@ -912,6 +921,44 @@ export default function ChatApp({ initialSession }: Props) {
     salvaImpostazioni(nuove);
   }
 
+  /* G1: collega il Calendario Google (apre il consenso OAuth in una nuova
+   * finestra; la conferma arriva via callback sul server). */
+  async function handleCollegaGoogle() {
+    if (!session || googleOccupato) return;
+    setGoogleOccupato(true);
+    try {
+      const r = await avviaCollegamentoGoogle(session.accessToken);
+      if (r.ok && r.url) {
+        window.open(r.url, '_blank', 'noopener');
+        setError('Completa il consenso Google nella finestra aperta: torna qui quando hai finito.');
+      } else {
+        setError(r.error || 'Collegamento Google non disponibile');
+      }
+    } finally {
+      setGoogleOccupato(false);
+    }
+  }
+
+  /* Ricarica lo stato Google (dopo che l'utente ha chiuso la finestra OAuth). */
+  async function ricaricaGoogle() {
+    if (!session) return;
+    const s = await statoGoogle(session.accessToken);
+    if (s.ok) setGoogle({ connesso: !!s.connesso, email: s.email || '' });
+  }
+
+  /* G1: disconnette l'account Google (solo lettura, un tap). */
+  async function handleScollegaGoogle() {
+    if (!session || googleOccupato) return;
+    setGoogleOccupato(true);
+    try {
+      const r = await scollegaGoogleAccount(session.accessToken);
+      if (r.ok) setGoogle({ connesso: false, email: '' });
+      else setError(r.error || 'Scollegamento non riuscito');
+    } finally {
+      setGoogleOccupato(false);
+    }
+  }
+
   /* Lotto A: voto di un sondaggio = reazione chiaviata, poi ricarico i contatori. */
   async function handleVotaSondaggio(m: ChatMessage, opzione: string) {
     if (!clientRef.current || view.kind !== 'chat' || !m.sondaggio) return;
@@ -1420,6 +1467,11 @@ export default function ChatApp({ initialSession }: Props) {
             onSalva={handleImpostazioni}
             onImpostaAvatar={(f) => handleImpostaAvatar(f)}
             onImpostaNome={(n) => handleImpostaNome(n)}
+            google={google}
+            googleOccupato={googleOccupato}
+            onCollegaGoogle={() => void handleCollegaGoogle()}
+            onRicaricaGoogle={() => void ricaricaGoogle()}
+            onScollegaGoogle={() => void handleScollegaGoogle()}
           />
         )}
 
@@ -4173,6 +4225,11 @@ function ImpostazioniDialog({
   pushState,
   pushAvailable,
   userId,
+  google,
+  googleOccupato,
+  onCollegaGoogle,
+  onRicaricaGoogle,
+  onScollegaGoogle,
   onChiudi,
   onSalva,
   onImpostaAvatar,
@@ -4183,6 +4240,11 @@ function ImpostazioniDialog({
   pushState: 'off' | 'on' | 'blocked' | 'na';
   pushAvailable: boolean;
   userId: string;
+  google: { connesso: boolean; email: string };
+  googleOccupato: boolean;
+  onCollegaGoogle: () => void;
+  onRicaricaGoogle: () => void;
+  onScollegaGoogle: () => void;
   onChiudi: () => void;
   onSalva: (nuove: Impostazioni) => void;
   onImpostaAvatar: (file: File) => void | Promise<void>;
@@ -4375,6 +4437,45 @@ function ImpostazioniDialog({
         {/* Notifiche di sistema (push) a app chiusa. */}
         <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Notifiche a app chiusa</h3>
         <p className="mt-1 px-1 text-xs leading-snug text-brand-muted">{etichettaPush}</p>
+
+        {/* G1: Calendario Google personale (sola lettura, token solo sul server). */}
+        <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Calendario Google</h3>
+        <div className="mt-2 rounded-xl border border-brand-border p-3">
+          {google.connesso ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 text-sm text-brand-text">
+                <div>✅ Collegato</div>
+                <div className="truncate text-xs text-brand-muted">{google.email}</div>
+              </div>
+              <button
+                type="button"
+                className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+                disabled={googleOccupato}
+                onClick={onScollegaGoogle}
+              >
+                Scollega
+              </button>
+            </div>
+          ) : (
+            <div>
+              <p className="text-xs leading-snug text-brand-muted">
+                Collega il tuo calendario: il bot ti avvisa in una chat privata dei tuoi impegni in arrivo. Sola lettura,
+                solo il tuo calendario, disconnessione con un tap.
+              </p>
+              <button type="button" className="btn-primary mt-2 w-full text-sm" disabled={googleOccupato} onClick={onCollegaGoogle}>
+                {googleOccupato ? 'Attendi…' : '📅 Collega Google'}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost mt-1 w-full text-xs"
+                disabled={googleOccupato}
+                onClick={onRicaricaGoogle}
+              >
+                Ho completato il consenso: verifica
+              </button>
+            </div>
+          )}
+        </div>
 
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className="btn-ghost" onClick={onChiudi}>

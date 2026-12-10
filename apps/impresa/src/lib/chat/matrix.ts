@@ -194,6 +194,11 @@ export class V6ChatClient {
     return this.session.userId;
   }
 
+  /* Token Matrix della sessione (per le chiamate API che non passano dal client). */
+  get accessToken(): string {
+    return this.session.accessToken;
+  }
+
   private async api<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await fetch(`${this.session.baseUrl}${path}`, {
       method,
