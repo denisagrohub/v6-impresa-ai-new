@@ -27,7 +27,7 @@ import {
 } from '@/lib/chat/matrix';
 import LoginScreen from './LoginScreen';
 import QRCode from 'qrcode';
-import { enablePush, keepGatewayAwake, pushConfigured } from '@/lib/chat/push';
+import { enablePush, keepGatewayAwake } from '@/lib/chat/push';
 import {
   attivaAudio,
   IMPOSTAZIONI_DEFAULT,
@@ -41,9 +41,12 @@ import {
 } from '@/lib/chat/impostazioni';
 import {
   assegnaRuolo,
+  attivaPushV6,
   chiSono,
   creaAgente,
   creaUtenteEsterno,
+  disattivaPushV6,
+  statoPushV6,
   esportaChatPdf,
   etichettaRuolo,
   firmaDebriefConSign,
@@ -104,6 +107,10 @@ export default function ChatApp({ initialSession }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pushState, setPushState] = useState<'off' | 'on' | 'blocked' | 'na'>('off');
+  /* Push a app chiusa: chiave VAPID e gateway le pubblica l'API (non piu' le
+   * env del frontend); pushDisponibile dice se il server e' configurato. */
+  const [pushDisponibile, setPushDisponibile] = useState(false);
+  const [pushGateway, setPushGateway] = useState('');
   const [chi, setChi] = useState<ChiSono | null>(null);
   const [presenze, setPresenze] = useState<Record<string, StatoPresenza | null>>({});
   const [chiamata, setChiamata] = useState<StatoChiamata | null>(null);
@@ -486,7 +493,7 @@ export default function ChatApp({ initialSession }: Props) {
 
   async function handleSend(body: string, replyTo?: string) {
     if (view.kind !== 'chat' || !clientRef.current || !body.trim()) return;
-    keepGatewayAwake();
+    keepGatewayAwake(pushGateway);
     const roomId = view.roomId;
     void clientRef.current.inviaTyping(roomId, false);
     typingRef.current = { roomId: null, at: 0 };
@@ -535,7 +542,7 @@ export default function ChatApp({ initialSession }: Props) {
   /* Messaggi vocali: upload del blob + bolla audio. */
   async function handleInviaVocale(blob: Blob, durataSec: number) {
     if (view.kind !== 'chat' || !clientRef.current) return;
-    keepGatewayAwake();
+    keepGatewayAwake(pushGateway);
     const roomId = view.roomId;
     const nome = `vocale-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.webm`;
     const pending: ChatMessage = {
@@ -775,7 +782,7 @@ export default function ChatApp({ initialSession }: Props) {
   /* Upload di un file in chat (max 10 MB, il limite sta anche nel client). */
   async function handleAllega(file: File) {
     if (view.kind !== 'chat' || !clientRef.current) return;
-    keepGatewayAwake();
+    keepGatewayAwake(pushGateway);
     const roomId = view.roomId;
     const pending: ChatMessage = {
       id: `pending-${Date.now()}`,
@@ -830,7 +837,7 @@ export default function ChatApp({ initialSession }: Props) {
     } catch {
       /* ok: la chiederemo di nuovo al download */
     }
-    keepGatewayAwake();
+    keepGatewayAwake(pushGateway);
     const roomId = view.roomId;
     const pending: ChatMessage = {
       id: `pending-${Date.now()}`,
@@ -1131,26 +1138,66 @@ export default function ChatApp({ initialSession }: Props) {
     setImpostazioni(leggiImpostazioni());
   }, []);
 
+  /* Push a app chiusa: all'accesso chiede all'API chiave VAPID e gateway.
+   * Se l'API non ha ancora le env VAPID l'interruttore resta nascosto. */
   useEffect(() => {
-    if (!session || !pushConfigured()) return;
-    keepGatewayAwake();
-    const interval = window.setInterval(keepGatewayAwake, 10 * 60 * 1000);
+    if (!session) return;
+    let vivo = true;
+    void statoPushV6(session.accessToken).then((s) => {
+      if (!vivo) return;
+      setPushDisponibile(Boolean(s.ok && s.attivo && s.chiavePubblica));
+      if (s.ok && s.gateway) setPushGateway(s.gateway);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || !pushGateway) return;
+    keepGatewayAwake(pushGateway);
+    const interval = window.setInterval(() => keepGatewayAwake(pushGateway), 10 * 60 * 1000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') keepGatewayAwake();
+      if (document.visibilityState === 'visible') keepGatewayAwake(pushGateway);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [session]);
+  }, [session, pushGateway]);
 
   async function handleEnablePush() {
-    if (!clientRef.current) return;
-    const result = await enablePush((subscriptionJson, gatewayUrl) =>
-      clientRef.current!.setPusher(subscriptionJson, gatewayUrl),
-    );
-    setPushState(result === 'granted' ? 'on' : result === 'denied' ? 'blocked' : 'na');
+    if (!session) return;
+    /* La chiave VAPID arriva sempre fresca dall'API: se non c'e', il server
+     * non e' ancora configurato e nascondiamo il pulsante. */
+    const stato = await statoPushV6(session.accessToken);
+    if (!stato.ok || !stato.attivo || !stato.chiavePubblica) {
+      setPushDisponibile(false);
+      return;
+    }
+    setPushDisponibile(true);
+    if (stato.gateway) setPushGateway(stato.gateway);
+    /* L'abbonamento lo salva l'API (account_data + pusher su Synapse):
+     * il client non parla piu' direttamente con il pusher. */
+    const result = await enablePush(stato.chiavePubblica, async (sottoscrizioneJson) => {
+      const esito = await attivaPushV6(session.accessToken, JSON.parse(sottoscrizioneJson), 'PWA telefono');
+      if (!esito.ok) throw new Error(esito.error || 'Registrazione push non riuscita');
+    });
+    setPushState(result === 'granted' ? 'on' : result === 'denied' ? 'blocked' : 'off');
+  }
+
+  async function handleDisablePush() {
+    if (!session) return;
+    try {
+      const registration = await navigator.serviceWorker.getRegistration('/chat/sw.js');
+      const abbonamento = registration && (await registration.pushManager.getSubscription());
+      if (abbonamento) await abbonamento.unsubscribe();
+    } catch {
+      /* Meglio restare iscritti che bloccare l'app. */
+    }
+    await disattivaPushV6(session.accessToken);
+    setPushState('off');
   }
 
   if (!session) {
@@ -1188,7 +1235,7 @@ export default function ChatApp({ initialSession }: Props) {
         activeRoomId={view.kind === 'chat' ? view.roomId : null}
         userId={session.userId}
         pushState={pushState}
-        pushAvailable={pushConfigured()}
+        pushAvailable={pushDisponibile}
         rubricaAttiva={view.kind === 'rubrica'}
         calendarioAttiva={view.kind === 'calendario'}
         tavoliAttiva={view.kind === 'tavoli'}
@@ -1482,7 +1529,8 @@ export default function ChatApp({ initialSession }: Props) {
             impostazioni={impostazioni}
             profilo={profilo}
             pushState={pushState}
-            pushAvailable={pushConfigured()}
+            pushAvailable={pushDisponibile}
+            onDisattivaPush={() => void handleDisablePush()}
             userId={session.userId}
             onChiudi={() => {
               setImpostazioniOpen(false);
@@ -4298,6 +4346,7 @@ function ImpostazioniDialog({
   onSalva,
   onImpostaAvatar,
   onImpostaNome,
+  onDisattivaPush,
 }: {
   impostazioni: Impostazioni;
   profilo: { nome?: string; avatarUrl?: string };
@@ -4309,6 +4358,7 @@ function ImpostazioniDialog({
   onCollegaGoogle: () => void;
   onRicaricaGoogle: () => void;
   onScollegaGoogle: () => void;
+  onDisattivaPush?: () => void;
   onChiudi: () => void;
   onSalva: (nuove: Impostazioni) => void;
   onImpostaAvatar: (file: File) => void | Promise<void>;
@@ -4501,6 +4551,11 @@ function ImpostazioniDialog({
         {/* Notifiche di sistema (push) a app chiusa. */}
         <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Notifiche a app chiusa</h3>
         <p className="mt-1 px-1 text-xs leading-snug text-brand-muted">{etichettaPush}</p>
+        {pushState === 'on' && onDisattivaPush && (
+          <button type="button" className="btn-ghost mt-2 w-full text-xs" onClick={onDisattivaPush}>
+            Disattiva le notifiche a app chiusa
+          </button>
+        )}
 
         {/* G1: Calendario Google personale (sola lettura, token solo sul server). */}
         <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Calendario Google</h3>
