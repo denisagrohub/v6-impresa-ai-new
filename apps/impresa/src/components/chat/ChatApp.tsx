@@ -14,6 +14,7 @@ import {
   avatarColor,
   clearSession,
   displayName,
+  loadSession,
   formatDay,
   formatTime,
   initials,
@@ -164,6 +165,17 @@ export default function ChatApp({ initialSession }: Props) {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingRef = useRef<{ roomId: string | null; at: number }>({ roomId: null, at: 0 });
   const ricevutaRef = useRef<{ roomId: string; eventId: string } | null>(null);
+
+  /* Login al rientro: la pagina passa initialSession dal server, che non ha
+   * accesso a localStorage e arriva quindi sempre null. Al primo mount nel
+   * browser rilegge la sessione salvata: chi rientra nella PWA resta
+   * loggato invece di ritrovarsi la schermata di login. */
+  useEffect(() => {
+    if (initialSession) return;
+    const salvata = loadSession();
+    if (salvata) setSession(salvata);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /* Durata della chiamata in corso (pill rossa, tick al secondo). */
   useEffect(() => {
@@ -443,6 +455,24 @@ export default function ChatApp({ initialSession }: Props) {
     }
   }, []);
 
+  /* Tasto indietro Android: entrare in chat aggiunge uno stato alla
+   * cronologia, cosi' il back del telefono riapre l'elenco dei tavoli invece
+   * di chiudere la PWA. Se l'uscita e' avvenuta via UI (senza popstate), la
+   * pulizia toglie lo stato residuo dalla cronologia. */
+  useEffect(() => {
+    if (view.kind !== 'chat') return;
+    window.history.pushState({ v6chat: true }, '');
+    const onPopState = () => {
+      setView({ kind: 'tavoli', spaceId: null });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      const stato = window.history.state as { v6chat?: boolean } | null;
+      if (stato && stato.v6chat) window.history.back();
+    };
+  }, [view.kind, view.kind === 'chat' ? view.roomId : '']);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
@@ -518,15 +548,22 @@ export default function ChatApp({ initialSession }: Props) {
 
   /* Risposta a una domanda del debrief guidato: va all'API, che la ripete
    * in chat col token dell'utente (resta nel transcript) e posta la prossima
-   * domanda. Alla fine apre il dialog dell'email di riepilogo. */
-  async function inviaRispostaGuidato(roomId: string, risposta: string) {
-    if (!session) return;
+   * domanda. Alla fine apre il dialog dell'email di riepilogo.
+   * Ritorna true se il messaggio era una risposta (intercettata), false se
+   * l'API non ha nessuna intervista attiva: in quel caso il client tace e
+   * chi ha chiamato lo manda come messaggio normale (niente deadlock). */
+  async function inviaRispostaGuidato(roomId: string, risposta: string): Promise<boolean> {
+    if (!session) return false;
     const res = await debriefGuidatoV6(session.accessToken, roomId, 'risposta', { risposta });
     if (!res.ok) {
+      if (res.motivo === 'nessuna' || res.motivo === 'fuori_dalla_chat' || res.motivo === 'completa' || res.motivo === 'stanza') {
+        return false;
+      }
       setError(res.error || 'Risposta non accettata: riprova tra poco.');
-      return;
+      return true;
     }
     if (res.completa) setEmailDebrief(roomId);
+    return true;
   }
 
   /* Avvia (o riprende) il debrief guidato: il bot posta la prima domanda in chat. */
@@ -549,14 +586,21 @@ export default function ChatApp({ initialSession }: Props) {
     if (view.kind !== 'chat' || !clientRef.current || !body.trim()) return;
     keepGatewayAwake(pushGateway);
     const roomId = view.roomId;
-    /* Debrief guidato: se l'ultimo messaggio della chat e' una domanda del
-     * bot, la risposta non va inviata come messaggio normale: la intercetta
-     * l'API del debrief (la ripete in chat e fa la prossima domanda). */
+    /* Debrief guidato: se nel transcript c'e' una domanda del bot ancora
+     * aperta, il messaggio va intercettato dall'API del debrief (che lo
+     * ripete in chat e fa la prossima domanda). Lo guardo in tutto lo
+     * storico, non solo l'ultimo messaggio: se l'utente ha scritto dopo la
+     * domanda (con un bundle vecchio che non intercettava), il suo testo
+     * resta sotto la domanda e il confronto sull'ultimo messaggio lo
+     * escludeva per sempre. Se l'API non ha nessuna intervista attiva la
+     * risposta torna un messaggio normale (fallback silenzioso). */
     const nonPending = messages.filter((m) => !m.pending);
-    const ultimoMsg = nonPending[nonPending.length - 1];
-    if (ultimoMsg && ultimoMsg.tipo === 'guidato' && ultimoMsg.sender !== clientRef.current.userId) {
-      await inviaRispostaGuidato(roomId, body.trim());
-      return;
+    const ultimaDomanda = [...nonPending]
+      .reverse()
+      .find((m) => m.tipo === 'guidato' && m.sender !== clientRef.current!.userId);
+    if (ultimaDomanda) {
+      const intercettata = await inviaRispostaGuidato(roomId, body.trim());
+      if (intercettata) return;
     }
     void clientRef.current.inviaTyping(roomId, false);
     typingRef.current = { roomId: null, at: 0 };

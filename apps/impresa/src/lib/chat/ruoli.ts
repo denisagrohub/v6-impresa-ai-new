@@ -665,6 +665,10 @@ export async function statoPushV6(
 
 export interface RispostaGuidatoV6 {
   ok: boolean;
+  /* Motivo del rifiuto dell'API ('nessuna', 'fuori_dalla_chat', 'completa',
+   * ...): il client lo usa per capire quando tacere e inviare come messaggio
+   * normale invece di bloccare l'utente. */
+  motivo?: string;
   error?: string;
   /* avvia/risposta */
   completa?: boolean;
@@ -694,7 +698,9 @@ export async function debriefGuidatoV6(
       body: JSON.stringify({ token: matrixToken, roomId, azione, ...extra }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    if (!res.ok || !data || !data.ok) {
+      return { ok: false, motivo: (data && data.motivo) || undefined, error: (data && data.error) || `Errore ${res.status}` };
+    }
     return data as RispostaGuidatoV6;
   } catch {
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
