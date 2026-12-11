@@ -138,7 +138,6 @@ export default function ChatApp({ initialSession }: Props) {
   const [inoltraMsg, setInoltraMsg] = useState<ChatMessage | null>(null);
   const [sondaggioAperto, setSondaggioAperto] = useState(false);
   const [riassuntoInCorso, setRiassuntoInCorso] = useState(false);
-  const [riservatoFile, setRiservatoFile] = useState<File | null>(null);
   const [riservatoRichiesta, setRiservatoRichiesta] = useState<ChatMessage | null>(null);
   const [profiloAperto, setProfiloAperto] = useState(false);
   const [profilo, setProfilo] = useState<{ nome?: string; avatarUrl?: string }>({});
@@ -455,6 +454,8 @@ export default function ChatApp({ initialSession }: Props) {
     }
   }, []);
 
+  const roomIdCorrente = view.kind === 'chat' ? view.roomId : null;
+
   /* Tasto indietro Android: entrare in chat aggiunge uno stato alla
    * cronologia, cosi' il back del telefono riapre l'elenco dei tavoli invece
    * di chiudere la PWA. Se l'uscita e' avvenuta via UI (senza popstate), la
@@ -471,7 +472,7 @@ export default function ChatApp({ initialSession }: Props) {
       const stato = window.history.state as { v6chat?: boolean } | null;
       if (stato && stato.v6chat) window.history.back();
     };
-  }, [view.kind, view.kind === 'chat' ? view.roomId : '']);
+  }, [view.kind, roomIdCorrente]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -2940,33 +2941,6 @@ function AzioniMessaggio({
   );
 }
 
-/* Chip delle reazioni sotto la bolla, con toggle. */
-function Reazioni({
-  m,
-  onReagisci,
-}: {
-  m: ChatMessage;
-  onReagisci: (m: ChatMessage, emoji: string) => void;
-}) {
-  if (!m.reazioni || Object.keys(m.reazioni).length === 0) return null;
-  return (
-    <div className={`mt-0.5 flex flex-wrap gap-1 ${m.sender === m.id ? '' : ''}`}>
-      {Object.entries(m.reazioni).map(([emoji, dati]) => (
-        <button
-          key={emoji}
-          onClick={() => onReagisci(m, emoji)}
-          className={`rounded-full border px-1.5 py-0.5 text-[11px] transition ${
-            dati.mioEventId
-              ? 'border-violet-600/50 bg-violet-600/10 text-violet-600'
-              : 'border-brand-border bg-brand-card text-brand-text hover:bg-violet-50'
-          }`}
-        >
-          {emoji} {dati.count > 1 ? dati.count : ''}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /* Gate del debrief: dopo quanti messaggi senza debrief la chat lo propone. */
 const SOGLIA_DEBRIEF = 40;
@@ -3783,7 +3757,7 @@ function ProgrammaMessaggioDialog({
       >
         <h2 className="text-lg font-bold text-violet-900">Programma un messaggio</h2>
         <p className="mt-1 text-sm text-brand-muted">
-          Il bot lo invia in chat all'ora che scegli (precisione a qualche minuto). Utile per i
+          Il bot lo invia in chat all&apos;ora che scegli (precisione a qualche minuto). Utile per i
           promemoria di fine giornata o per riepiloghi a orario prestabilito.
         </p>
         <textarea
@@ -3883,7 +3857,7 @@ function PannelloDispositivi({
         <h2 className="text-lg font-bold text-violet-900">Dispositivi e sessioni</h2>
         <p className="mt-1 text-sm text-brand-muted">
           Tutti i dispositivi collegati al tuo account. Revoca quelli che non riconosci: la sessione
-          revocata perde l'accesso subito.
+          revocata perde l&apos;accesso subito.
         </p>
         {errore && (
           <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{errore}</div>
@@ -4079,7 +4053,7 @@ function QrInvitoDialog({ dati, onChiudi }: { dati: { utente: string; password: 
       >
         <h2 className="text-lg font-bold text-violet-900">Invito pronto</h2>
         <p className="mt-1 text-sm text-brand-muted">
-          Fai scansionare questo QR alla controparte: si apre V6 Chat con l'accesso gia' compilato.
+          Fai scansionare questo QR alla controparte: si apre V6 Chat con l&apos;accesso gia&apos; compilato.
         </p>
         {qr ? (
           <img src={qr} alt="QR di invito" className="mx-auto mt-4 h-56 w-56 rounded-xl border border-brand-border" />
@@ -6688,7 +6662,7 @@ function ProgrammaCallDialog({
       >
         <h2 className="text-lg font-bold text-violet-900">Programma una call</h2>
         <p className="mt-1 text-sm text-brand-muted">
-          Fissa l'appuntamento nel calendario (con Meet generato da Google): il bot la annuncia in chat e, mezz'ora dopo
+          Fissa l&apos;appuntamento nel calendario (con Meet generato da Google): il bot la annuncia in chat e, mezz&apos;ora dopo
           la fine, ricorda di fare il debrief.
         </p>
         <label className="mt-4 block text-xs font-semibold uppercase tracking-wide text-brand-muted">Titolo</label>
@@ -6736,7 +6710,7 @@ function ProgrammaCallDialog({
           placeholder="Ordine del giorno, documenti da preparare…"
         />
         <label className="mt-3 block text-xs font-semibold uppercase tracking-wide text-brand-muted">
-          Email cliente per l'invito (facoltative)
+          Email cliente per l&apos;invito (facoltative)
         </label>
         <input
           className="input-field mt-1"
