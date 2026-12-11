@@ -55,6 +55,8 @@ Chiamato all'avvio del corso (o all'iscrizione del corsista al corso).
   },
   "checkpoints": {
     "numero": 6,
+    "modalita": "random",
+    "spaziatura_min_minuti": 20,
     "finestra_minuti": 10,
     "toleranza_minuti": 5
   },
@@ -71,7 +73,23 @@ Chiamato all'avvio del corso (o all'iscrizione del corsista al corso).
 | `corsista_ref`, `corso_ref` | obbligatori, univoci per tenant, max 64 caratteri |
 | `corsista.email` | obbligatorio: serve per l'enrollment e l'invito firma |
 | `checkpoints.numero` | 1–20 |
-| `checkpoints.finestra_minuti` | 5–60; il motore distribuisce i checkpoint in modo casuale dentro le finestre |
+| `checkpoints.modalita` | `random` (default) \| `finestre` \| `fissi` — vedi sotto |
+| `checkpoints.spaziatura_min_minuti` | solo `random`: distanza minima tra due checkpoint (default 20, max metà della durata del corso) |
+| `checkpoints.finestra_minuti` | 5–60; con `random` è il tempo che il corsista ha per rispondere dalla notifica, con `finestre` è anche la finestra di distribuzione |
+| `checkpoints.fissi[]` | solo `fissi`: orari espliciti ISO 8601 forniti dalla piattaforma (massimo 20) |
+
+**Modalità di distribuzione dei checkpoint.** Con **`random`** (default e
+consigliata) il motore sceglie da solo gli **istanti** dei checkpoint,
+uniformemente a caso tra `corso.inizio` e `corso.fine`, rispettando
+`spaziatura_min_minuti` (niente due verifiche ravvicinate). Il calendario
+**non viene rivelato né al corsista né alla piattaforma** — nemmeno nella
+risposta di `init`: la piattaforma conosce solo `numero`. Ogni istante viene
+colpito al momento con una notifica push; così la verifica non è pianificabile
+e non può essere aggirata sapendo gli orari. Con **`finestre`** il motore
+distribuisce i checkpoint dentro le finestre indicate dalla piattaforma
+(es. ogni ora di lezione); con **`fissi`** la piattaforma impone gli orari
+(il caso debole: utile solo se un bando lo richiede). In tutte le modalità il
+corsista ha `finestra_minuti` di tempo per rispondere alla notifica.
 | `soglia_continuita` | 0–1, default 0.8: quota minima di checkpoint positivi per l'esito idoneo |
 | `sensore.tipo` | `passkey` (default) \| `facciale_pwa` \| `facciale_sdk`; `soglia_match` solo per i sensori facciali |
 | `callback_url` | obbligatorio, https; è dove il motore consegna resoconti e allarmi gravi |

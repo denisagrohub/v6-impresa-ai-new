@@ -63,9 +63,31 @@ dicono "c'è il proprietario del telefono"; il facciale con matching contro
 l'enrollment iniziale dice "c'è Antonio" — anche nel caso, da coprire, del
 telefono consegnato a un altro.
 
-**Anti-frode per checkpoint**: la casualità della finestra rende la delega
-non pianificabile; il matching 1:1 contro l'enrollment la rende inutile;
-la liveness smaschera foto/video/maschere.
+**Anti-frode per checkpoint**: l'istantine casualità dei checkpoint (modalità
+`random`: gli orari li sceglie il motore e non li sa né il corsista né la
+piattaforma) rende la delega non pianificabile; il matching 1:1 contro
+l'enrollment la rende inutile; la liveness smaschera foto/video/maschere.
+
+**Durante la lezione a video (FAD/e-learning).** Antonio apre il modulo del
+corso su Formanext dal telefono: prima di partire, una schermata rapida —
+"Corso con identità certificata: durante il video riceverai alcune
+verifiche" — e l'enrollment del volto se è la prima sessione (10 secondi,
+template mai fuori dal device). Poi guarda il video come al solito: l'app V6
+Attesti sta in ascolto sullo sfondo con la protezione armata (screen-share,
+emulator, root). A un istante scelto a caso dal motore — diciamo 10:47 —
+arriva la notifica "Verifica d'identità: hai 10 minuti"; se la piattaforma ha
+integrato il mini-SDK JS, il player mette in pausa da solo. Antonio tocca,
+il telefono fa la verifica: video-selfie di 2–3 secondi, face 1:1 contro
+l'enrollment + liveness interamente on-device, nessuna immagine in transito.
+Esito firmato JWS al motore → evento in catena. Visto verde: un segno di
+spunta e il video riprende (interruzione totale ~15 secondi, di solito 4–6
+volte al giorno). Se Antonio ignora la notifica fino a fine finestra →
+checkpoint `non_verificato` (motivo `fuori_finestra`), il punteggio di
+continuità scende; se scende sotto soglia o arriva un allarme (screen-share
+durante la verifica, tentativo di replay) → `allarme_grave` in tempo reale a
+Formanext e sessione sospesa. A fine corso il resoconto con catena e link di
+verifica, poi l'attestato a N parti. Variante in aula: stesso meccanismo,
+il checkpoint arriva come notifica/deep link sul telefono anche in presenza.
 
 ## 4. Cosa V6 ha già (inventario senza erpv6)
 
@@ -99,7 +121,7 @@ e OAuth2 client-credentials/mTLS per i clienti enterprise; payload firmati
 **JWS**; `session_id` con idempotenza chiave.
 
 1. **`POST /api/v1/sessions/init`** — la piattaforma apre la sessione:
-   `{ corsista_ref, corso_ref, checkpoints: {count, finestra, casualità}, soglia_continuità, branding? }`
+   `{ corsista_ref, corso_ref, checkpoints: {count, modalita: random|finestre|fissi}, soglia_continuità, branding? }`
    → il motore risponde con l'identificatore di sessione e il deep link/push
    verso l'app del corsista (dove fa l'enrollment se è la prima volta).
 2. **`POST /api/v1/sessions/result`** — il sensore consegna l'esito firmato
