@@ -190,11 +190,52 @@ device) + esiti firmati con catena di hash + ancoraggio temporale + DPIA
 pronto**, che il proctoring classico (basato su video server-side) non offre
 né in privacy né in costo — e che in V6 è per metà già costruita per la firma.
 
-## 11. Aperti (serve dal committente)
+## 11. Partner biometrico: opzioni a costo zero per il pilota
 
-- [ ] Partner biometrico on-device per la Generazione 2: candidati da valutare
-      (FaceTec, Innovatrics DOT, Regula, ID R&D) con costo per-attivazione e
-      certificazione ISO 30107-3
+Premessa onesta: **la biometria certificata "gratis in produzione" non
+esiste** — gratis sono lo sviluppo, il test e il pilota; si paga quando va in
+ercizio (pochi centesimi a verifica, già inside del prezzo del prodotto).
+
+### Commerciali con account/trial gratuito
+
+| Candidato | Cosa trovi gratis | Quando paghi | Certificazione |
+|---|---|---|---|
+| **FaceTec** | Developer account gratuito self-service (niente sales call): SDK iOS/Android/Browser, app demo, testing API. Il **3D:3D face matching è gratis** anche per i clienti | Solo il **3D Liveness** è a consumo, con minimo mensile | iBeta L1+L2 (ISO 30107-3), test injection 2025 |
+| **Innovatrics (DOT/IDV)** | App demo + trial license su richiesta, componenti web auto-capture su GitHub | Licenza SDK in produzione | NIST FRTE top-ranked, liveness iBeta L2 |
+| **KBY-AI / Faceplugin** | Trial SDK su GitHub con server demo pubblico | Licenza in produzione (prezzi PMI) | Nessuna ISO indipendente |
+
+### Open source (gratis davvero, con cautela)
+
+| Opzione | Licenza | Limite |
+|---|---|---|
+| **Silent-Face-Anti-Spoofing** (MiniVision) + varianti MiniFASNet (~600KB) | Apache 2.0 | Solo liveness, niente matching, niente certificazione |
+| **Faceplugin Open-Source-Face-Liveness-Detection-SDK** | **MIT-0, uso commerciale libero**, MobileNetV2 su CPU, on-premise | Liveness base (foto/video/schermo), non attacchi 3D sofisticati |
+| **InsightFace** (matching 1:1 di livello top) | Codice **MIT commerciale OK**; i **modelli pre-addestrati (buffalo) sono solo non-commerciali** → per prodotto serve licenza loro o modelli propri | Liveness RGB opzionale, non certificata |
+| **TensorFlow.js / MediaPipe nel browser** | Apache 2.0 | Matching + liveness a sfide (blink/gira la testa) **interamente on-device nella PWA**, senza app nativa: robustezza inferiore, zero costi e zero store |
+
+### Piano a tre strati (tutti gratuiti al pilota)
+
+1. **Strato 0 — Passkey (€0 assoluto)**: user verification biometrica con
+   public key server-side, già in roadmap come Generazione 1. Gratis per
+   sempre, copre il caso ordinario.
+2. **Strato 1 — PWA + open source on-device (pilota tecnico, €0)**:
+   MediaPipe/TensorFlow.js nel browser per enrollment e matching 1:1 +
+   liveness a sfide (MiniFASNet portato on-device). Non è "bancario", ma fa
+   girare il pilota reale con Formanext a costo zero e valida il motore
+   (sessioni, esiti JWS, catena).
+3. **Strato 2 — FaceTec dev account (€0 oggi, il serio domani)**: integrazione
+   dell'SDK vero col testing API gratuito da subito; l'unica voce a pagamento
+   (liveness a consumo) si attiva solo al passaggio in produzione.
+
+Vantaggio del percorso: il **contratto API del motore non cambia mai** — al
+pilota risponde il sensore open source, al cliente bancario risponde FaceTec,
+e nessuno se ne accorge. La scelta del partner definitivo si fa solo alla
+Fase 2 della roadmap, coi dati del pilota in mano.
+
+## 12. Aperti (serve dal committente)
+
+- [ ] Confermare il piano a tre strati (passkey → open source → FaceTec) come
+      percorso del sensore per il pilota
 - [ ] Specifiche API di Formanext (o un export di prova del loro registro presenze)
 - [ ] Primo corso pilota: ente, numero corsisti, soglie di continuità
 - [ ] Atto d'identità per l'enrollment: video-ID o SPID/CIE (connettore già
