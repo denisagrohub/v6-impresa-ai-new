@@ -4839,7 +4839,7 @@ function ImpostazioniDialog({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0 text-sm text-brand-text">
                 <div>✅ Attiva</div>
-                <div className="text-xs text-brand-muted">Al rientro l'app chiede il dito invece della password</div>
+                <div className="text-xs text-brand-muted">Al rientro l&apos;app chiede il dito invece della password</div>
               </div>
               <button type="button" className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs" onClick={onRimuoviImpronta}>
                 Disattiva
@@ -4848,7 +4848,7 @@ function ImpostazioniDialog({
           ) : (
             <div>
               <p className="text-xs leading-snug text-brand-muted">
-                Al prossimo rientro l'app chiede il dito (o il volto) prima di mostrare le chat: comodo per te, inutile
+                Al prossimo rientro l&apos;app chiede il dito (o il volto) prima di mostrare le chat: comodo per te, inutile
                 per chi prende il telefono.
               </p>
               <SbloccoImprontaBottone onAttiva={onAttivaImpronta} />
@@ -4968,7 +4968,7 @@ function SerraturaImpronta({
       </p>
       <div className="flex w-full max-w-xs flex-col gap-2">
         <button type="button" className="btn-primary w-full" onClick={onProva}>
-          Sblocca con l'impronta
+          Sblocca con l&apos;impronta
         </button>
         <button type="button" className="btn-ghost w-full text-white/70" onClick={onPassword}>
           Usa la password
