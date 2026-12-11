@@ -170,6 +170,17 @@ idempotenza (`jti`), poi appende l'evento alla catena. `alarm` aggiunge
 troppo_facile` (verifica sotto la soglia di matching). L'esito **non contiene
 mai biometria**: solo asserzioni e punteggi.
 
+**Screen-share, dove si rileva e che peso ha.** Il rilevamento è del sensore,
+mai del motore: nell'SDK nativo via media projection (Android) e broadcast
+extension (iOS); nel browser via mini-SDK JS sulla pagina del corso
+(`document.visibilityState`/focus persi durante il checkpoint, e heuristics
+di cattura schermo dove disponibili). Politica consigliata per-tenant:
+`screen_share`/`screenshot` durante un checkpoint = checkpoint negato +
+allarme non grave (nel resoconto); `screen_share` ripetuto o attivo al momento
+dell'apertura sessione = `allarme_grave` e sessione sospesa (§5). In ogni
+caso l'evento va in catena con timestamp: la piattaforma decide, il motore
+registra.
+
 ## 5. Callback motore → piattaforma: il resoconto
 
 Il motore chiama `callback_url` (registrata in `init`) con le **nostre** firme
