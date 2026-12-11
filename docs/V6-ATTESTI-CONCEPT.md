@@ -90,9 +90,12 @@ l'identità legale (SPID/CIE) e la firma degli attestati esistono già.
 ## 5. Contratto API minimo (3 endpoint + callback)
 
 Contratto stabile mentre il sensore evolve: **il sensore è sostituibile, il
-motore no**.
+motore no**. Specifica completa con i JSON di richiesta/risposta (anche per
+l'emissione dell'attestato e la verifica pubblica):
+`docs/V6-ATTESTI-API-SPEC.md`.
 
-Autenticazione: OAuth2 client-credentials o mTLS per-tenant; payload firmati
+Autenticazione: HMAC per-tenant in MVP (stesso schema degli inviti V6 Sign)
+e OAuth2 client-credentials/mTLS per i clienti enterprise; payload firmati
 **JWS**; `session_id` con idempotenza chiave.
 
 1. **`POST /api/v1/sessions/init`** — la piattaforma apre la sessione:
