@@ -89,6 +89,25 @@ Formanext e sessione sospesa. A fine corso il resoconto con catena e link di
 verifica, poi l'attestato a N parti. Variante in aula: stesso meccanismo,
 il checkpoint arriva come notifica/deep link sul telefono anche in presenza.
 
+**Variante più comune: lezione sul computer, verifiche sul telefono.**
+Antonio segue il modulo FAD sul PC: la piattaforma mostra un **QR code di
+accoppiamento** (o passa il deep link della sessione) che lui scansiona col
+telefono → enrollment + binding telefono↔sessione in 30 secondi, una volta
+sola. Da lì la sessione vive **sul telefono**: i checkpoint arrivano come
+notifica push a istante casuale e la verifica facciale gira sul telefono —
+dove comunque serve la fotocamera. Sul PC non c'è nulla da installare: il
+mini-SDK JS (facoltativo) serve solo a far comparire un badge "verifica in
+corso" e un conto alla rovescia, e a rilevare lo screen-share lato browser.
+Con la Generazione 1 (PWA) esiste anche la via senza telefono: la verifica
+può girare **sulla webcam del PC** con lo stesso processing on-device nel
+browser — ma il telefono resta il sensore consigliato perché è personale,
+porta sempre dietro la biometria del proprietario e non si presta a essere
+condiviso come il PC di azienda. Limite onesto dello scenario PC+telefono:
+la biometria prova che Antonio c'è sul telefono a quell'istante, non che i
+suoi occhi siano sul monitor — la copertura si completa con lo screen-share
+detect lato browser e, se il cliente lo chiede, con le domande di contenuto
+complementari.
+
 ## 4. Cosa V6 ha già (inventario senza erpv6)
 
 Mattoni nei due repo V6, tutti in produzione:
