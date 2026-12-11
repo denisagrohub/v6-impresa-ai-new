@@ -1,0 +1,25 @@
+name: V6 Chat E2E
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'v6chat/**'
+      - 'apps/impresa/src/lib/chat/**'
+      - '.github/workflows/v6chat-e2e.yml'
+  pull_request:
+    paths:
+      - 'v6chat/**'
+      - 'apps/impresa/src/lib/chat/**'
+      - '.github/workflows/v6chat-e2e.yml'
+
+jobs:
+  e2e-chat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test end-to-end V6 Chat (client Matrix contro stub homeserver)
+        run: node v6chat/tests/e2e-chat.js

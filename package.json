@@ -13,6 +13,7 @@
     "lint": "turbo run lint",
     "dev:impresa": "turbo run dev --filter=v6-impresa-ai",
     "build:impresa": "turbo run build --filter=v6-impresa-ai",
+    "test:chat": "node v6chat/tests/e2e-chat.js",
     "prepare": "husky install"
   },
   "devDependencies": {

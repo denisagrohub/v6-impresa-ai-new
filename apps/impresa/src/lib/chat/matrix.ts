@@ -413,6 +413,7 @@ export class V6ChatClient {
     const chunk = data.chunk || [];
     const messaggi = new Map<string, ChatMessage>();
     const reazioni = new Map<string, Record<string, { count: number; mioEventId?: string }>>();
+    const sostituzioni: Array<{ target: string; body?: string }> = [];
     const redatti = new Set<string>();
     for (const ev of chunk) {
       const e = ev as {
@@ -471,14 +472,13 @@ export class V6ChatClient {
         continue;
       }
       const rel = e.content?.['m.relates_to'];
-      /* Le modifiche (m.replace) non sono messaggi: sostituiscono l'originale. */
+      /* Le modifiche (m.replace) non sono messaggi: sostituiscono l'originale.
+       * Si raccolgono e si applicano DOPO il giro completo: con dir=b il chunk
+       * e' newest-first, la modifica arriva prima dell'originale e la mappa
+       * non e' ancora pronta. */
       if (rel?.rel_type === 'm.replace') {
         const target = rel.event_id || '';
-        const originale = messaggi.get(target);
-        if (originale) {
-          originale.body = e.content?.['m.new_content']?.body || originale.body;
-          originale.modificato = true;
-        }
+        if (target) sostituzioni.push({ target, body: e.content?.['m.new_content']?.body });
         continue;
       }
       const msgtype = e.content?.msgtype || '';
@@ -550,6 +550,13 @@ export class V6ChatClient {
         allegato,
         rispostaA: rispostaAId ? { id: rispostaAId, autore: '', testo: '' } : undefined,
       });
+    }
+    for (const s of sostituzioni) {
+      const originale = messaggi.get(s.target);
+      if (originale) {
+        originale.body = s.body || originale.body;
+        originale.modificato = true;
+      }
     }
     redatti.forEach((id) => messaggi.delete(id));
     /* Le reazioni e le citazioni puntano anche a messaggi fuori dalla pagina
