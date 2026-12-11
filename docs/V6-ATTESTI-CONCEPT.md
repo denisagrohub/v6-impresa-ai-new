@@ -2,77 +2,95 @@
 
 Documento di concept: l'idea, l'architettura, il contratto API minimo, la
 roadmap del pilota e la sezione compliance da portare a Formanext e a un
-cliente bancario/assicurativo. Parte dalla visione "motore di verifica
-d'identità embedded" e la cala su ciò che V6 ha **già in produzione**.
+cliente bancario/assicurativo. Analisi degli asset esistenti limitata ai due
+repo V6 (monorepo PWA + `pwa-v6-document`): **escluso tutto l'ecosistema
+erpv6/Odoo**, perché V6 Attesti nasce come prodotto indipendente.
 
 ---
 
 ## 1. L'idea in una frase
 
-Smette di essere un "controllore" legato a V6 Chat e diventa un **motore di
-verifica d'identità embedded**: qualsiasi piattaforma formativa (LMS/HR)
-richiamerà via API il motore, il telefono del corsista diventa il "sensore
-fidato", e la piattaforma consuma solo **esiti firmati**, senza mai vedere
-biometria.
+**V6 Attesti risponde a una sola domanda, per tutto il corso: "quello che sta
+seguendo è davvero Antonio?"** Non un check all'ingresso, ma la verifica
+continua dell'identità del corsista (continuità d'identità), con la
+**biometria facciale come sensore principale**; le domande di contenuto sono
+al più un segnale complementare, non il cuore del prodotto.
 
-Il prodotto vendibile: *"aggiungi la continuità d'identità certificata al tuo
-corso in un giorno, con 3 API"*.
+Il motore è un **servizio di verifica d'identità embedded**: qualsiasi
+piattaforma formativa (LMS/HR) lo richiama via API, il telefono del corsista
+è il sensore, la piattaforma consuma solo **esiti firmati**, senza mai vedere
+biometria. Vendibile come: *"aggiungi l'identità certificata del corsista al
+tuo corso in un giorno, con 3 API"*.
 
 ## 2. Posizionamento
 
 | Ruolo | Chi è |
 |---|---|
-| Motore (processor) | V6 Attesti: sessioni, checkpoint, esiti firmati, evidenze |
+| Motore (processor) | V6 Attesti: sessioni, checkpoint d'identità, esiti firmati, evidenze |
 | Piattaforma formativa (titolare o sub-titolare) | Formanext, o l'erogatore whitelabel (es. Generali) |
-| Corsista | Esegue enrollment e verifiche sul proprio dispositivo |
+| Corsista | Fa l'enrollment facciale e le verifiche sul proprio dispositivo |
 
 Due modalità di distribuzione: **app whitelabel** a marchio del cliente oppure
 **SDK** da incorporare nell'app esistente del cliente (via più veloce per il
-whitewlabel vero: la piattaforma non cambia UX).
+whitelabel vero: la piattaforma non cambia UX).
 
 ## 3. Architettura
 
 ```mermaid
 flowchart LR
-    A[Piattaforma formativa<br>es. Formanext] -- API REST / webhook<br>sessione + checkpoints --> B[Identity Engine<br>backend whitelabel]
-    B -- push / deep link --> C[App corsista<br>il sensore fidato]
-    C -- verifica 1:1 + liveness<br>solo sul device --> C
+    A[Piattaforma formativa<br>es. Formanext] -- API REST / webhook<br>sessione + soglie --> B[Identity Engine<br>backend whitelabel]
+    B -- push / deep link --> C[App corsista<br>sensore facciale]
+    C -- verifica facciale 1:1 + liveness<br>solo sul device --> C
     C -- esito firmato JWS --> B
     B -- callback: resoconto,<br>allarmi, hash-chain --> A
-    B -- timestamp eIDAS / OTS --> D[Archivio evidenze]
+    B -- ancoraggio temporale --> D[Archivio evidenze]
 ```
 
 **Flusso operativo.** La piattaforma apre la sessione via API (iscritto,
-corso, soglie richieste). Il motore notifica l'app del corsista, che esegue
-sul telefono enrollment e verifiche: template biometrico nel Secure
-Enclave/StrongBox, mai fuori dal device. A ogni checkpoint casuale l'app
-restituisce solo un esito firmato (verificato / non verificato / allarme con
-motivo). Al termine, callback con il resoconto: punteggio di continuità,
-eventi, catena di hash con timestamp, pronto per l'attestato.
+corso, soglie richieste). Il corsista fa l'**enrollment facciale** sul
+proprio telefono (idealmente ancorato a un atto d'identità: video-ID o SPID).
+Durante il corso il motore interpella il telefono a intervalli scelti dal
+corso: ogni checkpoint è una **verifica facciale 1:1 + liveness** che gira
+sul device — il template biometrico non esce mai dal telefono. L'app
+restituisce solo l'esito firmato (verificato / non verificato / allarme con
+motivo). Al termine, callback con il resoconto: punteggio di continuità
+d'identità, eventi, catena di hash con timestamp, pronto per l'attestato.
 
-**Punto chiave contro la frode**: l'esito non contiene biometria, solo
-asserzioni e punteggi — l'API resta "pulita" anche per un cliente bancario.
+**Perché il facciale è la soluzione giusta per questo problema**: è l'unico
+sensore che risponde direttamente alla domanda "è Antonio?" per tutta la
+durata del corso. Le biometriche del dispositivo (Face ID via passkey)
+dicono "c'è il proprietario del telefono"; il facciale con matching contro
+l'enrollment iniziale dice "c'è Antonio" — anche nel caso, da coprire, del
+telefono consegnato a un altro.
 
-## 4. Cosa V6 ha già (inventario a fine 2026)
+**Anti-frode per checkpoint**: la casualità della finestra rende la delega
+non pianificabile; il matching 1:1 contro l'enrollment la rende inutile;
+la liveness smaschera foto/video/maschere.
 
-Gran parte dell'infrastruttura di evidenza esiste ed è in produzione:
+## 4. Cosa V6 ha già (inventario senza erpv6)
+
+Mattoni nei due repo V6, tutti in produzione:
 
 | Mattone | Stato | Dove |
 |---|---|---|
-| Certificato di firma v2 con catena di hash, multi-firmatario (IP + ordine), QR di verifica | ✅ attivo | V6 Sign (`docs/V6-SIGN-STATO.md`) |
-| Ancoraggio temporale (OTS su Bitcoin, 4 calendar) nel `finish()` | ✅ attivo | V6 Sign + `erpv6_blockchain` in piattaforma |
-| Verifica pubblica con token (`/api/v1/public/verify/<token>`) | ✅ attivo | gateway Odoo |
-| Verifica identità SPID/CIE via OIDC (attestazione in catena, `requireIdentity`, 403) | ✅ implementata (fase 2) | `pwa-v6-document`, `docs/FASE2-IDENTITA.md` |
+| Certificato di firma v2: catena di hash, multi-firmatario con IP e ordine, QR di verifica (`V6SIGN\|<cid>\|<radice>`) | ✅ attivo | V6 Sign (`docs/V6-SIGN-STATO.md`) |
+| Ancoraggio temporale OTS su Bitcoin nel `finish()` (4 calendar, prova `.ots` in cache e in email) | ✅ attivo | V6 Sign (`/api/sign/ots/*`) |
+| Verifica identità SPID/CIE via OIDC: attestazione in catena, `requireIdentity`, 403 server-side | ✅ implementata | `pwa-v6-document` (`docs/FASE2-IDENTITA.md`) |
 | Inviti HMAC monouso + gate d'ordine (`seq`/`signers`, fino a 20 firmatari) | ✅ attivo | `pwa-v6-document` |
-| Documenti dalla chat a N parti (flusso "ogni azienda la sua parte" / "compilo tutto io") | ✅ attivo | V6 Chat + `pwa-v6-document` |
-| Bot di stanza + stato guidato + audit S3 append-only | ✅ attivo | V6 Chat |
+| Documenti dalla chat a N parti (fino a 20, marcatore "io" risolto dal registro) | ✅ attivo | V6 Chat + `pwa-v6-document` |
+| Bot di stanza, stato guidato, audit S3 append-only | ✅ attivo | V6 Chat |
 | Passkey/WebAuthn lato client (registrazione e verifica locale) | ✅ attivo | V6 Chat (`biometria.ts`) |
-| Sessioni di corso con checkpoint + esiti JWS + callback | ❌ da costruire | V6 Attesti (Fase 1) |
-| SDK nativo con face 1:1 + liveness on-device | ❌ da costruire | V6 Attesti (Fase 3, tier nativo) |
+| Sessioni di corso con checkpoint d'identità + esiti JWS + callback | ❌ da costruire | V6 Attesti (Fase 1) |
+| Enrollment e verifica facciale 1:1 + liveness on-device | ❌ da costruire | V6 Attesti (Fase 2, SDK) |
+
+Manca dunque solo il **motore** (sessioni/checkpoint/esiti) e il **sensore
+facciale**: le evidenze firmate, la catena di hash, l'ancoraggio temporale,
+l'identità legale (SPID/CIE) e la firma degli attestati esistono già.
 
 ## 5. Contratto API minimo (3 endpoint + callback)
 
-Contratto unico per entrambi i tier: **il sensore è sostituibile, il motore no**.
+Contratto stabile mentre il sensore evolve: **il sensore è sostituibile, il
+motore no**.
 
 Autenticazione: OAuth2 client-credentials o mTLS per-tenant; payload firmati
 **JWS**; `session_id` con idempotenza chiave.
@@ -80,86 +98,106 @@ Autenticazione: OAuth2 client-credentials o mTLS per-tenant; payload firmati
 1. **`POST /api/v1/sessions/init`** — la piattaforma apre la sessione:
    `{ corsista_ref, corso_ref, checkpoints: {count, finestra, casualità}, soglia_continuità, branding? }`
    → il motore risponde con l'identificatore di sessione e il deep link/push
-   verso l'app del corsista.
-2. **`POST /api/v1/sessions/result`** — l'app (o il sensore) consegna l'esito
-   firmato JWS del checkpoint: `{ session_id, checkpoint, esito: verificato|non_verificato|allarme, motivo?, contatore }`
-   → il motore verifica la firma, accoda l'evento nella catena, risponde con
-   l'hash di catena aggiornato. Il `contatore` crescente smaschera i replay.
+   verso l'app del corsista (dove fa l'enrollment se è la prima volta).
+2. **`POST /api/v1/sessions/result`** — il sensore consegna l'esito firmato
+   JWS del checkpoint: `{ session_id, checkpoint, esito: verificato|non_verificato|allarme, motivo?, contatore, match_score? }`
+   → il motore verifica la firma, aggiunge l'evento alla catena, risponde con
+   l'hash di catena aggiornato. Il `contatore` crescente smaschera i replay;
+   il `match_score` (soglia decisa per-tenant) resta nel resoconto, mai
+   l'immagine.
 3. **`POST /api/v1/sessions/alarm`** — eventi anomali del device
-   (root/jailbreak/emulator, screen-sharing, screenshot durante il checkpoint):
-   come `result` ma con `esito: allarme`; il resoconto li segnala sempre.
+   (root/jailbreak/emulator, screen-sharing, screenshot durante il checkpoint,
+   tentativo di replay): come `result` ma con `esito: allarme`; il resoconto
+   li segnala sempre.
 4. **Callback verso la piattaforma** (al termine o su allarme grave): resoconto
-   con punteggio di continuità, elenco eventi, catena di hash e link di verifica
-   pubblica.
+   con punteggio di continuità d'identità, elenco eventi, catena di hash e
+   link di verifica dell'attestato.
 
-## 6. Due livelli di garanzia (stessa API, sensore diverso)
+**L'esito non contiene biometria**: solo asserzioni firmate e punteggi.
+È questo che rende l'API accettabile per un cliente bancario.
 
-**Tier 1 — PWA (costruibile subito, zero store).**
-Il sensore è la PWA V6: enrollment = passkey WebAuthn con **public key
-registrata sul server** (oggi la biometria di V6 Chat è solo serratura
-locale: per il motore serve la verifica server-side). I checkpoint casuali
-del corso diventano challenge WebAuthn firmata + domanda di comprensione sul
-materiale appena condiviso dal bot. Prova crittografica per-dispositivo,
-niente biometria in transito, stessa API del concept. Copre la fascia
-"formazione obbligatoria con attestati opponibili" a costo contenuto.
+## 6. Il sensore: due generazioni, stessa API
 
-**Tier 2 — SDK nativo (il concept completo, bank-grade).**
-App/SDK con face 1:1 + liveness nel Secure Enclave/StrongBox, anti-tamper
-(root/jailbreak/emulator, screen-sharing bloccato durante i checkpoint),
-video-ID o SPID al re-enrollment. È il tier che si vende a banche e
-assicurazioni e per gli esami a distanza.
+**Generazione 1 — PWA con passkey biometriche (subito).**
+Enrollment: registrazione di una passkey con **public key server-side** (la
+biometria odierna di V6 Chat è solo serratura locale: per il motore serve la
+verifica server-side). Ogni checkpoint è una challenge WebAuthn con **user
+verification** richiesta: il telefono si sblocca solo col volto/dito di chi
+ha registrato la passkey. Prova crittografica non esportabile, zero app da
+installare, funziona già su iOS/Android/desktop. Limite onesto: dimostra che
+c'è "il proprietario del telefono", non fa il matching contro un'enrollment
+facciale V6 — copre bene il caso ordinario, non la consegna del telefono.
 
-Il motore non sa (e non deve sapere) quale sensore ha parlato: riceve esiti
-JWS firmati. Questo permette di partire dal Tier 1 con i primi clienti e
-montare il Tier 2 senza riscrivere nulla.
+**Generazione 2 — SDK facciale nativo (la soluzione completa).**
+App/SDK con **face 1:1 contro l'enrollment iniziale + liveness** interamente
+on-device (Secure Enclave/StrongBox), ancoraggio dell'enrollment a un atto
+d'identità (video-ID o SPID/CIE), anti-tamper (root/jailbreak/emulator,
+screen-sharing bloccato durante i checkpoint), re-enrollment una sola volta al
+cambio device. È il tier che risponde pienamente a "è Antonio?" anche col
+telefono in altre mani, e quello che si vende a banche, assicurazioni ed esami
+a distanza.
+
+Nota di architettura: il **matching server-side** (foto/video inviati al
+server e confrontati lì) scarta d'ufficio: la biometria lascerebbe il device,
+con GDPR a categoria speciale, DPIA molto più pesante e una storia di privacy
+debole da raccontare — esattamente ciò che il moat edge promette di evitare.
 
 ## 7. Gestione cambio device
 
 Il template biometrico è locale al device: il cambio telefono richiede un
-**re-enrollment** (una sola volta, con video-ID o SPID/CIE — per il Tier 1,
-una nuova registrazione passkey con verifica SPID). È il costo nascosto del
-modello edge: va previsto nel prodotto e nel DPIA, non improvvisato.
+**re-enrollment** (una sola volta, con video-ID o SPID/CIE; in Generazione 1,
+una nuova passkey con verifica SPID). Va previsto nel prodotto e nel DPIA,
+non improvvisato.
 
 ## 8. Compliance
 
 - **GDPR/whitelabel**: con il whitelabel i titolari si moltiplicano (Generali,
   l'erogatore, …); V6 resta **processor** e responsabile del motore. Serve un
   DPIA template per-tenant e una matrice "chi tratta cosa" pronta per gli
-  audit: ogni cliente bancario/assicurativo la chiederà.
+  audit: ogni cliente bancario/assicurativo la chiederà. Il DPIA facciale è
+  più pesante di quello passkey: trattare biometria come categoria speciale
+  on-device (nessuna trasmissione) è l'argomento che lo rende sostenibile.
 - **eIDAS**: attestato firmato con **FEA** (art. 26, scelta già presa in
-  V6 Sign) + identità certificata SPID/CIE dove richiesta (resta FEA con
-  identità attestata). Ancoraggio temporale: OTS già attivo; per il tier
-  bancario si aggiunge un **timestamp qualificato (QTSP, RFC 3161)** come
-  fonte aggiuntiva nella stessa catena.
-- **Minimizzazione**: l'esito non contiene biometria; gli errori OIDC restano
-  come motivo generico senza PII nei log (pattern già in uso).
+  V6 Sign) + identità certificata SPID/CIE all'enrollment dove richiesta.
+  Ancoraggio temporale: OTS già attivo; per il tier bancario si aggiunge un
+  **timestamp qualificato (QTSP, RFC 3161)** come fonte aggiuntiva.
+- **Minimizzazione**: esiti senza biometria, errori OIDC come motivo generico
+  senza PII nei log (pattern già in uso in V6 Sign).
 - **Base giuridica del punteggio**: il "punteggio di continuità" va descritto
-  nel DPIA come valutazione tecnica di completezza delle prove, non come
-  profiling del comportamento.
+  nel DPIA come valutazione tecnica di completezza delle prove d'identità,
+  non come profiling del comportamento.
 
 ## 9. Roadmap del pilota
 
 | Fase | Cosa | Dipendenze |
 |---|---|---|
-| 1 | Motore minimale: `sessions/init` + checkpoint + esiti in catena di hash + callback; sensore = PWA con passkey server-side; tavolo-corso col bot esistente | nessuna — impalcature nuova app nel monorepo |
-| 2 | Attestato a N parti (corsista → formatore → ente) via flusso documenti già attivo + API di verifica pubblica | Fase 1 |
-| 3 | Connettore Formanext (webhook HMAC / polling / CSV) + push-back dell'attestato nella loro scheda corsista | specifiche API Formanext |
-| 4 | Tier nativo: SDK face 1:1 + liveness + anti-tamper; re-enrollment video-ID/SPID | scelta partner biometrico on-device |
+| 1 | Motore minimale: `sessions/init` + checkpoint + esiti in catena di hash + callback; sensore = PWA con passkey server-side (user verification) | nessuna — impalcatura nuova app nel monorepo |
+| 2 | SDK facciale nativo: enrollment 1:1 + liveness on-device, anti-tamper, re-enrollment con video-ID/SPID; sensore sostituto dietro la stessa API | scelta partner biometrico on-device |
+| 3 | Attestato a N parti (corsista → formatore → ente) via flusso documenti già attivo + link di verifica | Fase 1-2 |
+| 4 | Connettore Formanext (webhook HMAC / polling / CSV) + push-back dell'attestato nella loro scheda corsista | specifiche API Formanext |
 | 5 | Timestamp qualificato QTSP + DPIA per-tenant asciugato coi primi audit | primo cliente bancario |
+
+Nota: la fase 2 (facciale) è anticipata rispetto a un'ipotesi "prima tutte le
+API, poi il sensore" perché **il facciale è il prodotto**: senza continuità
+d'identità il motore da solo non risponde alla domanda del cliente.
 
 ## 10. Mercato e moat
 
 Mercato naturale: banche e assicurazioni (formazioni obbligatorie con
 attestati opponibili), certificazioni professionali, esami a distanza,
-qualsiasi LMS/HR. Il moat è la combinazione **edge processing + evidenze
-firmate con catena di hash + timestamp (OTS→QTSP) + DPIA pronto**, che il
-proctoring classico non offre — e che in V6 è per gran parte **già costruita**
-per la firma, non per la formazione.
+qualsiasi LMS/HR. Il moat è la combinazione **biometria edge (mai fuori dal
+device) + esiti firmati con catena di hash + ancoraggio temporale + DPIA
+pronto**, che il proctoring classico (basato su video server-side) non offre
+né in privacy né in costo — e che in V6 è per metà già costruita per la firma.
 
 ## 11. Aperti (serve dal committente)
 
+- [ ] Partner biometrico on-device per la Generazione 2: candidati da valutare
+      (FaceTec, Innovatrics DOT, Regula, ID R&D) con costo per-attivazione e
+      certificazione ISO 30107-3
 - [ ] Specifiche API di Formanext (o un export di prova del loro registro presenze)
 - [ ] Primo corso pilota: ente, numero corsisti, soglie di continuità
-- [ ] Decidere il nome commerciale e il marchio whitelabel del primo cliente
-- [ ] Partner biometrico on-device per il Tier 2 (valutare 2-3 candidati)
+- [ ] Atto d'identità per l'enrollment: video-ID o SPID/CIE (connettore già
+      implementato lato firma)
 - [ ] QTSP per il timestamp qualificato (Aruba/InfoCert/Namirial: preventivo)
+- [ ] Decidere il nome commerciale e il marchio whitelabel del primo cliente
