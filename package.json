@@ -14,6 +14,8 @@
     "dev:impresa": "turbo run dev --filter=v6-impresa-ai",
     "build:impresa": "turbo run build --filter=v6-impresa-ai",
     "test:chat": "node v6chat/tests/e2e-chat.js",
+    "test:ruoli": "node v6chat/tests/unit-ruoli.js",
+    "test:gateway": "node v6chat/tests/e2e-push-gateway.js",
     "prepare": "husky install"
   },
   "devDependencies": {

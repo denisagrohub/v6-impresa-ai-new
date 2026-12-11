@@ -1,4 +1,5 @@
 const http = require('http');
+const crypto = require('crypto');
 const webpush = require('web-push');
 
 const PORT = process.env.PORT || 8080;
@@ -7,9 +8,48 @@ const VAPID_PRIVATE_KEY = process.env.V6CHAT_VAPID_PRIVATE_KEY;
 const VAPID_SUBJECT = process.env.V6CHAT_VAPID_SUBJECT || 'mailto:admin@example.com';
 const APP_ID = 'it.v6.chat.web';
 
+/* Blindatura del gateway: senza token chiunque puo' POSTare notifiche verso
+ * qualunque endpoint. Con V6CHAT_GATEWAY_TOKEN impostato, solo le richieste
+ * con l'header X-V6-Gateway-Token o la query ?v6token= (il client lo appende
+ * alla URL registrata nel pusher, che Synapse richiama cosi' com'è) passano.
+ * Se non impostato il gateway resta aperto per compatibilità, ma lo segnala. */
+const GATEWAY_TOKEN = process.env.V6CHAT_GATEWAY_TOKEN || '';
+
+const RATE_LIMITE = Number(process.env.V6CHAT_GATEWAY_RATE || '60');
+const RATE_FINESTRA = 60000;
+const finestreIp = new Map();
+
+function troppoFrequente(ip) {
+  const ora = Date.now();
+  if (finestreIp.size > 10000) {
+    for (const [k, f] of finestreIp) {
+      if (ora - f.inizio > RATE_FINESTRA) finestreIp.delete(k);
+    }
+  }
+  let f = finestreIp.get(ip);
+  if (!f || ora - f.inizio > RATE_FINESTRA) {
+    f = { inizio: ora, n: 0 };
+    finestreIp.set(ip, f);
+  }
+  f.n += 1;
+  return f.n > RATE_LIMITE;
+}
+
+function tokenValido(req) {
+  if (!GATEWAY_TOKEN) return true;
+  const url = new URL(req.url, 'http://interno');
+  const dato = String(req.headers['x-v6-gateway-token'] || url.searchParams.get('v6token') || '');
+  const a = Buffer.from(dato);
+  const b = Buffer.from(GATEWAY_TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
   console.error('V6CHAT_VAPID_PUBLIC_KEY e V6CHAT_VAPID_PRIVATE_KEY sono obbligatorie');
   process.exit(1);
+}
+if (!GATEWAY_TOKEN) {
+  console.warn('V6CHAT_GATEWAY_TOKEN non impostato: il gateway accetta notifiche da chiunque. Impostalo in produzione.');
 }
 
 webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
@@ -57,7 +97,18 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && req.url === '/_matrix/push/v1/notify') {
+  const pathname = new URL(req.url, 'http://interno').pathname;
+  if (req.method === 'POST' && pathname === '/_matrix/push/v1/notify') {
+    if (troppoFrequente(req.socket.remoteAddress || 'sconosciuto')) {
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end('{"errcode":"M_LIMIT_EXCEEDED"}');
+      return;
+    }
+    if (!tokenValido(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end('{"errcode":"M_UNKNOWN_TOKEN"}');
+      return;
+    }
     const rejected = [];
     try {
       const body = JSON.parse(await readBody(req));

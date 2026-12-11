@@ -1215,6 +1215,10 @@ export class V6ChatClient {
 
   async setPusher(subscriptionJson: string, gatewayUrl: string): Promise<void> {
     const pushkey = btoa(subscriptionJson);
+    /* Il gateway puo' esigere un token: Synapse richiama la URL memorizzata
+     * nel pusher cosi' com'e', quindi il token viaggia nella query. */
+    const v6token = process.env.NEXT_PUBLIC_V6CHAT_GATEWAY_TOKEN || '';
+    const query = v6token ? `?v6token=${encodeURIComponent(v6token)}` : '';
     await this.post('/_matrix/client/v3/pushers/set', {
       pushkey,
       kind: 'http',
@@ -1222,7 +1226,7 @@ export class V6ChatClient {
       app_display_name: 'V6 Chat',
       device_display_name: 'V6 Chat Web',
       lang: 'it',
-      data: { url: `${gatewayUrl}/_matrix/push/v1/notify` },
+      data: { url: `${gatewayUrl}/_matrix/push/v1/notify${query}` },
       append: false,
     });
   }
