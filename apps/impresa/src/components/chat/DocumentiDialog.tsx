@@ -13,34 +13,44 @@ interface Props {
   onInviato: (messaggio: string) => void;
 }
 
-interface Assegno {
-  [nome: string]: 'mia' | 'loro';
+interface ParteFirma {
+  email: string;
+  io: boolean;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_PARTI = 20;
 
 function pretty(nome: string): string {
   return nome.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function etichetta(parti: ParteFirma[], i: number): string {
+  return `Parte ${i + 1}${parti[i]?.io ? ' (io)' : ''}`;
+}
+
 /* Wizard "Documenti" dal tavolo: scegli il PDF della libreria, decidi chi
- * compila cosa (tutto l'agente, poi firma finale a ritroso; oppure ogni
- * azienda la sua parte), scegli il firmatario e invia: il link di firma
- * finisce nella chat del tavolo e le email partono dal server. */
+ * compila cosa (tutto l'agente, oppure ogni azienda la sua parte) e ordina
+ * le parti alla firma (da 2 a 20): la posizione nell'elenco e' l'ordine di
+ * firma, ogni parte riceve il suo invito V6 Sign e firma solo dopo le
+ * precedenti (gate d'ordine lato server). */
 export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, onInviato }: Props) {
-  const [fase, setFase] = useState<'file' | 'prepara' | 'invio' | 'fatto'>('file');
+  const [fase, setFase] = useState<'file' | 'prepara' | 'fatto'>('file');
   const [fileNome, setFileNome] = useState('');
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
   const [campi, setCampi] = useState<CampoPdf[]>([]);
   const [valori, setValori] = useState<Record<string, string>>({});
-  const [assegno, setAssegno] = useState<Assegno>({});
+  const [assegno, setAssegno] = useState<Record<string, number>>({});
+  const [parti, setParti] = useState<ParteFirma[]>([
+    { email: '', io: false },
+    { email: '', io: true },
+  ]);
   const [tuttoIo, setTuttoIo] = useState(true);
-  const [email, setEmail] = useState('');
   const [giorni, setGiorni] = useState(5);
   const [nota, setNota] = useState('');
   const [errore, setErrore] = useState<string | null>(null);
   const [occupato, setOccupato] = useState(false);
-  const [esito, setEsito] = useState<{ linkControparte?: string; linkMio?: string } | null>(null);
+  const [esito, setEsito] = useState<{ totale?: number; link?: Array<{ email: string; seq: number; link: string }> } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const compilabili = campi.filter((c) => c.tipo !== 'firma');
@@ -52,25 +62,26 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
     try {
       const dati = await file.arrayBuffer();
       const trovati = await estraiCampiPdf(dati);
-      if (!firmeTrovate(trovati)) {
+      if (!trovati.some((c) => c.tipo === 'firma')) {
         setErrore('Questo PDF non ha campi firma (AcroForm): per la firma da chat usa un modulo compilabile V6.');
         setOccupato(false);
         return;
       }
-      const primoAssegno: Assegno = {};
+      const n = parti.length;
+      const primo: Record<string, number> = {};
       let giro = 0;
       for (const c of trovati) {
         if (c.tipo === 'firma') {
-          primoAssegno[c.nome] = giro === 0 ? 'loro' : 'mia';
+          primo[c.nome] = giro % n;
           giro += 1;
         } else {
-          primoAssegno[c.nome] = 'mia';
+          primo[c.nome] = 0;
         }
       }
       setBytes(dati);
       setFileNome(file.name);
       setCampi(trovati);
-      setAssegno(primoAssegno);
+      setAssegno(primo);
       setFase('prepara');
     } catch (err) {
       setErrore(err instanceof Error ? err.message : 'Non riesco a leggere il PDF');
@@ -79,32 +90,63 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
     }
   }
 
-  function firmeTrovate(trovati: CampoPdf[]): boolean {
-    return trovati.some((c) => c.tipo === 'firma');
+  function cambioParti(prossime: ParteFirma[]) {
+    setParti(prossime);
+    const n = prossime.length;
+    setAssegno((prev) => {
+      const rivisto: Record<string, number> = {};
+      let giro = 0;
+      for (const c of campi) {
+        if (c.tipo === 'firma') {
+          rivisto[c.nome] = giro % n;
+          giro += 1;
+        } else {
+          rivisto[c.nome] = Math.min(prev[c.nome] ?? 0, n - 1);
+        }
+      }
+      return rivisto;
+    });
   }
 
-  function assegna(nome: string, parte: 'mia' | 'loro') {
-    setAssegno((prev) => ({ ...prev, [nome]: parte }));
+  function aggiungiParte() {
+    if (parti.length >= MAX_PARTI) return;
+    cambioParti([...parti, { email: '', io: false }]);
+  }
+
+  function rimuoviParte(i: number) {
+    if (parti.length <= 2) return;
+    cambioParti(parti.filter((_, k) => k !== i));
   }
 
   async function invia() {
     if (!bytes) return;
     setErrore(null);
-    if (!EMAIL_RE.test(email.trim())) {
-      setErrore("Inserisci l'email della controparte: è il destinatario del primo invito alla firma.");
+    if (parti.some((p) => !p.io && !EMAIL_RE.test(p.email.trim()))) {
+      setErrore("Controlla le email delle parti: quelle esterne devono essere valide (la parte con 'Sono io' la prende dal tuo registro in Organizzazione).");
       return;
     }
-    const firmeMie = firme.filter((c) => assegno[c.nome] === 'mia').map((c) => c.nome);
-    const firmeLoro = firme.filter((c) => assegno[c.nome] === 'loro').map((c) => c.nome);
-    if (!firmeMie.length || !firmeLoro.length) {
-      setErrore('Assegna almeno un campo firma a te e uno alla controparte.');
+    const esterne = parti.filter((p) => !p.io).map((p) => p.email.trim().toLowerCase());
+    if (new Set(esterne).size !== esterne.length) {
+      setErrore('Email doppie tra le parti: ogni parte deve avere la sua email.');
+      return;
+    }
+    const campiParte: string[][] = parti.map((_, i) =>
+      tuttoIo
+        ? firme.filter((c) => assegno[c.nome] === i).map((c) => c.nome)
+        : campi.filter((c) => assegno[c.nome] === i).map((c) => c.nome),
+    );
+    const vuota = campiParte.findIndex((lista) => !lista.length);
+    if (vuota >= 0) {
+      setErrore(
+        tuttoIo
+          ? `La parte ${vuota + 1} non ha una firma assegnata: dalle almeno un campo firma.`
+          : `La parte ${vuota + 1} non ha campi assegnati: dalle almeno un campo da compilare o una firma.`,
+      );
       return;
     }
     setOccupato(true);
     try {
       let pdfFinale: Uint8Array = new Uint8Array(bytes);
-      let campiMiei = firmeMie;
-      const campiLoro = firmeLoro;
       if (tuttoIo) {
         const daScrivere: Record<string, string> = {};
         for (const c of compilabili) {
@@ -112,33 +154,32 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
           if (v) daScrivere[c.nome] = v;
         }
         pdfFinale = await compilaPdf(bytes, daScrivere);
-      } else {
-        campiMiei = compilabili.filter((c) => assegno[c.nome] === 'mia').map((c) => c.nome).concat(firmeMie);
-        campiLoro.push(
-          ...compilabili.filter((c) => assegno[c.nome] === 'loro').map((c) => c.nome),
-        );
       }
       const res = await inviaDocumentoFirma(session.accessToken, roomId, {
         modalita: tuttoIo ? 'tutto_io' : 'per_parti',
         nome: fileNome,
         pdfBase64: bytesInBase64(pdfFinale),
-        emailControparte: email.trim(),
-        campiMiei,
-        campiLoro,
+        parti: parti.map((p, i) => ({
+          ...(p.io ? { io: true } : { email: p.email.trim().toLowerCase() }),
+          campi: campiParte[i],
+        })),
         giorni,
         note: nota.trim(),
       });
-      if (!res.ok || !res.linkControparte) {
+      if (!res.ok || !res.link?.length) {
         setErrore(res.error || 'Invio non riuscito: riprova tra poco.');
         return;
       }
       setEsito(res);
       setFase('fatto');
       const scadenza = res.scadenza ? new Date(res.scadenza).toLocaleDateString('it-IT') : '';
+      const prima = res.link[0];
+      const ordine = res.link.map((l) => l.email).join(' → ');
       onInviato(
-        `📄 Documento inviato alla firma: ${fileNome}\n` +
-          `✍️ Firma di ${email.trim()}: ${res.linkControparte}\n` +
-          (scadenza ? `⏳ Scade il ${scadenza} — la firma finale torna a chi l'ha inviato (firmatario 2 di 2).` : 'La firma finale torna a chi l\u2019ha inviato (firmatario 2 di 2).'),
+        `📄 Documento inviato alla firma: ${fileNome} (${res.totale ?? res.link.length} parti)\n` +
+          `✍️ Firma 1 di ${res.totale ?? res.link.length} — ${prima.email}: ${prima.link}\n` +
+          `⏳ Ordine di firma: ${ordine}` +
+          (scadenza ? ` — scade il ${scadenza}.` : '.'),
       );
     } catch (err) {
       setErrore(err instanceof Error ? err.message : 'Invio non riuscito');
@@ -159,8 +200,8 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
         {fase === 'file' && (
           <div className="mt-4">
             <p className="text-sm leading-snug text-brand-muted">
-              Scegli il PDF della libreria da mandare in firma: il link finisce in questa chat e le email partono
-              dal server (invito V6 Sign, certificato con catena di hash incluso).
+              Scegli il PDF della libreria da mandare in firma: i link finiscono in questa chat e le email partono
+              dal server (invito V6 Sign per parte, certificato con catena di hash incluso).
             </p>
             <input
               ref={fileRef}
@@ -196,9 +237,9 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
                   onClick={() => setTuttoIo(true)}
                   className={`rounded-xl border p-3 text-left text-sm ${tuttoIo ? 'border-violet-500 bg-violet-50' : 'border-brand-border'}`}
                 >
-                  <span className="font-medium">Compilo tutto io, firmo per ultimo</span>
+                  <span className="font-medium">Compilo tutto io</span>
                   <span className="mt-0.5 block text-xs text-brand-muted">
-                    Compili tutti i campi ora; la controparte firma per prima e il documento ti ritorna per la tua firma finale.
+                    Compili tutti i campi ora; poi ogni parte firma la sua firma nell&apos;ordine scelto.
                   </span>
                 </button>
                 <button
@@ -211,6 +252,48 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
                     Assegni i campi: ognuno compila la sua parte e firma la sua firma nel suo invito.
                   </span>
                 </button>
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1 block text-[11px] font-medium text-brand-muted">Le parti, in ordine di firma</p>
+              <div className="space-y-2 rounded-xl border border-brand-border p-3">
+                {parti.map((p, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="w-16 shrink-0 text-xs font-medium text-brand-text">Parte {i + 1}</span>
+                    <input
+                      type="email"
+                      className="input-field flex-1 py-1 text-xs"
+                      placeholder="nome@azienda.it"
+                      value={p.io ? '' : p.email}
+                      disabled={p.io}
+                      onChange={(e) => setParti((prev) => prev.map((q, k) => (k === i ? { ...q, email: e.target.value } : q)))}
+                    />
+                    <label className="flex shrink-0 items-center gap-1 text-xs text-brand-muted">
+                      <input
+                        type="checkbox"
+                        checked={p.io}
+                        onChange={(e) => setParti((prev) => prev.map((q, k) => (k === i ? { ...q, io: e.target.checked } : q)))}
+                      />
+                      Sono io
+                    </label>
+                    {parti.length > 2 && (
+                      <button
+                        type="button"
+                        className="shrink-0 px-1 text-brand-muted hover:text-red-600"
+                        aria-label={`Rimuovi la parte ${i + 1}`}
+                        onClick={() => rimuoviParte(i)}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {parti.length < MAX_PARTI && (
+                  <button type="button" className="text-xs text-violet-700 underline" onClick={aggiungiParte}>
+                    + Aggiungi parte
+                  </button>
+                )}
               </div>
             </div>
 
@@ -260,11 +343,14 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
                       ) : (
                         <select
                           className="input-field flex-1 py-1 text-xs"
-                          value={assegno[c.nome] || 'mia'}
-                          onChange={(e) => assegna(c.nome, e.target.value as 'mia' | 'loro')}
+                          value={assegno[c.nome] ?? 0}
+                          onChange={(e) => setAssegno((prev) => ({ ...prev, [c.nome]: Number(e.target.value) }))}
                         >
-                          <option value="mia">La compilo io</option>
-                          <option value="loro">La compila la controparte</option>
+                          {parti.map((_, i) => (
+                            <option key={i} value={i}>
+                              La compila {etichetta(parti, i)}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </div>
@@ -283,29 +369,18 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
                     </span>
                     <select
                       className="input-field flex-1 py-1 text-xs"
-                      value={assegno[c.nome] || 'loro'}
-                      onChange={(e) => assegna(c.nome, e.target.value as 'mia' | 'loro')}
+                      value={assegno[c.nome] ?? 0}
+                      onChange={(e) => setAssegno((prev) => ({ ...prev, [c.nome]: Number(e.target.value) }))}
                     >
-                      <option value="loro">Firma della controparte</option>
-                      <option value="mia">Firma mia (finale)</option>
+                      {parti.map((_, i) => (
+                        <option key={i} value={i}>
+                          Firma di {etichetta(parti, i)}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 ))}
               </div>
-            </div>
-
-            <div>
-              <label htmlFor="doc-email" className="mb-1 block text-[11px] font-medium text-brand-muted">
-                Email della controparte (primo invito alla firma)
-              </label>
-              <input
-                id="doc-email"
-                type="email"
-                className="input-field text-sm"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nome@azienda.it"
-              />
             </div>
 
             <div className="flex items-end gap-2">
@@ -325,7 +400,7 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
               </div>
               <div className="flex-1">
                 <label htmlFor="doc-nota" className="mb-1 block text-[11px] font-medium text-brand-muted">
-                  Nota per la controparte (facoltativa)
+                  Nota per le parti (facoltativa)
                 </label>
                 <input
                   id="doc-nota"
@@ -343,16 +418,25 @@ export default function DocumentiDialog({ session, roomId, nomeChat, onChiudi, o
         {fase === 'fatto' && esito && (
           <div className="mt-4 space-y-3">
             <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
-              ✅ Documento inviato alla firma. Il link è in chat e le email sono partite.
+              ✅ Documento inviato alla firma: {esito.totale ?? esito.link?.length ?? 0} parti, email partite.
             </p>
             <div className="rounded-xl border border-brand-border p-3 text-xs">
-              <p className="font-medium text-brand-text">Il tuo invito (firma finale, firmatario 2 di 2)</p>
+              <p className="font-medium text-brand-text">I link, in ordine di firma</p>
               <p className="mt-1 text-brand-muted">
-                Aprilo solo dopo che la controparte ha firmato: lo hai anche nella tua email.
+                Aprilo solo quando tocca a te: ogni firma sblocca la successiva. Li hai anche via email.
               </p>
-              <a className="mt-1 block break-all text-violet-700 underline" href={esito.linkMio} target="_blank" rel="noreferrer">
-                {esito.linkMio}
-              </a>
+              <div className="mt-2 space-y-2">
+                {(esito.link || []).map((l) => (
+                  <div key={l.seq}>
+                    <p className="text-brand-text">
+                      Firmatario {l.seq} di {esito.totale} — {l.email}
+                    </p>
+                    <a className="block break-all text-violet-700 underline" href={l.link} target="_blank" rel="noreferrer">
+                      {l.link}
+                    </a>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}

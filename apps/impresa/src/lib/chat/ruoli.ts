@@ -707,17 +707,18 @@ export async function debriefGuidatoV6(
   }
 }
 /* Documenti del tavolo: compila e invia alla firma un PDF dalla chat.
- * Il server crea due inviti V6 Sign sullo stesso documento (controparte
- * seq 1, agente seq 2 = firma finale, sbloccata dal gate d'ordine), manda
- * le email e restituisce i due link. */
+ * Il server crea un invito V6 Sign per parte sullo stesso documento:
+ * l'ordine di firma e' la posizione nell'elenco (parti[0] apre con seq 1,
+ * l'ultima chiude, sbloccata dal gate d'ordine), manda le email e
+ * restituisce l'elenco dei link per parte. La parte che invia puo' usare
+ * io: true (o email 'io'): il server la sostituisce con l'email del registro. */
 export interface DocumentoInviato {
   ok: boolean;
   error?: string;
   nome?: string;
+  totale?: number;
   scadenza?: number;
-  linkControparte?: string;
-  linkMio?: string;
-  miaEmail?: string;
+  link?: Array<{ email: string; seq: number; link: string }>;
 }
 
 export async function inviaDocumentoFirma(
@@ -727,9 +728,7 @@ export async function inviaDocumentoFirma(
     modalita: 'tutto_io' | 'per_parti';
     nome: string;
     pdfBase64: string;
-    emailControparte: string;
-    campiMiei: string[];
-    campiLoro: string[];
+    parti: Array<{ email?: string; io?: boolean; campi: string[] }>;
     giorni?: number;
     note?: string;
   },
