@@ -706,6 +706,48 @@ export async function debriefGuidatoV6(
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
   }
 }
+/* Documenti del tavolo: compila e invia alla firma un PDF dalla chat.
+ * Il server crea due inviti V6 Sign sullo stesso documento (controparte
+ * seq 1, agente seq 2 = firma finale, sbloccata dal gate d'ordine), manda
+ * le email e restituisce i due link. */
+export interface DocumentoInviato {
+  ok: boolean;
+  error?: string;
+  nome?: string;
+  scadenza?: number;
+  linkControparte?: string;
+  linkMio?: string;
+  miaEmail?: string;
+}
+
+export async function inviaDocumentoFirma(
+  matrixToken: string,
+  roomId: string,
+  corpo: {
+    modalita: 'tutto_io' | 'per_parti';
+    nome: string;
+    pdfBase64: string;
+    emailControparte: string;
+    campiMiei: string[];
+    campiLoro: string[];
+    giorni?: number;
+    note?: string;
+  },
+): Promise<DocumentoInviato> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/documenti/invia`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, ...corpo }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return data as DocumentoInviato;
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 export async function attivaPushV6(
   matrixToken: string,
   sottoscrizione: { endpoint?: string; keys?: Record<string, string> },

@@ -27,6 +27,7 @@ import {
   type TimelineEvent,
 } from '@/lib/chat/matrix';
 import LoginScreen from './LoginScreen';
+import DocumentiDialog from './DocumentiDialog';
 import {
   chiediImpronta,
   improntaDisponibile,
@@ -144,6 +145,8 @@ export default function ChatApp({ initialSession }: Props) {
   const [fissati, setFissati] = useState<string[]>([]);
   const [inoltraMsg, setInoltraMsg] = useState<ChatMessage | null>(null);
   const [sondaggioAperto, setSondaggioAperto] = useState(false);
+  /* Documenti del tavolo: compila e invia alla firma dalla chat. */
+  const [documentiOpen, setDocumentiOpen] = useState(false);
   const [riassuntoInCorso, setRiassuntoInCorso] = useState(false);
   const [riservatoRichiesta, setRiservatoRichiesta] = useState<ChatMessage | null>(null);
   const [profiloAperto, setProfiloAperto] = useState(false);
@@ -1620,6 +1623,7 @@ export default function ChatApp({ initialSession }: Props) {
             onFissa={(m) => void handleFissa(m)}
             onInoltra={(m) => setInoltraMsg(m)}
             onSondaggio={() => setSondaggioAperto(true)}
+            onDocumenti={() => setDocumentiOpen(true)}
             onRiassunto={() => void handleRiassunto()}
             riassuntoInCorso={riassuntoInCorso}
             solaLettura={
@@ -1708,6 +1712,18 @@ export default function ChatApp({ initialSession }: Props) {
         {qrInvito && <QrInvitoDialog dati={qrInvito} onChiudi={() => setQrInvito(null)} />}
 
         {/* Lotto A-E + F: sondaggi, inoltro, profilo/impostazioni, sblocco allegati riservati. */}
+        {documentiOpen && view.kind === 'chat' && (
+          <DocumentiDialog
+            session={session}
+            roomId={view.roomId}
+            nomeChat={rooms[view.roomId]?.name}
+            onChiudi={() => setDocumentiOpen(false)}
+            onInviato={(testo) => {
+              setDocumentiOpen(false);
+              void clientRef.current?.sendMessage(view.roomId, testo);
+            }}
+          />
+        )}
         {sondaggioAperto && view.kind === 'chat' && (
           <SondaggioDialog
             onChiudi={() => setSondaggioAperto(false)}
@@ -2901,6 +2917,7 @@ interface ChatViewProps {
   onFissa: (m: ChatMessage) => void;
   onInoltra: (m: ChatMessage) => void;
   onSondaggio: () => void;
+  onDocumenti: () => void;
   onRiassunto: () => void;
   riassuntoInCorso: boolean;
   solaLettura: boolean;
@@ -3063,6 +3080,7 @@ function ChatView({
   onFissa,
   onInoltra,
   onSondaggio,
+  onDocumenti,
   onRiassunto,
   riassuntoInCorso,
   solaLettura,
@@ -3334,6 +3352,16 @@ function ChatView({
           >
             <span aria-hidden>📝</span>
             <span className="ml-1 hidden sm:inline">{debriefGuidatoInCorso ? 'Avvio…' : 'Debrief guidato'}</span>
+          </button>
+        )}
+        {!solaLettura && (
+          <button
+            onClick={onDocumenti}
+            className="btn-ghost shrink-0 px-2 py-1.5 text-xs sm:px-2.5"
+            title="Documenti: compila un PDF della libreria e mandalo in firma da qui"
+          >
+            <span aria-hidden>📄</span>
+            <span className="ml-1 hidden sm:inline">Documenti</span>
           </button>
         )}
         {!nascondiExport && (
