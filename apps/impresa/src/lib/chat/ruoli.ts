@@ -666,6 +666,9 @@ export async function statoPushV6(
 export interface RispostaGuidatoV6 {
   ok: boolean;
   error?: string;
+  /* Motivo dell'API in errore ('nessuna', 'fuori_dalla_chat', ...): il client
+   * lo usa per tacere invece di rilanciare (deadlock del debrief guidato). */
+  motivo?: string;
   /* avvia/risposta */
   completa?: boolean;
   step?: number;
@@ -694,7 +697,7 @@ export async function debriefGuidatoV6(
       body: JSON.stringify({ token: matrixToken, roomId, azione, ...extra }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    if (!res.ok || !data || !data.ok) return { ok: false, motivo: (data && data.motivo) || undefined, error: (data && data.error) || `Errore ${res.status}` };
     return data as RispostaGuidatoV6;
   } catch {
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
