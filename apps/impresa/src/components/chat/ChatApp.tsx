@@ -27,6 +27,13 @@ import {
   type TimelineEvent,
 } from '@/lib/chat/matrix';
 import LoginScreen from './LoginScreen';
+import {
+  chiediImpronta,
+  improntaDisponibile,
+  improntaSalvata,
+  registraImpronta,
+  rimuoviImpronta,
+} from '@/lib/chat/biometria';
 import QRCode from 'qrcode';
 import { enablePush, keepGatewayAwake } from '@/lib/chat/push';
 import {
@@ -157,6 +164,11 @@ export default function ChatApp({ initialSession }: Props) {
   /* "Sta scrivendo..." e "Visto": alimentati dagli eventi effimeri del sync. */
   const [staScrivendo, setStaScrivendo] = useState<Record<string, { utenti: string[]; ts: number }>>({});
   const [letture, setLetture] = useState<Record<string, Record<string, number>>>({});
+  /* Serratura con impronta: attiva = credenziale registrata su questo
+   * dispositivo, blocco = l'app aspetta il dito prima di mostrare la chat. */
+  const [improntaAttiva, setImprontaAttiva] = useState(false);
+  const [bloccoImpronta, setBloccoImpronta] = useState(false);
+  const [improntaNegata, setImprontaNegata] = useState(false);
   const clientRef = useRef<V6ChatClient | null>(null);
   const gestoreChiamataRef = useRef<GestoreChiamata | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -168,11 +180,27 @@ export default function ChatApp({ initialSession }: Props) {
   /* Login al rientro: la pagina passa initialSession dal server, che non ha
    * accesso a localStorage e arriva quindi sempre null. Al primo mount nel
    * browser rilegge la sessione salvata: chi rientra nella PWA resta
-   * loggato invece di ritrovarsi la schermata di login. */
+   * loggato invece di ritrovarsi la schermata di login. Se ha attivato
+   * l'impronta, prima di entrare l'app chiede il dito (serratura locale). */
   useEffect(() => {
     if (initialSession) return;
     const salvata = loadSession();
-    if (salvata) setSession(salvata);
+    if (!salvata) return;
+    setSession(salvata);
+    let cancellato = false;
+    (async () => {
+      if (!improntaSalvata()) return;
+      setImprontaAttiva(true);
+      if (await improntaDisponibile()) {
+        if (!cancellato) setBloccoImpronta(true);
+      } else {
+        rimuoviImpronta();
+        if (!cancellato) setImprontaAttiva(false);
+      }
+    })();
+    return () => {
+      cancellato = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1322,6 +1350,53 @@ export default function ChatApp({ initialSession }: Props) {
     setPushState('off');
   }
 
+  /* Il dito passa: si entra. Se l'autenticatore rifiuta, la serratura resta
+   * e mostra il messaggio di riprova (o il ritorno al login con password). */
+  async function handleSbloccaImpronta() {
+    if (await chiediImpronta()) {
+      setBloccoImpronta(false);
+      setImprontaNegata(false);
+    } else {
+      setImprontaNegata(true);
+    }
+  }
+
+  /* Attiva/disattiva lo sblocco con impronta dalle Impostazioni. Ritorna
+   * un messaggio d'errore (o null se andata bene) per il pannello. */
+  async function handleAttivaImpronta(): Promise<string | null> {
+    if (!(await improntaDisponibile())) {
+      return 'Non disponibile su questo dispositivo: serve un sensore di impronta/volto (e connessione sicura).';
+    }
+    try {
+      await registraImpronta();
+      setImprontaAttiva(true);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Registrazione dell\'impronta non riuscita';
+    }
+  }
+
+  function handleRimuoviImpronta() {
+    rimuoviImpronta();
+    setImprontaAttiva(false);
+  }
+
+  /* Serratura: niente chat finche' il dito non passa (o si riparte dal login). */
+  if (session && bloccoImpronta) {
+    return (
+      <SerraturaImpronta
+        negata={improntaNegata}
+        onProva={() => void handleSbloccaImpronta()}
+        onPassword={() => {
+          clearSession();
+          setBloccoImpronta(false);
+          setImprontaNegata(false);
+          setSession(null);
+        }}
+      />
+    );
+  }
+
   if (!session) {
     return <LoginScreen onLoggedIn={setSession} />;
   }
@@ -1686,6 +1761,9 @@ export default function ChatApp({ initialSession }: Props) {
             onCollegaGoogle={() => void handleCollegaGoogle()}
             onRicaricaGoogle={() => void ricaricaGoogle()}
             onScollegaGoogle={() => void handleScollegaGoogle()}
+            improntaAttiva={improntaAttiva}
+            onAttivaImpronta={() => handleAttivaImpronta()}
+            onRimuoviImpronta={handleRimuoviImpronta}
           />
         )}
 
@@ -4537,6 +4615,9 @@ function ImpostazioniDialog({
   onImpostaAvatar,
   onImpostaNome,
   onDisattivaPush,
+  improntaAttiva,
+  onAttivaImpronta,
+  onRimuoviImpronta,
 }: {
   impostazioni: Impostazioni;
   profilo: { nome?: string; avatarUrl?: string };
@@ -4549,6 +4630,9 @@ function ImpostazioniDialog({
   onRicaricaGoogle: () => void;
   onScollegaGoogle: () => void;
   onDisattivaPush?: () => void;
+  improntaAttiva: boolean;
+  onAttivaImpronta: () => Promise<string | null>;
+  onRimuoviImpronta: () => void;
   onChiudi: () => void;
   onSalva: (nuove: Impostazioni) => void;
   onImpostaAvatar: (file: File) => void | Promise<void>;
@@ -4747,6 +4831,31 @@ function ImpostazioniDialog({
           </button>
         )}
 
+        {/* Sblocco con impronta: serratura locale del dispositivo, la sessione
+         * resta valida e il vero controllo dell'identita' resta server-side. */}
+        <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Sblocco con impronta</h3>
+        <div className="mt-2 rounded-xl border border-brand-border p-3">
+          {improntaAttiva ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 text-sm text-brand-text">
+                <div>✅ Attiva</div>
+                <div className="text-xs text-brand-muted">Al rientro l&apos;app chiede il dito invece della password</div>
+              </div>
+              <button type="button" className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs" onClick={onRimuoviImpronta}>
+                Disattiva
+              </button>
+            </div>
+          ) : (
+            <div>
+              <p className="text-xs leading-snug text-brand-muted">
+                Al prossimo rientro l&apos;app chiede il dito (o il volto) prima di mostrare le chat: comodo per te, inutile
+                per chi prende il telefono.
+              </p>
+              <SbloccoImprontaBottone onAttiva={onAttivaImpronta} />
+            </div>
+          )}
+        </div>
+
         {/* G1: Calendario Google personale (sola lettura, token solo sul server). */}
         <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Calendario Google</h3>
         <div className="mt-2 rounded-xl border border-brand-border p-3">
@@ -4794,6 +4903,76 @@ function ImpostazioniDialog({
             Salva
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* Pulsante di attivazione dell'impronta con esito locale (il browser chiede
+ * il dito subito, dentro il gesto del tap). */
+function SbloccoImprontaBottone({ onAttiva }: { onAttiva: () => Promise<string | null> }) {
+  const [stato, setStato] = useState<string | null>(null);
+  const [occupato, setOccupato] = useState(false);
+
+  async function attiva() {
+    setOccupato(true);
+    setStato(null);
+    const errore = await onAttiva();
+    setOccupato(false);
+    setStato(errore || 'Attivata: al prossimo rientro metti il dito ed entri.');
+  }
+
+  return (
+    <div>
+      <button type="button" className="btn-primary mt-2 w-full text-sm" disabled={occupato} onClick={() => void attiva()}>
+        {occupato ? 'Attendi…' : '👆 Attiva lo sblocco con impronta'}
+      </button>
+      {stato && <p className="mt-1 px-1 text-xs leading-snug text-brand-muted">{stato}</p>}
+    </div>
+  );
+}
+
+/* Serratura a tutto schermo: al rientro con sessione salvata e impronta
+ * attiva l'app aspetta il dito. Fallback onesto: ripartire dal login con
+ * la password (la sessione locale viene scartata). */
+function SerraturaImpronta({
+  negata,
+  onProva,
+  onPassword,
+}: {
+  negata: boolean;
+  onProva: () => void;
+  onPassword: () => void;
+}) {
+  return (
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-7 bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4 v6-chat-shell">
+      <div className="flex items-baseline select-none" aria-label="V6 Chat">
+        <span className="v6-letter text-6xl font-black tracking-tight text-white">V</span>
+        <span className="v6-letter text-6xl font-black tracking-tight text-white" style={{ animationDelay: '0.3s' }}>
+          6
+        </span>
+        <span
+          className="v6-letter ml-3 text-4xl font-bold tracking-tight text-violet-600"
+          style={{ animationDelay: '0.6s' }}
+        >
+          Chat
+        </span>
+      </div>
+      <div className="flex h-24 w-24 items-center justify-center rounded-full border border-white/15 bg-white/5 text-5xl">
+        👆
+      </div>
+      <p className="max-w-xs text-center text-sm text-white/70">
+        {negata
+          ? 'Impronta non riconosciuta: riprova, oppure rientra con la password.'
+          : 'Metti il dito per entrare in V6 Chat.'}
+      </p>
+      <div className="flex w-full max-w-xs flex-col gap-2">
+        <button type="button" className="btn-primary w-full" onClick={onProva}>
+          Sblocca con l&apos;impronta
+        </button>
+        <button type="button" className="btn-ghost w-full text-white/70" onClick={onPassword}>
+          Usa la password
+        </button>
       </div>
     </div>
   );
