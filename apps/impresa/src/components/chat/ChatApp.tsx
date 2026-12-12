@@ -14,6 +14,7 @@ import {
   avatarColor,
   clearSession,
   displayName,
+  loadSession,
   formatDay,
   formatTime,
   initials,
@@ -26,6 +27,13 @@ import {
   type TimelineEvent,
 } from '@/lib/chat/matrix';
 import LoginScreen from './LoginScreen';
+import {
+  chiediImpronta,
+  improntaDisponibile,
+  improntaSalvata,
+  registraImpronta,
+  rimuoviImpronta,
+} from '@/lib/chat/biometria';
 import QRCode from 'qrcode';
 import { enablePush, keepGatewayAwake } from '@/lib/chat/push';
 import {
@@ -137,7 +145,6 @@ export default function ChatApp({ initialSession }: Props) {
   const [inoltraMsg, setInoltraMsg] = useState<ChatMessage | null>(null);
   const [sondaggioAperto, setSondaggioAperto] = useState(false);
   const [riassuntoInCorso, setRiassuntoInCorso] = useState(false);
-  const [riservatoFile, setRiservatoFile] = useState<File | null>(null);
   const [riservatoRichiesta, setRiservatoRichiesta] = useState<ChatMessage | null>(null);
   const [profiloAperto, setProfiloAperto] = useState(false);
   const [profilo, setProfilo] = useState<{ nome?: string; avatarUrl?: string }>({});
@@ -157,6 +164,11 @@ export default function ChatApp({ initialSession }: Props) {
   /* "Sta scrivendo..." e "Visto": alimentati dagli eventi effimeri del sync. */
   const [staScrivendo, setStaScrivendo] = useState<Record<string, { utenti: string[]; ts: number }>>({});
   const [letture, setLetture] = useState<Record<string, Record<string, number>>>({});
+  /* Serratura con impronta: attiva = credenziale registrata su questo
+   * dispositivo, blocco = l'app aspetta il dito prima di mostrare la chat. */
+  const [improntaAttiva, setImprontaAttiva] = useState(false);
+  const [bloccoImpronta, setBloccoImpronta] = useState(false);
+  const [improntaNegata, setImprontaNegata] = useState(false);
   const clientRef = useRef<V6ChatClient | null>(null);
   const gestoreChiamataRef = useRef<GestoreChiamata | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -164,6 +176,33 @@ export default function ChatApp({ initialSession }: Props) {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingRef = useRef<{ roomId: string | null; at: number }>({ roomId: null, at: 0 });
   const ricevutaRef = useRef<{ roomId: string; eventId: string } | null>(null);
+
+  /* Login al rientro: la pagina passa initialSession dal server, che non ha
+   * accesso a localStorage e arriva quindi sempre null. Al primo mount nel
+   * browser rilegge la sessione salvata: chi rientra nella PWA resta
+   * loggato invece di ritrovarsi la schermata di login. Se ha attivato
+   * l'impronta, prima di entrare l'app chiede il dito (serratura locale). */
+  useEffect(() => {
+    if (initialSession) return;
+    const salvata = loadSession();
+    if (!salvata) return;
+    setSession(salvata);
+    let cancellato = false;
+    (async () => {
+      if (!improntaSalvata()) return;
+      setImprontaAttiva(true);
+      if (await improntaDisponibile()) {
+        if (!cancellato) setBloccoImpronta(true);
+      } else {
+        rimuoviImpronta();
+        if (!cancellato) setImprontaAttiva(false);
+      }
+    })();
+    return () => {
+      cancellato = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /* Durata della chiamata in corso (pill rossa, tick al secondo). */
   useEffect(() => {
@@ -443,6 +482,26 @@ export default function ChatApp({ initialSession }: Props) {
     }
   }, []);
 
+  const roomIdCorrente = view.kind === 'chat' ? view.roomId : null;
+
+  /* Tasto indietro Android: entrare in chat aggiunge uno stato alla
+   * cronologia, cosi' il back del telefono riapre l'elenco dei tavoli invece
+   * di chiudere la PWA. Se l'uscita e' avvenuta via UI (senza popstate), la
+   * pulizia toglie lo stato residuo dalla cronologia. */
+  useEffect(() => {
+    if (view.kind !== 'chat') return;
+    window.history.pushState({ v6chat: true }, '');
+    const onPopState = () => {
+      setView({ kind: 'tavoli', spaceId: null });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      const stato = window.history.state as { v6chat?: boolean } | null;
+      if (stato && stato.v6chat) window.history.back();
+    };
+  }, [view.kind, roomIdCorrente]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
@@ -518,15 +577,22 @@ export default function ChatApp({ initialSession }: Props) {
 
   /* Risposta a una domanda del debrief guidato: va all'API, che la ripete
    * in chat col token dell'utente (resta nel transcript) e posta la prossima
-   * domanda. Alla fine apre il dialog dell'email di riepilogo. */
-  async function inviaRispostaGuidato(roomId: string, risposta: string) {
-    if (!session) return;
+   * domanda. Alla fine apre il dialog dell'email di riepilogo.
+   * Ritorna true se il messaggio era una risposta (intercettata), false se
+   * l'API non ha nessuna intervista attiva: in quel caso il client tace e
+   * chi ha chiamato lo manda come messaggio normale (niente deadlock). */
+  async function inviaRispostaGuidato(roomId: string, risposta: string): Promise<boolean> {
+    if (!session) return false;
     const res = await debriefGuidatoV6(session.accessToken, roomId, 'risposta', { risposta });
     if (!res.ok) {
+      if (res.motivo === 'nessuna' || res.motivo === 'fuori_dalla_chat' || res.motivo === 'completa' || res.motivo === 'stanza') {
+        return false;
+      }
       setError(res.error || 'Risposta non accettata: riprova tra poco.');
-      return;
+      return true;
     }
     if (res.completa) setEmailDebrief(roomId);
+    return true;
   }
 
   /* Avvia (o riprende) il debrief guidato: il bot posta la prima domanda in chat. */
@@ -549,14 +615,21 @@ export default function ChatApp({ initialSession }: Props) {
     if (view.kind !== 'chat' || !clientRef.current || !body.trim()) return;
     keepGatewayAwake(pushGateway);
     const roomId = view.roomId;
-    /* Debrief guidato: se l'ultimo messaggio della chat e' una domanda del
-     * bot, la risposta non va inviata come messaggio normale: la intercetta
-     * l'API del debrief (la ripete in chat e fa la prossima domanda). */
+    /* Debrief guidato: se nel transcript c'e' una domanda del bot ancora
+     * aperta, il messaggio va intercettato dall'API del debrief (che lo
+     * ripete in chat e fa la prossima domanda). Lo guardo in tutto lo
+     * storico, non solo l'ultimo messaggio: se l'utente ha scritto dopo la
+     * domanda (con un bundle vecchio che non intercettava), il suo testo
+     * resta sotto la domanda e il confronto sull'ultimo messaggio lo
+     * escludeva per sempre. Se l'API non ha nessuna intervista attiva la
+     * risposta torna un messaggio normale (fallback silenzioso). */
     const nonPending = messages.filter((m) => !m.pending);
-    const ultimoMsg = nonPending[nonPending.length - 1];
-    if (ultimoMsg && ultimoMsg.tipo === 'guidato' && ultimoMsg.sender !== clientRef.current.userId) {
-      await inviaRispostaGuidato(roomId, body.trim());
-      return;
+    const ultimaDomanda = [...nonPending]
+      .reverse()
+      .find((m) => m.tipo === 'guidato' && m.sender !== clientRef.current!.userId);
+    if (ultimaDomanda) {
+      const intercettata = await inviaRispostaGuidato(roomId, body.trim());
+      if (intercettata) return;
     }
     void clientRef.current.inviaTyping(roomId, false);
     typingRef.current = { roomId: null, at: 0 };
@@ -1277,6 +1350,53 @@ export default function ChatApp({ initialSession }: Props) {
     setPushState('off');
   }
 
+  /* Il dito passa: si entra. Se l'autenticatore rifiuta, la serratura resta
+   * e mostra il messaggio di riprova (o il ritorno al login con password). */
+  async function handleSbloccaImpronta() {
+    if (await chiediImpronta()) {
+      setBloccoImpronta(false);
+      setImprontaNegata(false);
+    } else {
+      setImprontaNegata(true);
+    }
+  }
+
+  /* Attiva/disattiva lo sblocco con impronta dalle Impostazioni. Ritorna
+   * un messaggio d'errore (o null se andata bene) per il pannello. */
+  async function handleAttivaImpronta(): Promise<string | null> {
+    if (!(await improntaDisponibile())) {
+      return 'Non disponibile su questo dispositivo: serve un sensore di impronta/volto (e connessione sicura).';
+    }
+    try {
+      await registraImpronta();
+      setImprontaAttiva(true);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Registrazione dell\'impronta non riuscita';
+    }
+  }
+
+  function handleRimuoviImpronta() {
+    rimuoviImpronta();
+    setImprontaAttiva(false);
+  }
+
+  /* Serratura: niente chat finche' il dito non passa (o si riparte dal login). */
+  if (session && bloccoImpronta) {
+    return (
+      <SerraturaImpronta
+        negata={improntaNegata}
+        onProva={() => void handleSbloccaImpronta()}
+        onPassword={() => {
+          clearSession();
+          setBloccoImpronta(false);
+          setImprontaNegata(false);
+          setSession(null);
+        }}
+      />
+    );
+  }
+
   if (!session) {
     return <LoginScreen onLoggedIn={setSession} />;
   }
@@ -1641,6 +1761,9 @@ export default function ChatApp({ initialSession }: Props) {
             onCollegaGoogle={() => void handleCollegaGoogle()}
             onRicaricaGoogle={() => void ricaricaGoogle()}
             onScollegaGoogle={() => void handleScollegaGoogle()}
+            improntaAttiva={improntaAttiva}
+            onAttivaImpronta={() => handleAttivaImpronta()}
+            onRimuoviImpronta={handleRimuoviImpronta}
           />
         )}
 
@@ -2896,33 +3019,6 @@ function AzioniMessaggio({
   );
 }
 
-/* Chip delle reazioni sotto la bolla, con toggle. */
-function Reazioni({
-  m,
-  onReagisci,
-}: {
-  m: ChatMessage;
-  onReagisci: (m: ChatMessage, emoji: string) => void;
-}) {
-  if (!m.reazioni || Object.keys(m.reazioni).length === 0) return null;
-  return (
-    <div className={`mt-0.5 flex flex-wrap gap-1 ${m.sender === m.id ? '' : ''}`}>
-      {Object.entries(m.reazioni).map(([emoji, dati]) => (
-        <button
-          key={emoji}
-          onClick={() => onReagisci(m, emoji)}
-          className={`rounded-full border px-1.5 py-0.5 text-[11px] transition ${
-            dati.mioEventId
-              ? 'border-violet-600/50 bg-violet-600/10 text-violet-600'
-              : 'border-brand-border bg-brand-card text-brand-text hover:bg-violet-50'
-          }`}
-        >
-          {emoji} {dati.count > 1 ? dati.count : ''}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /* Gate del debrief: dopo quanti messaggi senza debrief la chat lo propone. */
 const SOGLIA_DEBRIEF = 40;
@@ -3739,7 +3835,7 @@ function ProgrammaMessaggioDialog({
       >
         <h2 className="text-lg font-bold text-violet-900">Programma un messaggio</h2>
         <p className="mt-1 text-sm text-brand-muted">
-          Il bot lo invia in chat all'ora che scegli (precisione a qualche minuto). Utile per i
+          Il bot lo invia in chat all&apos;ora che scegli (precisione a qualche minuto). Utile per i
           promemoria di fine giornata o per riepiloghi a orario prestabilito.
         </p>
         <textarea
@@ -3839,7 +3935,7 @@ function PannelloDispositivi({
         <h2 className="text-lg font-bold text-violet-900">Dispositivi e sessioni</h2>
         <p className="mt-1 text-sm text-brand-muted">
           Tutti i dispositivi collegati al tuo account. Revoca quelli che non riconosci: la sessione
-          revocata perde l'accesso subito.
+          revocata perde l&apos;accesso subito.
         </p>
         {errore && (
           <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{errore}</div>
@@ -4035,7 +4131,7 @@ function QrInvitoDialog({ dati, onChiudi }: { dati: { utente: string; password: 
       >
         <h2 className="text-lg font-bold text-violet-900">Invito pronto</h2>
         <p className="mt-1 text-sm text-brand-muted">
-          Fai scansionare questo QR alla controparte: si apre V6 Chat con l'accesso gia' compilato.
+          Fai scansionare questo QR alla controparte: si apre V6 Chat con l&apos;accesso gia&apos; compilato.
         </p>
         {qr ? (
           <img src={qr} alt="QR di invito" className="mx-auto mt-4 h-56 w-56 rounded-xl border border-brand-border" />
@@ -4519,6 +4615,9 @@ function ImpostazioniDialog({
   onImpostaAvatar,
   onImpostaNome,
   onDisattivaPush,
+  improntaAttiva,
+  onAttivaImpronta,
+  onRimuoviImpronta,
 }: {
   impostazioni: Impostazioni;
   profilo: { nome?: string; avatarUrl?: string };
@@ -4531,6 +4630,9 @@ function ImpostazioniDialog({
   onRicaricaGoogle: () => void;
   onScollegaGoogle: () => void;
   onDisattivaPush?: () => void;
+  improntaAttiva: boolean;
+  onAttivaImpronta: () => Promise<string | null>;
+  onRimuoviImpronta: () => void;
   onChiudi: () => void;
   onSalva: (nuove: Impostazioni) => void;
   onImpostaAvatar: (file: File) => void | Promise<void>;
@@ -4729,6 +4831,31 @@ function ImpostazioniDialog({
           </button>
         )}
 
+        {/* Sblocco con impronta: serratura locale del dispositivo, la sessione
+         * resta valida e il vero controllo dell'identita' resta server-side. */}
+        <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Sblocco con impronta</h3>
+        <div className="mt-2 rounded-xl border border-brand-border p-3">
+          {improntaAttiva ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 text-sm text-brand-text">
+                <div>✅ Attiva</div>
+                <div className="text-xs text-brand-muted">Al rientro l&apos;app chiede il dito invece della password</div>
+              </div>
+              <button type="button" className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs" onClick={onRimuoviImpronta}>
+                Disattiva
+              </button>
+            </div>
+          ) : (
+            <div>
+              <p className="text-xs leading-snug text-brand-muted">
+                Al prossimo rientro l&apos;app chiede il dito (o il volto) prima di mostrare le chat: comodo per te, inutile
+                per chi prende il telefono.
+              </p>
+              <SbloccoImprontaBottone onAttiva={onAttivaImpronta} />
+            </div>
+          )}
+        </div>
+
         {/* G1: Calendario Google personale (sola lettura, token solo sul server). */}
         <h3 className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-muted">Calendario Google</h3>
         <div className="mt-2 rounded-xl border border-brand-border p-3">
@@ -4776,6 +4903,76 @@ function ImpostazioniDialog({
             Salva
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* Pulsante di attivazione dell'impronta con esito locale (il browser chiede
+ * il dito subito, dentro il gesto del tap). */
+function SbloccoImprontaBottone({ onAttiva }: { onAttiva: () => Promise<string | null> }) {
+  const [stato, setStato] = useState<string | null>(null);
+  const [occupato, setOccupato] = useState(false);
+
+  async function attiva() {
+    setOccupato(true);
+    setStato(null);
+    const errore = await onAttiva();
+    setOccupato(false);
+    setStato(errore || 'Attivata: al prossimo rientro metti il dito ed entri.');
+  }
+
+  return (
+    <div>
+      <button type="button" className="btn-primary mt-2 w-full text-sm" disabled={occupato} onClick={() => void attiva()}>
+        {occupato ? 'Attendi…' : '👆 Attiva lo sblocco con impronta'}
+      </button>
+      {stato && <p className="mt-1 px-1 text-xs leading-snug text-brand-muted">{stato}</p>}
+    </div>
+  );
+}
+
+/* Serratura a tutto schermo: al rientro con sessione salvata e impronta
+ * attiva l'app aspetta il dito. Fallback onesto: ripartire dal login con
+ * la password (la sessione locale viene scartata). */
+function SerraturaImpronta({
+  negata,
+  onProva,
+  onPassword,
+}: {
+  negata: boolean;
+  onProva: () => void;
+  onPassword: () => void;
+}) {
+  return (
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-7 bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4 v6-chat-shell">
+      <div className="flex items-baseline select-none" aria-label="V6 Chat">
+        <span className="v6-letter text-6xl font-black tracking-tight text-white">V</span>
+        <span className="v6-letter text-6xl font-black tracking-tight text-white" style={{ animationDelay: '0.3s' }}>
+          6
+        </span>
+        <span
+          className="v6-letter ml-3 text-4xl font-bold tracking-tight text-violet-600"
+          style={{ animationDelay: '0.6s' }}
+        >
+          Chat
+        </span>
+      </div>
+      <div className="flex h-24 w-24 items-center justify-center rounded-full border border-white/15 bg-white/5 text-5xl">
+        👆
+      </div>
+      <p className="max-w-xs text-center text-sm text-white/70">
+        {negata
+          ? 'Impronta non riconosciuta: riprova, oppure rientra con la password.'
+          : 'Metti il dito per entrare in V6 Chat.'}
+      </p>
+      <div className="flex w-full max-w-xs flex-col gap-2">
+        <button type="button" className="btn-primary w-full" onClick={onProva}>
+          Sblocca con l&apos;impronta
+        </button>
+        <button type="button" className="btn-ghost w-full text-white/70" onClick={onPassword}>
+          Usa la password
+        </button>
       </div>
     </div>
   );
@@ -6644,7 +6841,7 @@ function ProgrammaCallDialog({
       >
         <h2 className="text-lg font-bold text-violet-900">Programma una call</h2>
         <p className="mt-1 text-sm text-brand-muted">
-          Fissa l'appuntamento nel calendario (con Meet generato da Google): il bot la annuncia in chat e, mezz'ora dopo
+          Fissa l&apos;appuntamento nel calendario (con Meet generato da Google): il bot la annuncia in chat e, mezz&apos;ora dopo
           la fine, ricorda di fare il debrief.
         </p>
         <label className="mt-4 block text-xs font-semibold uppercase tracking-wide text-brand-muted">Titolo</label>
@@ -6692,7 +6889,7 @@ function ProgrammaCallDialog({
           placeholder="Ordine del giorno, documenti da preparare…"
         />
         <label className="mt-3 block text-xs font-semibold uppercase tracking-wide text-brand-muted">
-          Email cliente per l'invito (facoltative)
+          Email cliente per l&apos;invito (facoltative)
         </label>
         <input
           className="input-field mt-1"
