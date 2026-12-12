@@ -665,14 +665,11 @@ export async function statoPushV6(
 
 export interface RispostaGuidatoV6 {
   ok: boolean;
-  /* Motivo del rifiuto dell'API ('nessuna', 'fuori_dalla_chat', 'completa',
+  /* Motivo dell'API in errore ('nessuna', 'fuori_dalla_chat', 'completa',
    * ...): il client lo usa per capire quando tacere e inviare come messaggio
-   * normale invece di bloccare l'utente. */
+   * normale invece di bloccare l'utente (deadlock del debrief guidato). */
   motivo?: string;
   error?: string;
-  /* Motivo dell'API in errore ('nessuna', 'fuori_dalla_chat', ...): il client
-   * lo usa per tacere invece di rilanciare (deadlock del debrief guidato). */
-  motivo?: string;
   /* avvia/risposta */
   completa?: boolean;
   step?: number;
