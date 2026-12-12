@@ -636,6 +636,23 @@ export function ruoliAssegnabili(ruoloRichiedente: Ruolo): Ruolo[] {
   return [];
 }
 
+/* Elimina chat PER TUTTI (solo superadmin): purge admin della stanza sul
+ * server — la chat sparisce davvero per ogni membro, messaggi compresi.
+ * Diversa dallo swipe "Elimina", che vale solo per chi la usa. */
+export async function eliminaPerTutti(matrixToken: string, roomId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/elimina`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
 /* ─── Notifiche a app chiusa (Web Push) ───────────────────────────────────
  * La chiave VAPID e la gateway non stanno piu' nelle env del frontend: le
  * pubblica l'API (POST /chat/push/chiave), che salva anche l'abbonamento
