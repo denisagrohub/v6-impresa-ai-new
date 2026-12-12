@@ -265,6 +265,8 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|public/|.*\\.(?:png|jpg|jpeg|svg|webp|ico|css|js)$).*)',
+    // myv6sign escluso: e' un redirect verso l'accesso aziende dell'API V6
+    // Sign, fuori dall'autenticazione Odoo (che resterà il passo dopo).
+    '/((?!_next/static|_next/image|favicon.ico|public/|myv6sign|.*\\.(?:png|jpg|jpeg|svg|webp|ico|css|js)$).*)',
   ],
 };
