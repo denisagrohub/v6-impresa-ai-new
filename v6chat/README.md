@@ -174,9 +174,11 @@ Le notifiche a PWA chiusa passano da tre pezzi che funzionano insieme:
 Setup una tantum:
 
 - Genera le chiavi VAPID: `npx web-push generate-vapid-keys` (usarle una sola volta e custodirle: se cambiano, tutte le sottoscrizioni vanno rifatte).
-- Sul servizio Render `v6chat-push-gateway`: `V6CHAT_VAPID_PUBLIC_KEY`, `V6CHAT_VAPID_PRIVATE_KEY`, `V6CHAT_VAPID_SUBJECT` (formato `mailto:...`).
-- Sulla PWA (Vercel o ambiente di deploy): `NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY` (la pubblica) e `NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY` = URL del gateway Render (senza path finale).
+- Sul servizio Render `v6chat-push-gateway`: `V6CHAT_VAPID_PUBLIC_KEY`, `V6CHAT_VAPID_PRIVATE_KEY`, `V6CHAT_VAPID_SUBJECT` (formato `mailto:...`) e `V6CHAT_GATEWAY_TOKEN` (un segreto a piacere: senza, il gateway accetta notifiche da chiunque e lo segnala nei log).
+- Sulla PWA (Vercel o ambiente di deploy): `NEXT_PUBLIC_V6CHAT_VAPID_PUBLIC_KEY` (la pubblica), `NEXT_PUBLIC_V6CHAT_PUSH_GATEWAY` = URL del gateway Render (senza path finale) e `NEXT_PUBLIC_V6CHAT_GATEWAY_TOKEN` = lo stesso segreto del gateway (il client lo appende alla URL del pusher, che Synapse richiama così com'è).
 - Se le env var non sono impostate, la PWA nasconde il bottone e funziona senza notifiche.
+
+**Blindatura del gateway**: le notifiche in ingresso accettano il token via header `X-V6-Gateway-Token` o via query `?v6token=` (confronto timing-safe); dopo 60 richieste al minuto da uno stesso IP il gateway risponde 429. Un endpoint morto segnalato da web-push (404/410) viene rifiutato verso Synapse come da protocollo. Test: `node v6chat/tests/e2e-push-gateway.js`.
 
 ## Note operative
 

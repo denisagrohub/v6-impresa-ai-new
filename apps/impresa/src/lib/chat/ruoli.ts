@@ -670,6 +670,9 @@ export interface RispostaGuidatoV6 {
    * normale invece di bloccare l'utente. */
   motivo?: string;
   error?: string;
+  /* Motivo dell'API in errore ('nessuna', 'fuori_dalla_chat', ...): il client
+   * lo usa per tacere invece di rilanciare (deadlock del debrief guidato). */
+  motivo?: string;
   /* avvia/risposta */
   completa?: boolean;
   step?: number;
