@@ -37,6 +37,9 @@ const nextConfig = {
       // comunicare ai clienti; quando arrivera' il dominio dedicato basta
       // cambiare la destination qui.
       { source: '/myv6sign', destination: 'https://v6-document-api.onrender.com/myv6sign', permanent: false },
+      // Porta diretta alla dashboard: chi ha gia' la sessione atterra sulle
+      // schede V6 Sign, chi non ce l'ha vede la richiesta di accesso.
+      { source: '/gestione', destination: 'https://v6-document-api.onrender.com/?apri=gestione', permanent: false },
     ];
   },
   // PWA documenti V6 (public/app/): i file statici di public/ non hanno
