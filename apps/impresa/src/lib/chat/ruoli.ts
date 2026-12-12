@@ -706,6 +706,47 @@ export async function debriefGuidatoV6(
     return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
   }
 }
+/* Documenti del tavolo: compila e invia alla firma un PDF dalla chat.
+ * Il server crea un invito V6 Sign per parte sullo stesso documento:
+ * l'ordine di firma e' la posizione nell'elenco (parti[0] apre con seq 1,
+ * l'ultima chiude, sbloccata dal gate d'ordine), manda le email e
+ * restituisce l'elenco dei link per parte. La parte che invia puo' usare
+ * io: true (o email 'io'): il server la sostituisce con l'email del registro. */
+export interface DocumentoInviato {
+  ok: boolean;
+  error?: string;
+  nome?: string;
+  totale?: number;
+  scadenza?: number;
+  link?: Array<{ email: string; seq: number; link: string }>;
+}
+
+export async function inviaDocumentoFirma(
+  matrixToken: string,
+  roomId: string,
+  corpo: {
+    modalita: 'tutto_io' | 'per_parti';
+    nome: string;
+    pdfBase64: string;
+    parti: Array<{ email?: string; io?: boolean; campi: string[] }>;
+    giorni?: number;
+    note?: string;
+  },
+): Promise<DocumentoInviato> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/documenti/invia`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, ...corpo }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+    return data as DocumentoInviato;
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 export async function attivaPushV6(
   matrixToken: string,
   sottoscrizione: { endpoint?: string; keys?: Record<string, string> },
