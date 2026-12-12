@@ -319,3 +319,12 @@ body:has(.v6-chat-shell) {
   height: 100%;
   overflow: hidden;
 }
+/* Safe area (richiede viewport-fit=cover, attivo nel layout /chat):
+   su iPhone l'header entra sotto la status bar e il composer finisce
+   sotto il gesture bar della home, lasciando anche una banda chiara
+   sotto. Il padding interna alla shell mette header e composer nelle
+   zone toccabili, e lo sfondo viola copre fino al bordo vetro. */
+.v6-chat-shell {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}

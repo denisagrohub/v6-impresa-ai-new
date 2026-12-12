@@ -25,6 +25,11 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  // viewport-fit cover: con la statusBar black-translucent la PWA disegna
+  // sotto status bar e home indicator; senza cover le env(safe-area-inset-*)
+  // valgono 0 e l'header resta nascosto dietro la status bar (verificato
+  // sul telefono: "non si vede la parte alta" + banda chiara sotto).
+  viewportFit: 'cover',
 };
 
 export default function ChatLayout({ children }: { children: React.ReactNode }) {
