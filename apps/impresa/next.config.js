@@ -32,6 +32,11 @@ const nextConfig = {
     return [
       { source: '/business-plan-pmi', destination: '/business-plan', permanent: true },
       { source: '/business-plan-startup', destination: '/business-plan', permanent: true },
+      // My V6 Sign: l'accesso aziende vive sull'API V6 Sign (stesso dominio
+      // dell'app per il token in localStorage), qui il nome pulito da
+      // comunicare ai clienti; quando arrivera' il dominio dedicato basta
+      // cambiare la destination qui.
+      { source: '/myv6sign', destination: 'https://v6-document-api.onrender.com/myv6sign', permanent: false },
     ];
   },
   // PWA documenti V6 (public/app/): i file statici di public/ non hanno
