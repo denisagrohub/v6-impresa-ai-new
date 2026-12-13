@@ -11,9 +11,9 @@ const MAX_BUCKETS = 10000;
 
 function prune(now: number) {
     if (buckets.size < MAX_BUCKETS) return;
-    for (const [key, bucket] of buckets) {
+    buckets.forEach((bucket, key) => {
         if (bucket.resetAt <= now) buckets.delete(key);
-    }
+    });
 }
 
 export function rateLimit(
