@@ -51,6 +51,8 @@
     .stat { display: inline-block; background: #3a3768; border-radius: 10px; padding: 8px 14px; margin: 4px 8px 4px 0; font-size: .85rem; }
     .stat strong { font-size: 1.05rem; color: #fff; }
     .pill { display: inline-block; background: rgba(99,102,241,.25); color: #c7d2fe; border: 1px solid rgba(99,102,241,.4); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; }
+    .v6-offline { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 99; background: #b06000; color: #fff; border-radius: 12px; padding: 11px 14px; font-size: 13.5px; font-weight: 600; text-align: center; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+    [aria-busy="true"] { opacity: .7; cursor: progress; }
     footer { text-align: center; font-size: 12px; color: #6f6d99; padding: 14px 0 26px; }
   </style>
 </head>
@@ -63,12 +65,15 @@
   </header>
 
   <main>
+    <div id="v6-offline" class="v6-offline" role="status" hidden>⚠️ Sei offline: la console richiede la rete. Riprova quando la connessione torna.</div>
     <section id="login" class="card">
       <h2>Accesso gestore</h2>
-      <label for="login-chiave">Chiave amministratore</label>
-      <input type="password" id="login-chiave" placeholder="V6_ATTEND_ADMIN_KEY" autocomplete="off">
-      <button id="login-invia" class="btn">Entra</button>
-      <div id="login-esito"></div>
+      <form id="login-form">
+        <label for="login-chiave">Chiave amministratore</label>
+        <input type="password" id="login-chiave" placeholder="V6_ATTEND_ADMIN_KEY" autocomplete="off" aria-describedby="login-esito">
+        <button id="login-invia" class="btn" type="submit">Entra</button>
+      </form>
+      <div id="login-esito" role="status" aria-live="polite"></div>
     </section>
 
     <section id="pannello" class="nascosto">
@@ -79,7 +84,7 @@
         <p class="muto" style="margin-top:10px">Le modifiche valgono subito per tutti i partner, senza riavvii né deploy. Quote a 0 = illimitate.</p>
         <div id="piani-editor"></div>
         <button id="piani-salva" class="btn">Salva listino</button>
-        <div id="piani-esito"></div>
+        <div id="piani-esito" role="status" aria-live="polite"></div>
         <p class="muto" id="piani-aggiornato"></p>
       </div>
 
@@ -97,7 +102,7 @@
         <span class="pill">Audit log</span>
         <p class="muto" style="margin-top:10px">Registro amministrativo a catena di hash: ogni azione sensibile è incatenata alla precedente, modificarla romperebbe la catena.</p>
         <button id="audit-aggiorna" class="btn secondario">Aggiorna audit</button>
-        <div id="audit-esito"></div>
+        <div id="audit-esito" role="status" aria-live="polite"></div>
       </div>
     </section>
   </main>
@@ -182,14 +187,14 @@
           + '<td>' + (p.stato === 'attiva' ? '<button class="btn piccolo rosso" data-revoca="' + p.partnerId + '">Revoca</button>' : '<span class="muto">revocata</span>') + '</td></tr>';
       }).join('');
       $('tabella-partner').innerHTML = Dati.partner.length
-        ? '<table><thead><tr><th>Azienda</th><th>Profilo</th><th>Quota mese</th><th>Piano</th><th></th></tr></thead><tbody>' + righePartner + '</tbody></table>'
+        ? '<table><thead><tr><th scope="col">Azienda</th><th scope="col">Profilo</th><th scope="col">Quota mese</th><th scope="col">Piano</th><th scope="col"></th></tr></thead><tbody>' + righePartner + '</tbody></table>'
         : '<p class="muto">Nessuna azienda registrata ancora.</p>';
 
       var righeSess = Dati.sessioni.slice(0, 20).map(function (s) {
         return '<tr><td><code>' + s.id + '</code></td><td>' + s.corso + '</td><td>' + new Date(s.inizioAt).toLocaleString('it-IT') + '</td><td>' + s.status + '</td></tr>';
       }).join('');
       $('tabella-sessioni').innerHTML = righeSess
-        ? '<table><thead><tr><th>ID</th><th>Corso</th><th>Inizio</th><th>Stato</th></tr></thead><tbody>' + righeSess + '</tbody></table>'
+        ? '<table><thead><tr><th scope="col">ID</th><th scope="col">Corso</th><th scope="col">Inizio</th><th scope="col">Stato</th></tr></thead><tbody>' + righeSess + '</tbody></table>'
         : '<p class="muto">Nessuna sessione.</p>';
     }
 
@@ -204,11 +209,12 @@
       }
     });
 
-    $('login-invia').onclick = function () {
+    $('login-form').addEventListener('submit', function (e) {
+      e.preventDefault();
       CHIAVE = $('login-chiave').value.trim();
       if (!CHIAVE) { esito($('login-esito'), 'Inserisci la chiave.', 'err'); return; }
       carica();
-    };
+    });
 
     $('esci').onclick = function () {
       sessionStorage.removeItem('v6at-admin');
@@ -229,7 +235,7 @@
         }).join('');
         esito($('audit-esito'),
           '<p>' + (v.ok ? '<strong style="color:#166534;">Catena integra (' + r.json.totale + ' voci)</strong>' : '<strong style="color:#991b1b;">CATENA ROTTA alla voce ' + v.rottaA + '</strong>') + '</p>'
-          + '<table><thead><tr><th>Quando</th><th>Attore</th><th>Azione</th><th>Dettaglio</th></tr></thead><tbody>' + righe + '</tbody></table>', v.ok ? 'ok' : 'err');
+          + '<table><thead><tr><th scope="col">Quando</th><th scope="col">Attore</th><th scope="col">Azione</th><th scope="col">Dettaglio</th></tr></thead><tbody>' + righe + '</tbody></table>', v.ok ? 'ok' : 'err');
       });
     }
 
@@ -249,6 +255,16 @@
     };
 
     if (CHIAVE) carica();
+  })();
+  </script>
+  <script>
+  /* Stato di rete annunciato subito, non a fine richiesta fallita. */
+  (function () {
+    var b = document.getElementById('v6-offline');
+    function aggiorna() { b.hidden = navigator.onLine; }
+    window.addEventListener('online', aggiorna);
+    window.addEventListener('offline', aggiorna);
+    aggiorna();
   })();
   </script>
 </body>

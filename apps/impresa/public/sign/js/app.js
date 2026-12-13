@@ -1580,6 +1580,7 @@ async function sendSigned() {
   $('done-to').textContent = Array.isArray(res.payload.to) ? res.payload.to.join(', ') : res.payload.to;
   show('view-done');
   status('done-status', '✅ Il documento firmato è stato inviato.', 'ok');
+  if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
   await cacheDel(state.token);
   void checkFinal();
 }

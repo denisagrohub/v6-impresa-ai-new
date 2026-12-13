@@ -6,6 +6,13 @@
   <title>V6 Attend — presenza al corso</title>
   <meta name="description" content="V6 Attend: verifica presenza ai corsi. Il tuo codice corsista è l'unico accesso; le evidenze sono firmate e registrate nella catena.">
   <meta name="theme-color" content="#1e1b4b">
+  <meta property="og:title" content="V6 Attend — presenza certificata ai corsi">
+  <meta property="og:description" content="Rispondi ai checkpoint con una foto e la passkey del telefono: la tua presenza entra in una catena di hash verificabile.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="it_IT">
+  <meta property="og:url" content="https://www.v6impresa.it/attend">
+  <meta property="og:image" content="https://www.v6impresa.it/attend/icons/icon-512.png">
+  <meta name="twitter:card" content="summary">
   <!-- Percorsi ASSOLUTI: /attend viene servita senza barra finale dal rewrite, dove i
        percorsi relativi risolverebbero su /... (404 di manifest e icone). -->
   <link rel="manifest" href="/attend/manifest.webmanifest">
@@ -89,6 +96,13 @@
     .pill { display: inline-block; background: #e0e7ff; color: var(--indigo-dark); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; }
     .note { font-size: 12.5px; color: #7a7aa8; margin-top: 10px; }
     footer { text-align: center; font-size: 12px; color: #9a9ac2; padding: 14px 0 26px; }
+    .v6-offline {
+      position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 99;
+      background: #b06000; color: #fff; border-radius: 12px; padding: 11px 14px;
+      font-size: 13.5px; font-weight: 600; text-align: center;
+      box-shadow: 0 6px 20px rgba(0,0,0,.25);
+    }
+    [aria-busy="true"] { opacity: .7; cursor: progress; }
   </style>
 </head>
 <body>
@@ -99,6 +113,7 @@
   </header>
 
   <main>
+    <div id="v6-offline" class="v6-offline" role="status" hidden>⚠️ Sei offline: la verifica di presenza richiede la rete. Riprova quando la connessione torna.</div>
     <!-- Stato / login corsista -->
     <section id="screen-load">
       <div class="card">
@@ -130,7 +145,7 @@
           <strong>🔑 Associa questo dispositivo</strong>
           <div class="meta">Questa sessione richiede la verifica di identità: registrerai una passkey con Face ID, impronta o PIN. La biometria resta nel telefono: qui arriva solo una firma.</div>
           <button id="btn-bind" class="btn gold">Associa con Face ID / impronta</button>
-          <div id="bind-status" class="status hidden"></div>
+          <div id="bind-status" class="status hidden" role="status" aria-live="polite"></div>
         </div>
 
         <div id="att-prossimo" class="check hidden">
@@ -156,10 +171,10 @@
             <button id="btn-firma-entrata" class="btn">Firma entrata</button>
             <button id="btn-firma-uscita" class="btn gold">Firma uscita</button>
           </div>
-          <p class="muted" id="registro-stato"></p>
+          <p class="muted" id="registro-stato" role="status" aria-live="polite"></p>
         </div>
 
-        <div id="att-badge-wrap" class="hidden" style="text-align:center">
+        <div id="att-badge-wrap" class="hidden" style="text-align:center" role="status" aria-live="polite">
           <span class="badge" id="att-badge"></span>
         </div>
       </div>
@@ -169,13 +184,24 @@
     <section id="screen-errore" class="hidden">
       <div class="card">
         <h2>Impossibile continuare</h2>
-        <p class="muted" id="errore-msg"></p>
+        <p class="muted" id="errore-msg" role="alert" aria-live="assertive"></p>
         <button id="btn-riprova" class="btn ghost">↻ Riprova</button>
       </div>
     </section>
   </main>
 
   <footer>V6 Attend — la tua presenza è protetta: foto, firme e orari entrano in una catena verificabile.</footer>
+
+  <script>
+  /* Stato di rete annunciato subito, non a fine richiesta fallita. */
+  (function () {
+    var b = document.getElementById('v6-offline');
+    function aggiorna() { b.hidden = navigator.onLine; }
+    window.addEventListener('online', aggiorna);
+    window.addEventListener('offline', aggiorna);
+    aggiorna();
+  })();
+  </script>
 
   <script>
   (function () {
@@ -306,9 +332,9 @@
       if (!stato || !stato.prossimo) return Promise.resolve();
       var n = stato.prossimo.n;
       corpo.checkpoint = n;
-      if (btn) btn.disabled = true;
+      if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
       return apiPost('/api/v1/attend/corsista/' + encodeURIComponent(token) + '/evidenza', corpo).then(function (r) {
-        if (btn) btn.disabled = false;
+        if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
         chiudiCamera();
         if (!r.body.ok) {
           $('cam-hint').textContent = (r.body && r.body.error) || 'Invio non riuscito.';
@@ -319,9 +345,10 @@
         $('att-badge').className = cls[0];
         $('att-badge').textContent = cls[1] + ' \u2014 checkpoint ' + n;
         $('att-badge-wrap').classList.remove('hidden');
+        if (esito === 'presente' && navigator.vibrate) navigator.vibrate([30, 40, 60]);
         return carica(token);
       }).catch(function () {
-        if (btn) btn.disabled = false;
+        if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
         $('cam-hint').textContent = 'Rete non disponibile: riprova.';
       });
     }
@@ -400,6 +427,7 @@
           return;
         }
         setStatus('bind-status', 'Passkey registrata: questo dispositivo \u00e8 associato alla tua presenza.', 'ok');
+        if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
         carica(token);
       } catch (e) {
         btn.disabled = false;

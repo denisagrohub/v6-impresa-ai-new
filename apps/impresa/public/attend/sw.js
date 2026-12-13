@@ -3,11 +3,12 @@
  * anche con rete debole, una volta installata. Le API del server (/api/*)
  * non vengono MAI cacheate. */
 
-const CACHE = 'v6-attend-v1';
+const CACHE = 'v6-attend-v2';
 
 const ASSETS = [
   './',
   './index.html',
+  './offline.html',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -40,9 +41,11 @@ self.addEventListener('fetch', (event) => {
         if (response.ok) {
           const clone = response.clone();
           caches.open(CACHE).then((cache) => cache.put('./index.html', clone));
+          return response;
         }
-        return response;
-      }).catch(() => caches.match('./index.html'))
+        /* Il server risponde ma non va bene (es. 5xx): la cache e' meglio di una pagina di errore. */
+        return caches.match('./index.html').then((cached) => cached || response);
+      }).catch(() => caches.match('./offline.html').then((offline) => offline || caches.match('./index.html')))
     );
     return;
   }
