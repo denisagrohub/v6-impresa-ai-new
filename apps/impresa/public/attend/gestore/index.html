@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>V6 Attend — gestore</title>
+  <link rel="manifest" href="/attend/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/attend/icons/icon-192.png">
+  <style>
+    :root { --indigo: #6366f1; --indigo-dark: #4338ca; --gold: #d4af37; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; margin: 0; background: #1e1b4b; color: #e8eaed; min-height: 100vh; }
+    header {
+      background: #14122e; box-shadow: inset 0 -2px 0 var(--gold);
+      padding: 14px 18px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    header img { width: 34px; height: 34px; border-radius: 8px; }
+    header .brand { font-size: 19px; font-weight: 700; letter-spacing: .02em; color: #fff; }
+    header .brand em { color: var(--gold); font-style: normal; }
+    header h1 { font-size: 15px; font-weight: 500; opacity: .85; margin: 0; }
+    header button { margin-left: auto; margin-top: 0; width: auto; }
+    main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
+    .card { background: #26234f; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; padding: 20px; margin: 14px 0; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+    .card h2 { font-size: 17px; margin: 0 0 12px; color: #fff; }
+    label { display: block; font-size: 13.5px; color: #a5a3c4; margin: 10px 0 4px; }
+    input, select { width: 100%; padding: 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; font-size: 15px; background: #1e1b4b; color: #e8eaed; }
+    :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+    .btn {
+      border: 0; border-radius: 10px; padding: 11px 18px; font-size: 15px; min-height: 44px;
+      font-weight: 600; cursor: pointer; margin-top: 12px; width: 100%;
+      background: linear-gradient(135deg, var(--indigo), var(--indigo-dark)); color: #fff;
+      box-shadow: 0 2px 8px rgba(0,0,0,.3); transition: transform .12s, opacity .12s;
+    }
+    .btn:hover:not(:disabled) { transform: translateY(-1px); }
+    .btn:disabled { opacity: .55; cursor: default; }
+    .btn.secondario { background: #3a3768; color: #e8eaed; box-shadow: none; }
+    .btn.rosso { background: #b3261e; }
+    .btn.piccolo { padding: 6px 12px; font-size: .8rem; margin-top: 0; min-height: 0; width: auto; }
+    .status { border-radius: 10px; padding: 11px 13px; font-size: 14px; margin-top: 10px; }
+    .status.err { background: #5c1a17; color: #f6aea9; }
+    .status.ok { background: #1e3a27; color: #a8dab5; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid rgba(255,255,255,.08); vertical-align: middle; }
+    th { color: #a5a3c4; font-weight: 600; }
+    .muto { color: #a5a3c4; font-size: .83rem; }
+    .nascosto { display: none; }
+    .piano-riga { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; align-items: end; border-top: 1px solid rgba(255,255,255,.06); padding: 12px 0; }
+    .piano-riga input[type=checkbox] { width: auto; }
+    .piano-nome { font-weight: 700; color: #fff; }
+    .stat { display: inline-block; background: #3a3768; border-radius: 10px; padding: 8px 14px; margin: 4px 8px 4px 0; font-size: .85rem; }
+    .stat strong { font-size: 1.05rem; color: #fff; }
+    .pill { display: inline-block; background: rgba(99,102,241,.25); color: #c7d2fe; border: 1px solid rgba(99,102,241,.4); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; }
+    footer { text-align: center; font-size: 12px; color: #6f6d99; padding: 14px 0 26px; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="/attend/icons/mark-192.png" alt="Logo V6">
+    <div class="brand">V6 <em>Attend</em></div>
+    <h1>Gestore proprietario</h1>
+    <button id="esci" class="btn secondario nascosto">Esci</button>
+  </header>
+
+  <main>
+    <section id="login" class="card">
+      <h2>Accesso gestore</h2>
+      <label for="login-chiave">Chiave amministratore</label>
+      <input type="password" id="login-chiave" placeholder="V6_ATTEND_ADMIN_KEY" autocomplete="off">
+      <button id="login-invia" class="btn">Entra</button>
+      <div id="login-esito"></div>
+    </section>
+
+    <section id="pannello" class="nascosto">
+      <div class="card" id="card-stats"></div>
+
+      <div class="card">
+        <span class="pill">Listino (piani e quote)</span>
+        <p class="muto" style="margin-top:10px">Le modifiche valgono subito per tutti i partner, senza riavvii né deploy. Quote a 0 = illimitate.</p>
+        <div id="piani-editor"></div>
+        <button id="piani-salva" class="btn">Salva listino</button>
+        <div id="piani-esito"></div>
+        <p class="muto" id="piani-aggiornato"></p>
+      </div>
+
+      <div class="card">
+        <span class="pill">Aziende registrate</span>
+        <div id="tabella-partner" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card">
+        <span class="pill">Sessioni recenti</span>
+        <div id="tabella-sessioni" style="margin-top:10px"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>V6 Attend — console del gestore proprietario.</footer>
+
+  <script>
+  (function () {
+    'use strict';
+    var API_DEFAULT = 'https://v6-document-api.onrender.com';
+    function apiBase() {
+      try {
+        var custom = (localStorage.getItem('v6-attend-api') || '').trim().replace(/\/+$/, '');
+        if (custom) return custom;
+      } catch (_) {}
+      return API_DEFAULT;
+    }
+    var CHIAVE = sessionStorage.getItem('v6at-admin') || '';
+    var Dati = null;
+
+    function $(id) { return document.getElementById(id); }
+    function mostra(elt, attivo) { elt.classList.toggle('nascosto', !attivo); }
+    function esito(elt, testo, classe) { elt.innerHTML = '<div class="status ' + classe + '">' + testo + '</div>'; }
+
+    function chiama(metodo, percorso, corpo) {
+      var opzioni = { method: metodo, headers: { 'Authorization': 'Bearer ' + CHIAVE } };
+      if (corpo !== undefined) {
+        opzioni.headers['Content-Type'] = 'application/json';
+        opzioni.body = JSON.stringify(corpo);
+      }
+      return fetch(apiBase() + '/api/v1/attend' + percorso, opzioni).then(function (r) {
+        return r.json().then(function (j) { return { stato: r.status, json: j }; });
+      });
+    }
+
+    function carica() {
+      chiama('GET', '/admin').then(function (r) {
+        if (!r.json || !r.json.ok) {
+          sessionStorage.removeItem('v6at-admin');
+          CHIAVE = '';
+          esito($('login-esito'), (r.json && r.json.error) || 'Chiave non valida.', 'err');
+          mostra($('pannello'), false);
+          mostra($('esci'), false);
+          return;
+        }
+        sessionStorage.setItem('v6at-admin', CHIAVE);
+        Dati = r.json;
+        disegna();
+      });
+    }
+
+    function disegna() {
+      mostra($('login'), false);
+      mostra($('pannello'), true);
+      mostra($('esci'), true);
+
+      var attive = Dati.partner.filter(function (p) { return p.stato === 'attiva'; }).length;
+      $('card-stats').innerHTML =
+        '<span class="stat">Aziende attive: <strong>' + attive + '</strong></span>'
+        + '<span class="stat">Sessioni totali: <strong>' + Dati.sessioni.length + '</strong></span>'
+        + '<span class="stat">Partner env: <strong>' + Dati.partnerEnv.length + '</strong></span>';
+
+      $('piani-aggiornato').textContent = 'Listino aggiornato il ' + new Date(Dati.pianiAggiornatiIl).toLocaleString('it-IT');
+      $('piani-editor').innerHTML = Dati.piani.map(function (p, i) {
+        return '<div class="piano-riga">'
+          + '<div><div class="piano-nome">' + p.nome + '</div><div class="muto">' + p.id + '</div></div>'
+          + '<div><label>Sessioni/mese (0=illim.)</label><input type="number" min="0" id="piano-' + i + '-sessioni" value="' + p.sessioniMese + '"></div>'
+          + '<div><label>Corsisti max (0=illim.)</label><input type="number" min="0" id="piano-' + i + '-corsisti" value="' + p.corsistiMax + '"></div>'
+          + '<div><label>Verifica identità</label><input type="checkbox" id="piano-' + i + '-identita"' + (p.verificaIdentita ? ' checked' : '') + '></div>'
+          + '</div>';
+      }).join('');
+
+      var righePartner = Dati.partner.map(function (p) {
+        var opzioni = Dati.piani.map(function (x) {
+          return '<option value="' + x.id + '"' + (x.id === p.piano ? ' selected' : '') + '>' + x.id + '</option>';
+        }).join('');
+        var quotaTxt = p.quota.limite === 0 ? p.quota.usate + ' (illim.)' : p.quota.usate + '/' + p.quota.limite;
+        return '<tr><td>' + p.azienda + '<br><span class="muto">' + p.email + '</span></td>'
+          + '<td>' + p.profilo + '</td>'
+          + '<td>' + quotaTxt + '</td>'
+          + '<td><select id="piano-partner-' + p.partnerId + '">' + opzioni + '</select> <button class="btn piccolo secondario" data-piano="' + p.partnerId + '">OK</button></td>'
+          + '<td>' + (p.stato === 'attiva' ? '<button class="btn piccolo rosso" data-revoca="' + p.partnerId + '">Revoca</button>' : '<span class="muto">revocata</span>') + '</td></tr>';
+      }).join('');
+      $('tabella-partner').innerHTML = Dati.partner.length
+        ? '<table><thead><tr><th>Azienda</th><th>Profilo</th><th>Quota mese</th><th>Piano</th><th></th></tr></thead><tbody>' + righePartner + '</tbody></table>'
+        : '<p class="muto">Nessuna azienda registrata ancora.</p>';
+
+      var righeSess = Dati.sessioni.slice(0, 20).map(function (s) {
+        return '<tr><td><code>' + s.id + '</code></td><td>' + s.corso + '</td><td>' + new Date(s.inizioAt).toLocaleString('it-IT') + '</td><td>' + s.status + '</td></tr>';
+      }).join('');
+      $('tabella-sessioni').innerHTML = righeSess
+        ? '<table><thead><tr><th>ID</th><th>Corso</th><th>Inizio</th><th>Stato</th></tr></thead><tbody>' + righeSess + '</tbody></table>'
+        : '<p class="muto">Nessuna sessione.</p>';
+    }
+
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t && t.dataset && t.dataset.piano) {
+        var sel = $('piano-partner-' + t.dataset.piano);
+        if (sel) chiama('POST', '/admin/partner/' + t.dataset.piano + '/piano', { piano: sel.value }).then(function (r) { if (r.json.ok) carica(); });
+      }
+      if (t && t.dataset && t.dataset.revoca) {
+        chiama('POST', '/admin/partner/' + t.dataset.revoca + '/revoca', {}).then(function (r) { if (r.json.ok) carica(); });
+      }
+    });
+
+    $('login-invia').onclick = function () {
+      CHIAVE = $('login-chiave').value.trim();
+      if (!CHIAVE) { esito($('login-esito'), 'Inserisci la chiave.', 'err'); return; }
+      carica();
+    };
+
+    $('esci').onclick = function () {
+      sessionStorage.removeItem('v6at-admin');
+      CHIAVE = '';
+      mostra($('pannello'), false);
+      mostra($('esci'), false);
+      mostra($('login'), true);
+    };
+
+    $('piani-salva').onclick = function () {
+      var corpo = {};
+      Dati.piani.forEach(function (p, i) {
+        corpo[p.id] = {
+          sessioniMese: Math.max(0, parseInt($('piano-' + i + '-sessioni').value, 10) || 0),
+          corsistiMax: Math.max(0, parseInt($('piano-' + i + '-corsisti').value, 10) || 0),
+          verificaIdentita: $('piano-' + i + '-identita').checked
+        };
+      });
+      chiama('POST', '/admin/impostazioni', { piani: corpo }).then(function (r) {
+        esito($('piani-esito'), r.json.ok ? 'Listino salvato: vale subito per tutti.' : (r.json.error || 'Errore'), r.json.ok ? 'ok' : 'err');
+        if (r.json.ok) carica();
+      });
+    };
+
+    if (CHIAVE) carica();
+  })();
+  </script>
+</body>
+</html>
