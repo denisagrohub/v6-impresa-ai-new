@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isOdooEnabled, SYSTEM_CONFIG } from '@/config/system';
+import { applyRateLimit } from '@/lib/rate-limit';
 
 // 08/10/2026 (C-security-lead-public-bis): proxy per salvare dati dal
 // form pubblico /lead/<id>/edit. Inoltra X-Lead-Token come il backend
@@ -15,6 +16,8 @@ export async function PUT(
   if (!leadToken) {
     return NextResponse.json({ error: 'Token mancante' }, { status: 401 });
   }
+  const limited = applyRateLimit(request, 'lead-public', 30, 5 * 60 * 1000);
+  if (!limited.ok) return limited.response;
   try {
     const body = await request.json().catch(() => ({}));
     const base = (SYSTEM_CONFIG.ODOO.URL || '').replace(/\/$/, '');

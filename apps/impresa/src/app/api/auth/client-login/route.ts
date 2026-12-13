@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { applyRateLimit } from '@/lib/rate-limit';
 import fs from 'fs';
 import path from 'path';
 
@@ -24,6 +25,8 @@ function ensureUsersFile() {
 }
 
 export async function POST(request: NextRequest) {
+    const limited = applyRateLimit(request, 'client-login', 10, 5 * 60 * 1000);
+    if (!limited.ok) return limited.response;
     try {
         const { email, password } = await request.json();
 

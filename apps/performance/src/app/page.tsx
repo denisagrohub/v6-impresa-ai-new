@@ -120,6 +120,13 @@ export default function Home() {
               <li className="flex gap-3">
                 <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-hidden="true" />
                 <span>
+                  <strong>V6 Agenti</strong> è il primo verticale in sviluppo attivo: portale per
+                  una rete di agenti nazionali con fee, tracciamento email e documenti.
+                </span>
+              </li>
+              <li className="flex gap-3">
+                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-hidden="true" />
+                <span>
                   Il sistema è in costruzione: non è ancora un prodotto finito né una soluzione
                   pronta per tutti i settori.
                 </span>

@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_agent_commercial_list" model="ir.ui.view">
+        <field name="name">erpv6.agent.commercial.list</field>
+        <field name="model">erpv6.agent.commercial</field>
+        <field name="arch" type="xml">
+            <list decoration-success="stato=='attivo'" decoration-muted="stato=='cessato'">
+                <field name="codice"/>
+                <field name="partner_id"/>
+                <field name="zona" optional="show"/>
+                <field name="commissione_pct" optional="show"/>
+                <field name="stato" widget="badge"/>
+                <field name="referral_count" string="Segnalazioni" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_agent_commercial_form" model="ir.ui.view">
+        <field name="name">erpv6.agent.commercial.form</field>
+        <field name="model">erpv6.agent.commercial</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_attiva" string="Attiva" type="object" class="oe_highlight"
+                            invisible="stato not in ('candidato', 'sospeso')"/>
+                    <button name="action_sospendi" string="Sospendi" type="object"
+                            invisible="stato != 'attivo'"/>
+                    <button name="action_cessato" string="Cessa" type="object"
+                            invisible="stato not in ('attivo', 'sospeso')"/>
+                    <field name="stato" widget="statusbar" statusbar_visible="candidato,attivo,sospeso"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_referrals" type="object" class="oe_stat_button" icon="fa-handshake-o">
+                            <field name="referral_count" widget="statinfo" string="Segnalazioni"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Cessato" bg_color="text-bg-danger" invisible="stato != 'cessato'"/>
+                    <group>
+                        <group string="Anagrafica">
+                            <field name="codice" readonly="1"/>
+                            <field name="partner_id" readonly="stato != 'candidato'"/>
+                            <field name="zona"/>
+                            <field name="stato" invisible="1"/>
+                        </group>
+                        <group string="Condizioni commerciali">
+                            <field name="commissione_pct"/>
+                            <field name="portal_user_id"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Segnalazioni">
+                            <field name="referral_ids" readonly="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="relation_id"/>
+                                    <field name="commissione_pct"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_referral_list_add_agent" model="ir.ui.view">
+        <field name="name">erpv6.referral.list.agent</field>
+        <field name="model">erpv6.referral</field>
+        <field name="inherit_id" ref="erpv6_referral.view_referral_list"/>
+        <field name="arch" type="xml">
+            <field name="segnalante_partner_id" position="after">
+                <field name="agent_id" optional="hide"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="action_agent_commercial" model="ir.actions.act_window">
+        <field name="name">Agenti</field>
+        <field name="res_model">erpv6.agent.commercial</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_v6_agenti_root"
+              name="V6 Agenti"
+              sequence="45"
+              groups="erpv6_agent_portal.group_agent_admin"/>
+
+    <menuitem id="menu_agent_commercial"
+              name="Agenti"
+              parent="menu_v6_agenti_root"
+              action="action_agent_commercial"
+              sequence="10"/>
+
+</odoo>

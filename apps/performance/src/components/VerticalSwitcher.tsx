@@ -12,6 +12,24 @@ interface Vertical {
 
 const verticals: Vertical[] = [
   {
+    id: 'agenti',
+    label: 'V6 Agenti',
+    tagline: 'Rete agenti sul territorio: segnalazioni, fee e documenti in un unico portale.',
+    fields: ['Portale agente', 'Fee e liquidazioni', 'Tracciamento email', 'Documenti e firme'],
+  },
+  {
+    id: 'milking',
+    label: 'V6 Milking',
+    tagline: 'Caseificio e gestione stalla: latte, mandria e produzione sotto controllo.',
+    fields: ['Registrazioni mungitura', 'Gestione mandria', 'Qualità latte', 'Produzione caseificio'],
+  },
+  {
+    id: 'agriweb',
+    label: 'V6 Agriweb',
+    tagline: 'La parte commerciale dell’azienda agricola: clienti, ordini e filiera.',
+    fields: ['Clienti e preventivi', 'Ordini e consegne', 'Filiera e tracciabilità', 'Fatturazione'],
+  },
+  {
     id: 'carrozzeria',
     label: 'Carrozzeria',
     tagline: 'Preventivi, ricambi e tempi di officina in un unico posto.',
