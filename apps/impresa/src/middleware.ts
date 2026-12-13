@@ -265,9 +265,11 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // myv6sign e gestione esclusi: sono le porte verso l'accesso aziende
-    // dell'API V6 Sign, fuori dall'autenticazione Odoo (che sara' il passo
-    // successivo: quando sara' SSO si togliero' queste esclusioni).
-    '/((?!_next/static|_next/image|favicon.ico|public/|myv6sign|gestione|.*\\.(?:png|jpg|jpeg|svg|webp|ico|css|js)$).*)',
+    // myv6sign, gestione e attend* esclusi: sono le porte verso l'accesso
+    // aziende delle API V6 Sign e V6 Attend, fuori dall'autenticazione Odoo
+    // (che sara' il passo successivo: quando sara' SSO si togliero' queste
+    // esclusioni). attend-matcha anche i suffissi -registrazione/-gestione,
+    // nell'app non esistono altre rotte che iniziano per "attend".
+    '/((?!_next/static|_next/image|favicon.ico|public/|myv6sign|gestione|attend|.*\\.(?:png|jpg|jpeg|svg|webp|ico|css|js)$).*)',
   ],
 };

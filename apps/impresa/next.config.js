@@ -41,6 +41,15 @@ const nextConfig = {
       // /dashboard sul server API: solo KPI, archivio e libreria, non l'app
       // generale). Chi non ha la sessione viene riportato a /myv6sign.
       { source: '/gestione', destination: 'https://v6-document-api.onrender.com/dashboard', permanent: false },
+      // V6 Attend: stessa convenzione di V6 Sign. Le pagine reali vivono
+      // sull'API (v6-document-api, merge PR #45), qui solo i nomi puliti da
+      // comunicare alle aziende: /attend apre la pagina di ingresso con le
+      // quattro porte (registrazione, dashboard azienda, gestore, PWA
+      // corsista), /attend-registrazione e /attend-gestione sono le scorciatoie
+      // dirette alle due aree d'uso quotidiano.
+      { source: '/attend', destination: 'https://v6-document-api.onrender.com/', permanent: false },
+      { source: '/attend-registrazione', destination: 'https://v6-document-api.onrender.com/attend-registrazione', permanent: false },
+      { source: '/attend-gestione', destination: 'https://v6-document-api.onrender.com/dashboard-attend', permanent: false },
     ];
   },
   // PWA documenti V6 (public/app/): i file statici di public/ non hanno
