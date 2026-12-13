@@ -41,13 +41,11 @@ const nextConfig = {
       // /dashboard sul server API: solo KPI, archivio e libreria, non l'app
       // generale). Chi non ha la sessione viene riportato a /myv6sign.
       { source: '/gestione', destination: 'https://v6-document-api.onrender.com/dashboard', permanent: false },
-      // V6 Attend: stessa convenzione di V6 Sign. Le pagine reali vivono
-      // sull'API (v6-document-api, merge PR #45), qui solo i nomi puliti da
-      // comunicare alle aziende: /attend apre la pagina di ingresso con le
-      // quattro porte (registrazione, dashboard azienda, gestore, PWA
-      // corsista), /attend-registrazione e /attend-gestione sono le scorciatoie
-      // dirette alle due aree d'uso quotidiano.
-      { source: '/attend', destination: 'https://v6-document-api.onrender.com/', permanent: false },
+      // V6 Attend: stessa convenzione di V6 Sign. La PWA corsista vive qui
+      // (public/attend/, come public/sign/); la verifica passkey sul server
+      // accetta anche questa origine tramite V6_ATTEND_ORIGIN multi-origine.
+      // Le pagine aziende/gestore restano sull'API (v6-document-api): qui solo
+      // i nomi puliti da comunicare, /attend-registrazione e /attend-gestione.
       { source: '/attend-registrazione', destination: 'https://v6-document-api.onrender.com/attend-registrazione', permanent: false },
       { source: '/attend-gestione', destination: 'https://v6-document-api.onrender.com/dashboard-attend', permanent: false },
     ];
@@ -64,6 +62,9 @@ const nextConfig = {
       // dell'email di invito punta a /sign/#invito=<token>, qui si risolve
       // l'indice di cartella come per /app.
       { source: '/sign', destination: '/sign/index.html' },
+      // V6 Attend (public/attend/): PWA corsista per la verifica presenza ai
+      // corsi, come /sign si risolve l'indice di cartella.
+      { source: '/attend', destination: '/attend/index.html' },
     ];
   },
 }
