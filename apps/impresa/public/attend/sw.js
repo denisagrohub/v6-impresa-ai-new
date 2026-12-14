@@ -3,7 +3,7 @@
  * anche con rete debole, una volta installata. Le API del server (/api/*)
  * non vengono MAI cacheate. */
 
-const CACHE = 'v6-attend-v2';
+const CACHE = 'v6-attend-v3';
 
 const ASSETS = [
   './',
