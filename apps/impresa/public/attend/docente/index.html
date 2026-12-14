@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>V6 Attend — schermo docente</title>
+  <meta name="description" content="Schermo del docente: proietta il numero della sfida anti-proxy in aula e firma il registro del corso.">
+  <meta name="theme-color" content="#1e1b4b">
+  <link rel="manifest" href="/attend/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/attend/icons/icon-192.png">
+  <link rel="stylesheet" href="/v6/ui.css">
+  <style>
+    /* Differenze di pagina: proiezione del numero e firma del registro. */
+    main { max-width: 760px; }
+    .target-box {
+      border-radius: 20px; padding: 34px 20px; text-align: center; margin: 14px 0;
+      background: linear-gradient(160deg, var(--indigo-dark), var(--ink));
+      box-shadow: 0 10px 34px rgba(30,27,75,.35);
+    }
+    .target-box .etichetta { color: #c7c7ea; font-size: 14px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+    .target-num {
+      font-size: clamp(96px, 28vw, 220px); font-weight: 900; line-height: 1.05; color: var(--gold);
+      text-shadow: 0 8px 40px rgba(0,0,0,.5);
+    }
+    .target-box .countdown { color: #fff; font-size: 20px; font-weight: 800; margin-top: 8px; }
+    .target-box .countdown.scaduta { color: #fca5a5; }
+    .target-box .origine { color: #a5a3c4; font-size: 12.5px; margin-top: 10px; }
+    .target-box.pieno { outline: 3px solid var(--gold); outline-offset: 4px; }
+    .prossimo {
+      border: 1px dashed #b9b9e2; border-radius: 14px; padding: 14px; text-align: center;
+      color: var(--muto); font-size: 14px; margin: 12px 0; background: #fafaff;
+    }
+    .momenti { display: flex; flex-wrap: wrap; gap: 8px; }
+    .momenti .btn { width: auto; flex: 1 1 auto; margin-top: 6px; padding: 10px 12px; font-size: 13.5px; }
+    .momenti .btn.firmato { background: #dcfce7; color: var(--ok); box-shadow: none; cursor: default; }
+    .sfida-badge { display: inline-block; background: #fef7e0; color: var(--warn); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="/attend/icons/mark-192.png" alt="Logo V6">
+    <div class="brand">V6 <em>Attend</em> · docente</div>
+    <div class="tag">Sfida in aula e firma del registro</div>
+  </header>
+
+  <div id="v6-offline" class="v6-offline" role="status" hidden>⚠️ Sei offline: lo schermo docente richiede la rete.</div>
+
+  <main>
+    <!-- Accesso con token docente -->
+    <section id="screen-login">
+      <div class="card">
+        <span class="pill">Schermo docente</span>
+        <h2 style="margin-top:10px">Proietta la sfida, firma il registro</h2>
+        <p class="muted">Inserisci il token docente della sessione (arriva insieme ai codici corsista, inizia con <code>v6atd_</code>). Questo schermo mostra il numero della sfida da proiettare in aula e ti fa firmare il registro.</p>
+        <label class="meta" for="doc-token"><b>Token docente</b></label>
+        <input id="doc-token" type="password" placeholder="v6atd_…" autocomplete="off">
+        <button id="btn-doc" class="btn">Entra</button>
+        <p class="status err hidden" id="login-err" role="alert"></p>
+        <p class="note">Tieni questo schermo collegato al proiettore: i corsisti hanno poco tempo per premere il numero giusto nell'app.</p>
+      </div>
+    </section>
+
+    <!-- Schermo di proiezione -->
+    <section id="screen-doc" class="hidden">
+      <div class="card">
+        <span class="pill" id="doc-pill">Sessione</span>
+        <span class="sfida-badge" id="doc-modalita" style="margin-left:6px"></span>
+
+        <div id="sfida-box" class="target-box hidden" aria-live="assertive">
+          <div class="etichetta">Checkpoint <span id="sfida-n"></span> — numero da mostrare in aula</div>
+          <div class="target-num" id="sfida-target">–</div>
+          <div class="countdown" id="sfida-countdown"></div>
+          <div class="origine" id="sfida-origine"></div>
+        </div>
+
+        <div id="sfida-prossimo" class="prossimo hidden"></div>
+
+        <div class="row">
+          <button id="btn-apri" class="btn gold">▶️ Apri un round di sfida adesso</button>
+        </div>
+        <p class="muted" id="sfida-stato" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="card">
+        <strong>✍️ Firma del registro</strong>
+        <div class="meta">L'ordine del registro non si salta: firma i momenti in sequenza.</div>
+        <div class="momenti" id="doc-momenti"></div>
+        <p class="muted" id="firma-stato" role="status" aria-live="polite"></p>
+      </div>
+
+      <div style="text-align:center">
+        <button id="btn-esci" class="btn ghost small">Esci</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>V6 Attend — la sfida numero prova che chi risponde è in aula, con il telefono in mano.</footer>
+
+  <script>
+  (function () {
+    'use strict';
+
+    var API_DEFAULT = 'https://v6-document-api.onrender.com';
+    function apiBase() {
+      try {
+        var custom = (localStorage.getItem('v6-attend-api') || '').trim().replace(/\/+$/, '');
+        if (custom) return custom;
+      } catch (_) {}
+      return API_DEFAULT;
+    }
+
+    var MOMENTI = ['entrata', 'inizio', 'pausa_entrata', 'pausa_uscita', 'uscita'];
+    var ETICHETTE = { entrata: 'Entrata', inizio: 'Inizio corso', pausa_entrata: 'Rientro pausa', pausa_uscita: 'Inizio pausa', uscita: 'Uscita' };
+
+    var token = '';
+    var firmati = {};
+
+    function $(id) { return document.getElementById(id); }
+
+    function apiGet(p) {
+      return fetch(apiBase() + p).then(function (r) { return r.json().then(function (j) { return j; }); });
+    }
+    function apiPost(p, corpo) {
+      return fetch(apiBase() + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo || {}) })
+        .then(function (r) { return r.json().then(function (j) { return j; }); });
+    }
+
+    function mostra(id) {
+      $('screen-login').classList.toggle('hidden', id !== 'login');
+      $('screen-doc').classList.toggle('hidden', id !== 'doc');
+    }
+
+    function errore(msg) {
+      var e = $('login-err');
+      e.textContent = msg;
+      e.classList.remove('hidden');
+    }
+
+    function entra() {
+      var t = $('doc-token').value.trim();
+      if (!t) { errore('Inserisci il token docente.'); return; }
+      $('btn-doc').disabled = true;
+      apiGet('/api/v1/attend/docente/' + encodeURIComponent(t) + '/sfida').then(function (r) {
+        $('btn-doc').disabled = false;
+        if (!r.ok) { errore((r.error) || 'Token docente non valido.'); return; }
+        token = t;
+        try { localStorage.setItem('v6attend_docente', t); } catch (_) {}
+        $('login-err').classList.add('hidden');
+        mostra('doc');
+        disegnaMomenti();
+        aggiorna();
+      }).catch(function () { $('btn-doc').disabled = false; errore('Rete non disponibile: riprova.'); });
+    }
+
+    function fmt(ts) { return new Date(ts).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); }
+
+    function disegnaMomenti() {
+      var box = $('doc-momenti');
+      box.innerHTML = '';
+      MOMENTI.forEach(function (m) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn' + (firmati[m] ? ' firmato' : '');
+        b.textContent = ETICHETTE[m] + (firmati[m] ? ' ✓' : '');
+        b.disabled = !!firmati[m];
+        b.addEventListener('click', function () { firma(m, b); });
+        box.appendChild(b);
+      });
+    }
+
+    function firma(momento, btn) {
+      btn.disabled = true;
+      apiPost('/api/v1/attend/docente/' + encodeURIComponent(token) + '/firma', { momento: momento }).then(function (r) {
+        if (!r.ok) {
+          if (r.codice === 'momento_gia_firmato') firmati[momento] = true;
+          $('firma-stato').textContent = r.error || 'Firma non riuscita.';
+          disegnaMomenti();
+          return;
+        }
+        firmati[momento] = true;
+        $('firma-stato').textContent = 'Firma "' + ETICHETTE[momento] + '" registrata alle ' + fmt(Date.now()) + '.';
+        if (navigator.vibrate) navigator.vibrate(30);
+        disegnaMomenti();
+      }).catch(function () { btn.disabled = false; $('firma-stato').textContent = 'Rete non disponibile: riprova.'; });
+    }
+
+    function disegnaSfida(sfida, modalita, serverTs) {
+      var box = $('sfida-box');
+      var pross = $('sfida-prossimo');
+      if (!sfida) {
+        box.classList.add('hidden');
+        pross.classList.add('hidden');
+        $('sfida-stato').textContent = modalita === 'off'
+          ? 'La sfida numero è disattivata per questa sessione.'
+          : 'Nessun round attivo: i round si aprono quando lo avvii tu o al checkpoint programmato.';
+        return;
+      }
+      var attiva = sfida.attiva !== false && serverTs <= sfida.scadenzaTs;
+      box.classList.remove('hidden');
+      box.classList.toggle('pieno', attiva);
+      $('sfida-n').textContent = sfida.n;
+      $('sfida-target').textContent = sfida.target;
+      $('sfida-origine').textContent = 'Aperta da: ' + (sfida.origine || 'sistema');
+      var cd = $('sfida-countdown');
+      cd.classList.remove('scaduta');
+      var restante = Math.max(0, Math.round((sfida.scadenzaTs - serverTs) / 1000));
+      cd.textContent = attiva
+        ? 'Tempo per i corsisti: ' + restante + ' s'
+        : 'Si apre alle ' + fmt(sfida.apertoDa) + ' — tienilo pronto';
+      pross.classList.add('hidden');
+    }
+
+    function aggiorna() {
+      apiGet('/api/v1/attend/docente/' + encodeURIComponent(token) + '/sfida').then(function (r) {
+        if (!r.ok) {
+          $('sfida-stato').textContent = r.error || 'Sessione non raggiungibile.';
+          return;
+        }
+        var etichette = { off: 'Sfida disattivata', manuale: 'Round su richiesta', automatico: 'Round a ogni checkpoint', casuale: 'Round casuali' };
+        $('doc-modalita').textContent = etichette[r.modalita] || r.modalita;
+        disegnaSfida(r.sfida, r.modalita, r.serverTs || Date.now());
+      }).catch(function () {
+        $('sfida-stato').textContent = 'Rete non disponibile: riprovo tra poco.';
+      });
+    }
+
+    $('btn-doc').addEventListener('click', entra);
+    $('doc-token').addEventListener('keydown', function (e) { if (e.key === 'Enter') entra(); });
+    $('btn-apri').addEventListener('click', function () {
+      var btn = this;
+      btn.disabled = true;
+      apiPost('/api/v1/attend/docente/' + encodeURIComponent(token) + '/sfida', {}).then(function (r) {
+        btn.disabled = false;
+        if (!r.ok) { $('sfida-stato').textContent = r.error || 'Round non aperto.'; return; }
+        disegnaSfida(Object.assign({ attiva: true }, r.sfida), 'manuale', Date.now());
+        if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+      }).catch(function () { btn.disabled = false; $('sfida-stato').textContent = 'Rete non disponibile: riprova.'; });
+    });
+    $('btn-esci').addEventListener('click', function () {
+      token = '';
+      try { localStorage.removeItem('v6attend_docente'); } catch (_) {}
+      mostra('login');
+    });
+
+    var salvato = null;
+    try { salvato = localStorage.getItem('v6attend_docente'); } catch (_) {}
+    if (salvato) { $('doc-token').value = salvato; entra(); }
+
+    setInterval(function () { if (token) aggiorna(); }, 5000);
+
+    var b = document.getElementById('v6-offline');
+    function aggiornaRete() { b.hidden = navigator.onLine; }
+    window.addEventListener('online', aggiornaRete);
+    window.addEventListener('offline', aggiornaRete);
+    aggiornaRete();
+  })();
+  </script>
+</body>
+</html>
