@@ -120,6 +120,15 @@
         <div class="spinner" id="load-spin"></div>
         <h2 style="text-align:center">Verifica presenza in corso…</h2>
         <p class="muted" style="text-align:center" id="load-hint">Connetto la sessione…</p>
+        <div id="install-box" class="hidden">
+          <h3 style="text-align:center;margin:6px 0 0">Installa l'app V6 Attend</h3>
+          <p class="meta" style="text-align:center">Resta sul telefono: la apri dall'icona in home, anche con rete debole in aula.</p>
+          <div class="row">
+            <button id="btn-install" class="btn gold">📲 Installa l'app</button>
+            <button id="btn-salta" class="btn ghost">Vai al codice corso</button>
+          </div>
+          <p class="note" id="install-ios" hidden>Su iPhone o iPad: tocca <b>Condividi</b> in basso e poi <b>Aggiungi alla Home</b>.</p>
+        </div>
         <div id="token-box" class="hidden">
           <label class="meta" for="att-token"><b>Codice corsista</b></label>
           <input id="att-token" type="text" placeholder="v6atc_…" autocomplete="off">
@@ -294,6 +303,46 @@
       $('load-hint').textContent = msg || 'Inserisci il codice corsista ricevuto dalla piattaforma.';
       $('token-box').classList.remove('hidden');
     }
+
+    /* Installazione prima del codice: l'app in home e' la via normale per il
+       corsista; il codice corso arriva dopo (al termine dell'installazione o
+       quando sceglie di procedere senza). Chi entra da un link con token o ha
+       gia' una sessione salvata salta tutto questo. */
+    var installEv = null;
+    var suIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    var giaInstallata = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+
+    function mostraInstall() {
+      $('load-spin').style.display = 'none';
+      if (giaInstallata) return chiediToken();
+      $('load-hint').textContent = 'Prima di entrare, installa l\u2019app: la apri dall\u2019icona in home, anche con rete debole in aula.';
+      $('install-box').classList.remove('hidden');
+      if (suIOS) {
+        $('btn-install').classList.add('hidden');
+        $('install-ios').hidden = false;
+      }
+    }
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      installEv = e;
+      if (!$('install-box').classList.contains('hidden')) $('btn-install').classList.remove('hidden');
+    });
+
+    window.addEventListener('appinstalled', function () {
+      giaInstallata = true;
+      if (!$('install-box').classList.contains('hidden')) chiediToken();
+    });
+
+    $('btn-install').addEventListener('click', function () {
+      var ev = installEv;
+      installEv = null;
+      if (!ev) return chiediToken('Installazione non disponibile qui: inserisci il codice corso.');
+      ev.prompt();
+      ev.userChoice.then(function () { chiediToken(); }, function () { chiediToken(); });
+    });
+
+    $('btn-salta').addEventListener('click', function () { chiediToken(); });
 
     function chiudiCamera() {
       if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
@@ -561,7 +610,7 @@
     try { salvato = localStorage.getItem('v6attend_token'); } catch (_) {}
     if (fromUrl) carica(fromUrl);
     else if (salvato) carica(salvato);
-    else chiediToken();
+    else mostraInstall();
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/attend/sw.js').catch(function () {});
