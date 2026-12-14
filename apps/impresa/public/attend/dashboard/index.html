@@ -58,6 +58,18 @@
     .nascosto { display: none; }
     .riga-azioni { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .riga-azioni .btn { width: auto; }
+    .sfida-overlay {
+      position: fixed; inset: 0; z-index: 999; background: rgba(30,27,75,.94);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      color: #fff; text-align: center; padding: 20px; cursor: pointer;
+    }
+    .sfida-overlay .sfida-titolo { font-size: 16px; opacity: .85; }
+    .sfida-overlay .sfida-target {
+      font-size: clamp(120px, 38vw, 320px); font-weight: 900; line-height: 1;
+      color: var(--gold); text-shadow: 0 8px 40px rgba(0,0,0,.5);
+    }
+    .sfida-overlay .sfida-meta { font-size: 14px; opacity: .8; }
+    .sfida-overlay .sfida-countdown { font-size: 22px; font-weight: 800; color: #fff; }
     .pill { display: inline-block; background: #e0e7ff; color: var(--indigo-dark); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; }
     .v6-offline { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 99; background: #b06000; color: #fff; border-radius: 12px; padding: 11px 14px; font-size: 13.5px; font-weight: 600; text-align: center; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
     .copia-chiave { border: 1px solid #cfcfe8; background: #fafaff; color: var(--indigo-dark); border-radius: 8px; padding: 5px 12px; font-size: .78rem; font-weight: 600; cursor: pointer; margin-left: 8px; }
@@ -254,10 +266,14 @@
       $('webhook-url').value = s.webhookUrl || '';
 
       var righe = s.sessioni.map(function (x) {
-        return '<tr><td><code>' + x.id + '</code></td><td>' + x.corso + '</td><td>' + new Date(x.inizioAt).toLocaleString('it-IT') + '</td><td>' + x.status + '</td><td>' + x.corsisti + '</td></tr>';
+        var azioni = '<button type="button" class="btn secondario" style="padding:.2rem .6rem;font-size:.75rem" data-registro="' + x.id + '">Registro PDF</button>';
+        if (x.status === 'attiva') {
+          azioni = '<button type="button" class="btn secondario" style="padding:.2rem .6rem;font-size:.75rem" data-sfida="' + x.id + '">Sfida presenza</button> ' + azioni;
+        }
+        return '<tr><td><code>' + x.id + '</code></td><td>' + x.corso + '</td><td>' + new Date(x.inizioAt).toLocaleString('it-IT') + '</td><td>' + x.status + '</td><td>' + x.corsisti + '</td><td>' + azioni + '</td></tr>';
       }).join('');
       $('tabella-sessioni').innerHTML = s.sessioni.length
-        ? '<table><thead><tr><th scope="col">ID</th><th scope="col">Corso</th><th scope="col">Inizio</th><th scope="col">Stato</th><th scope="col">Corsisti</th></tr></thead><tbody>' + righe + '</tbody></table>'
+        ? '<table><thead><tr><th scope="col">ID</th><th scope="col">Corso</th><th scope="col">Inizio</th><th scope="col">Stato</th><th scope="col">Corsisti</th><th scope="col">Azioni</th></tr></thead><tbody>' + righe + '</tbody></table>'
         : '<p class="muto">Nessuna sessione ancora. Importa un ICS o crea sessioni via API.</p>';
 
       var opzioniSel = s.sessioni.map(function (x) { return '<option value="' + x.id + '">' + x.corso + ' (' + x.id + ')</option>'; }).join('');
@@ -355,6 +371,72 @@
 
     $('consegne-aggiorna').onclick = caricaConsegne;
 
+    /* Sfida numero: apre un round e mostra il target a tutto schermo, da
+     * proiettare in aula (questo schermo fa da proiettore). Chiude un tocco. */
+    var sfidaOverlay = null;
+    var sfidaInterval = null;
+
+    function apriSfidaNumero(id, btn) {
+      if (btn) btn.disabled = true;
+      chiama('POST', '/dashboard/sessioni/' + encodeURIComponent(id) + '/sfida', {}).then(function (r) {
+        if (btn) btn.disabled = false;
+        if (!r.json.ok) { esito($('sessioni-esito') || $('consegne-esito'), r.json.error || 'Sfida non aperta.', 'err'); return; }
+        var f = r.json.sfida;
+        chiudiSfidaOverlay();
+        sfidaOverlay = document.createElement('div');
+        sfidaOverlay.className = 'sfida-overlay';
+        sfidaOverlay.setAttribute('role', 'dialog');
+        sfidaOverlay.setAttribute('aria-label', 'Numero da proiettare in aula');
+        sfidaOverlay.innerHTML = '<div class="sfida-titolo">Checkpoint ' + f.n + ' \u2014 mostra questo numero ai corsisti</div>'
+          + '<div class="sfida-target">' + f.target + '</div>'
+          + '<div class="sfida-countdown"></div>'
+          + '<div class="sfida-meta">I corsisti hanno fino alla scadenza per premere il numero giusto nell\'app. Tocca ovunque per chiudere.</div>';
+        sfidaOverlay.addEventListener('click', chiudiSfidaOverlay);
+        document.body.appendChild(sfidaOverlay);
+        var cd = sfidaOverlay.querySelector('.sfida-countdown');
+        function aggiorna() {
+          var restante = Math.max(0, Math.round((f.scadenzaTs - Date.now()) / 1000));
+          cd.textContent = restante > 0 ? 'Tempo per i corsisti: ' + restante + ' s' : 'Round scaduto';
+          if (restante <= 0) clearInterval(sfidaInterval);
+        }
+        aggiorna();
+        sfidaInterval = setInterval(aggiorna, 1000);
+      });
+    }
+
+    function chiudiSfidaOverlay() {
+      if (sfidaInterval) { clearInterval(sfidaInterval); sfidaInterval = null; }
+      if (sfidaOverlay) { sfidaOverlay.remove(); sfidaOverlay = null; }
+    }
+
+    /* Registro presenze audit-ready: PDF anche a meta' corso (estratto di
+     * audit con impronta e marca temporale). */
+    function scaricaRegistro(id, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = 'Genero…'; }
+      fetch(apiBase() + '/api/v1/attend/dashboard/sessioni/' + encodeURIComponent(id) + '/registro', { headers: { 'Authorization': 'Bearer ' + CHIAVE } })
+        .then(function (r) {
+          var tipo = r.headers.get('content-type') || '';
+          if (r.ok && tipo.indexOf('application/pdf') !== -1) {
+            return r.blob().then(function (blob) {
+              var a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = 'registro-' + id + '.pdf';
+              document.body.appendChild(a); a.click(); a.remove();
+              setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+            });
+          }
+          return r.json().then(function (j) {
+            esito($('sessioni-esito') || $('consegne-esito'), j.error || 'Generazione del registro non riuscita.', 'err');
+          });
+        })
+        .catch(function () {
+          esito($('sessioni-esito') || $('consegne-esito'), 'Rete non disponibile: riprova.', 'err');
+        })
+        .then(function () {
+          if (btn) { btn.disabled = false; btn.textContent = 'Registro PDF'; }
+        });
+    }
+
     document.addEventListener('click', function (e) {
       var t = e.target;
       if (t && t.dataset && t.dataset.copiaChiave) {
@@ -368,6 +450,12 @@
           try { document.execCommand('copy'); fatto(); } catch (_) {}
           document.body.removeChild(area);
         }
+      }
+      if (t && t.dataset && t.dataset.sfida) {
+        apriSfidaNumero(t.dataset.sfida, t);
+      }
+      if (t && t.dataset && t.dataset.registro) {
+        scaricaRegistro(t.dataset.registro, t);
       }
       if (t && t.dataset && t.dataset.ritenta) {
         var parti = t.dataset.ritenta.split('|');
