@@ -81,6 +81,22 @@
     .badge.ok { background: #dcfce7; color: var(--ok); }
     .badge.late { background: #fef7e0; color: #b06000; }
     .badge.bad { background: #fee2e2; color: var(--err); }
+    .sfida {
+      border: 2px solid var(--gold); border-radius: 14px; padding: 14px; margin: 12px 0;
+      background: linear-gradient(160deg, #fffdf5, #fff9e8);
+    }
+    .sfida strong { font-size: 15px; color: var(--ink); }
+    .sfida-opzioni { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+    .sfida-num {
+      flex: 1; max-width: 120px; min-height: 72px; border: 2px solid var(--indigo); border-radius: 14px;
+      background: #fff; color: var(--indigo-dark); font-size: 34px; font-weight: 800; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(49,46,129,.18); transition: transform .12s, box-shadow .12s;
+    }
+    .sfida-num:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(49,46,129,.28); }
+    .sfida-num:disabled { opacity: .5; cursor: default; }
+    .sfida-num.scelto { background: linear-gradient(135deg, var(--indigo), var(--indigo-dark)); color: #fff; border-color: var(--indigo-dark); }
+    .sfida-timer { text-align: center; font-size: 13px; font-weight: 700; color: #b06000; margin-top: 10px; }
+    .sfida-timer.scaduta { color: var(--err); }
     .cam-wrap { margin-top: 10px; }
     #att-video { transform: scaleX(-1); }
     .att-cam { width: 100%; max-width: 420px; border-radius: 16px; background: #111; display: none; }
@@ -157,10 +173,17 @@
           <div id="bind-status" class="status hidden" role="status" aria-live="polite"></div>
         </div>
 
+        <div id="att-sfida" class="sfida hidden" role="group" aria-label="Verifica anti-proxy">
+          <strong>&#128274; Verifica presenza — checkpoint <span id="sfida-n"></span></strong>
+          <div class="meta">Sul proiettore in aula è apparso un numero: sblocca il telefono e premi qui lo stesso numero, entro il tempo.</div>
+          <div class="sfida-opzioni" id="sfida-opzioni"></div>
+          <div class="sfida-timer" id="sfida-timer" role="timer" aria-live="off"></div>
+        </div>
+
         <div id="att-push" class="check hidden">
-          <strong>\ud83d\udd14 Avvisami sul telefono</strong>
+          <strong>🔔 Avvisami sul telefono</strong>
           <div class="meta">Ti arriva una notifica quando il corso inizia e quando si apre un checkpoint: non devi tenere l'app aperta.</div>
-          <button id="btn-push" class="btn">\ud83d\udd14 Attiva le notifiche</button>
+          <button id="btn-push" class="btn">🔔 Attiva le notifiche</button>
           <p class="muted" id="push-status" role="status" aria-live="polite"></p>
         </div>
 
@@ -236,6 +259,11 @@
     var token = '';
     var stato = null;
     var stream = null;
+    var numeroScelto = null;
+
+    function sorgenteBiometria() {
+      return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'telefono' : 'pc';
+    }
 
     function b64uToBytes(s) {
       var b = atob(String(s).replace(/-/g, '+').replace(/_/g, '/'));
@@ -451,15 +479,32 @@
     }
 
     function scattaEInvia() {
+      var sf = sfidaAttiva();
+      if (sf && numeroScelto === null) {
+        $('cam-hint').textContent = 'Prima premi il numero che vedi a schermo in aula, poi scatta la foto.';
+        return;
+      }
       if (stato.identita && stato.identita.registrata) return inviaLiveness();
       var foto = catturaFrame();
       invia({ foto: foto }, $('btn-scatto'));
+    }
+
+    function sfidaAttiva() {
+      if (!stato || !stato.numeroSfida || !stato.prossimo) return null;
+      if (stato.numeroSfida.n !== stato.prossimo.n) return null;
+      if (Date.now() > stato.numeroSfida.scadenzaTs) return null;
+      return stato.numeroSfida;
     }
 
     function invia(corpo, btn) {
       if (!stato || !stato.prossimo) return Promise.resolve();
       var n = stato.prossimo.n;
       corpo.checkpoint = n;
+      if (sfidaAttiva()) {
+        corpo.sorgente = sorgenteBiometria();
+        if (numeroScelto !== null) corpo.numero = numeroScelto;
+      }
+      numeroScelto = null;
       if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
       return apiPost('/api/v1/attend/corsista/' + encodeURIComponent(token) + '/evidenza', corpo).then(function (r) {
         if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
@@ -472,6 +517,12 @@
         var cls = esBadge(esito);
         $('att-badge').className = cls[0];
         $('att-badge').textContent = cls[1] + ' \u2014 checkpoint ' + n;
+        var vrf = r.body.verifica;
+        if (vrf && vrf.numeroOk === false) {
+          $('att-badge').textContent = 'Numero errato — checkpoint ' + n + ' mancato: recupera col prossimo round.';
+        } else if (vrf && vrf.numeroOk === true && typeof vrf.latenzaMs === 'number') {
+          $('att-badge').textContent += ' (sfida ok, ' + vrf.latenzaMs + ' ms)';
+        }
         $('att-badge-wrap').classList.remove('hidden');
         if (esito === 'presente' && navigator.vibrate) navigator.vibrate([30, 40, 60]);
         return carica(token);
@@ -609,6 +660,7 @@
       var daLegare = stato.identita && !stato.identita.registrata;
       $('att-bind').classList.toggle('hidden', !daLegare);
       disegnaRegistro();
+      disegnaSfida();
       var prossimo = stato.prossimo;
       if (s.status === 'attiva' && prossimo && !daLegare) {
         $('att-prossimo').classList.remove('hidden');
@@ -629,6 +681,58 @@
         $('att-prossimo').classList.add('hidden');
         chiudiCamera();
       }
+    }
+
+    var sfidaDisegnata = '';
+
+    function disegnaSfida() {
+      var box = $('att-sfida');
+      var sf = sfidaAttiva();
+      if (!sf) {
+        box.classList.add('hidden');
+        numeroScelto = null;
+        sfidaDisegnata = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      $('sfida-n').textContent = sf.n;
+      var chiave = sf.n + '|' + sf.opzioni.join(',');
+      if (sfidaDisegnata !== chiave) {
+        sfidaDisegnata = chiave;
+        var wrap = $('sfida-opzioni');
+        wrap.innerHTML = '';
+        sf.opzioni.forEach(function (num) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'sfida-num';
+          b.textContent = num;
+          b.setAttribute('aria-label', 'Numero ' + num);
+          b.addEventListener('click', function () { scegliNumero(num, b); });
+          wrap.appendChild(b);
+        });
+        if (numeroScelto !== null && sf.opzioni.indexOf(numeroScelto) === -1) numeroScelto = null;
+      }
+      aggiornaTimerSfida();
+    }
+
+    function scegliNumero(num, btn) {
+      numeroScelto = num;
+      var pulsanti = $('sfida-opzioni').querySelectorAll('.sfida-num');
+      for (var i = 0; i < pulsanti.length; i++) pulsanti[i].classList.toggle('scelto', pulsanti[i] === btn);
+      $('sfida-timer').classList.remove('scaduta');
+      $('sfida-timer').textContent = 'Numero preso: ora scatta la foto di presenza.';
+      if (navigator.vibrate) navigator.vibrate(30);
+    }
+
+    function aggiornaTimerSfida() {
+      var box = $('att-sfida');
+      if (box.classList.contains('hidden') || numeroScelto !== null) return;
+      var sf = sfidaAttiva();
+      if (!sf) return;
+      var restante = Math.max(0, Math.round((sf.scadenzaTs - Date.now()) / 1000));
+      var t = $('sfida-timer');
+      t.classList.toggle('scaduta', restante <= 10);
+      t.textContent = 'Tempo rimasto: ' + Math.floor(restante / 60) + ':' + String(restante % 60).padStart(2, '0');
     }
 
     function disegnaRegistro() {
@@ -699,7 +803,8 @@
 
     setInterval(function () {
       if (token && stato && stato.sessione && stato.sessione.status === 'attiva') carica(token);
-    }, 30000);
+    }, 10000);
+    setInterval(aggiornaTimerSfida, 1000);
   })();
   </script>
 </body>
