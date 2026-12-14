@@ -1611,7 +1611,8 @@ async function sendSigned() {
   const res = await deliverAndConsume();
   if (!res.ok) {
     state._retry = 'send';
-    status('form-status', 'Invio non riuscito (' + (res.status || 'rete') + '). Puoi comunque scaricare il PDF firmato e inviarlo manualmente; l\'invito NON è chiuso e alla prossima apertura del link l\'invio viene ritentato automaticamente.', 'err');
+    status('form-status', 'Invio non riuscito (' + (res.status || 'rete') + '). La copia firmata resta sul dispositivo: scaricala qui sotto o premi "Riprova l\'invio"; l\'invito NON è chiuso e alla prossima apertura del link l\'invio viene ritentato automaticamente.', 'err');
+    $('btn-scarica-firmato').classList.remove('hidden');
     btn.disabled = false;
     btn.textContent = '🔄 Riprova l\'invio';
     return;
@@ -1634,7 +1635,9 @@ function downloadSigned() {
   a.download = base + '-firmato.pdf';
   a.click();
   URL.revokeObjectURL(a.href);
-  status('done-status', '✅ Copia salvata sul dispositivo.', 'ok');
+  /* Il messaggio di conferma va nella schermata visibile: done dopo l'invio,
+   * form quando il download e' offerto dal percorso d'errore dell'invio. */
+  status($('view-done').classList.contains('hidden') ? 'form-status' : 'done-status', '✅ Copia salvata sul dispositivo.', 'ok');
 }
 
 /* Autenticazione SPID/CIE: si chiede al server l'URL di autorizzazione OIDC
@@ -1681,6 +1684,7 @@ $('btn-start').addEventListener('click', startSigning);
 $('btn-doc-view').addEventListener('click', toggleVisualizzatore);
 $('btn-neg-send').addEventListener('click', inviaRichiestaModifica);
 $('btn-download').addEventListener('click', downloadSigned);
+$('btn-scarica-firmato').addEventListener('click', downloadSigned);
 $('btn-final').addEventListener('click', downloadFinal);
 $('btn-install').addEventListener('click', async () => {
   if (!installEvt) return;
