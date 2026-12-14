@@ -295,19 +295,21 @@ async function fetchDocument(token) {
 
 /* ---------- lettura del PDF (campi autorizzati) ---------- */
 
-function fieldInfo(field) {
+/* Il tipo di campo si verifica con instanceof sulle classi esportate dal
+ * namespace PDFLib: con il bundle minificato (pdf-lib.min.js) i nomi delle
+ * classi sono offuscati e field.constructor.name NON e' 'PDFTextField'. */
+function fieldInfo(field, lib) {
   const name = field.getName();
-  const ctor = field.constructor.name;
-  if (ctor === 'PDFTextField') return { name, kind: 'text', value: field.getText() || '' };
-  if (ctor === 'PDFCheckBox') return { name, kind: 'checkbox', value: field.isChecked() ? 'Sì' : '' };
-  if (ctor === 'PDFDropdown') {
+  if (field instanceof lib.PDFTextField) return { name, kind: 'text', value: field.getText() || '' };
+  if (field instanceof lib.PDFCheckBox) return { name, kind: 'checkbox', value: field.isChecked() ? 'Sì' : '' };
+  if (field instanceof lib.PDFDropdown) {
     const sel = field.getSelected();
     return { name, kind: 'choice', options: field.getOptions().filter(Boolean), value: (sel && sel[0]) || '' };
   }
-  if (ctor === 'PDFRadioGroup') {
+  if (field instanceof lib.PDFRadioGroup) {
     return { name, kind: 'choice', options: field.getOptions().filter(Boolean), value: field.getSelected() || '' };
   }
-  if (ctor === 'PDFOptionList') {
+  if (field instanceof lib.PDFOptionList) {
     const sel = field.getSelected();
     return { name, kind: 'choice', options: field.getOptions().filter(Boolean), value: (sel && sel[0]) || '' };
   }
@@ -327,7 +329,7 @@ async function extractAllowed(bytes, allowed) {
     out.totaleCampi = 0;
   }
   for (const f of form.getFields()) {
-    const info = fieldInfo(f);
+    const info = fieldInfo(f, lib);
     if (!info || !allow.has(info.name.toLowerCase())) continue;
     out.fields.push(info);
   }
@@ -600,25 +602,30 @@ async function startSigning() {
   try {
     status(box, 'Preparo i campi dell\'invito…', 'info');
     const allowed = await extractAllowed(state.bytes, state.info.fields);
+    if (!allowed.fields.length && !allowed.targets.length && allowed.totaleCampi) {
+      const trovati = await nomiCampiPdf(state.bytes);
+      status(box, '❌ I campi previsti dall\'invito non esistono nel PDF (attesi: ' + state.info.fields.join(', ') + '; nel PDF: ' + (trovati.length ? trovati.join(', ') : 'nessuno') + '). Chiedi a V6 Impresa di ricreare l\'invito dal PDF corretto.', 'err');
+      return;
+    }
     if (!allowed.fields.length && !allowed.targets.length) {
-      if (!allowed.totaleCampi) {
-        /* PDF piatto (nessun campo AcroForm): la firma procede comunque,
-         * in una riga predefinita in calce all'ultima pagina. È il caso
-         * tipico di un PDF esportato senza modulo: bloccare il firmatario
-         * qui sotto non serve a niente. */
-        const pagine = allowed.doc.getPages();
-        const ultima = pagine[pagine.length - 1];
-        const size = ultima.getSize();
-        allowed.targets.push({
-          pageIndex: pagine.length - 1,
-          rect: { x: size.width * 0.55, y: size.height * 0.06, width: size.width * 0.4, height: Math.max(46, size.height * 0.07) },
-          name: 'Firma'
-        });
-        status(box, 'ℹ️ Il PDF non ha campi compilabili: procediamo con la sola firma in calce all\'ultima pagina.', 'info');
-      } else {
-        const trovati = await nomiCampiPdf(state.bytes);
-        status(box, '❌ I campi previsti dall\'invito non esistono nel PDF (attesi: ' + state.info.fields.join(', ') + '; nel PDF: ' + (trovati.length ? trovati.join(', ') : 'nessuno') + '). Chiedi a V6 Impresa di ricreare l\'invito dal PDF corretto.', 'err');
-        return;
+      status(box, 'ℹ️ Il PDF non ha campi compilabili: procediamo con la sola firma in calce all\'ultima pagina.', 'info');
+    }
+    /* L'invito dichiara la firma ma il PDF non ha widget /Sig (caso tipico:
+     * moduli con soli campi testo): la firma viene comunque apposta in una
+     * riga predefinita in calce all'ultima pagina, altrimenti il firmatario
+     * compilerebbe i campi senza mai tracciare la firma. */
+    if (!allowed.targets.length) {
+      const pagine = allowed.doc.getPages();
+      const ultima = pagine[pagine.length - 1];
+      const size = ultima.getSize();
+      const dichiaraFirma = (state.info.fields || []).some((f) => String(f).trim().toLowerCase() === 'firma');
+      allowed.targets.push({
+        pageIndex: pagine.length - 1,
+        rect: { x: size.width * 0.55, y: size.height * 0.06, width: size.width * 0.4, height: Math.max(46, size.height * 0.07) },
+        name: dichiaraFirma ? 'firma' : 'Firma'
+      });
+      if (allowed.fields.length) {
+        status(box, 'ℹ️ Il PDF non ha aree firma tracciate: la firma verrà apposta in calce all\'ultima pagina.', 'info');
       }
     }
     state.questions = buildQuestions(allowed);
@@ -1400,12 +1407,11 @@ async function finish() {
       try {
         const field = form.getField(name);
         if (!field) continue;
-        const ctor = field.constructor.name;
-        if (ctor === 'PDFTextField') {
+        if (field instanceof lib.PDFTextField) {
           try { field.setText(value); } catch (_) { field.setText(stripAccents(value)); }
-        } else if (ctor === 'PDFCheckBox') {
+        } else if (field instanceof lib.PDFCheckBox) {
           if (value === 'Sì' || value === 'Si') field.check(); else field.uncheck();
-        } else if (ctor === 'PDFDropdown' || ctor === 'PDFRadioGroup' || ctor === 'PDFOptionList') {
+        } else if (field instanceof lib.PDFDropdown || field instanceof lib.PDFRadioGroup || field instanceof lib.PDFOptionList) {
           field.select(value);
         }
       } catch (err) { console.warn('Campo saltato: ' + name, err); }
