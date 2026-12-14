@@ -185,7 +185,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
             </div>
 
             {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{error}</div>
+              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{error}</div>
             )}
             {resetStato && (
               <div className="rounded-lg border border-green-200 bg-green-50 px-3.5 py-2.5 text-sm text-green-700">{resetStato}</div>
@@ -240,7 +240,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
           </div>
 
           {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{error}</div>
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{error}</div>
           )}
 
           <button type="submit" className="btn-primary w-full" disabled={loading}>

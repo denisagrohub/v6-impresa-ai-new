@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { conferma } from './Conferma';
 import {
   V6ChatClient,
   avatarColor,
@@ -3024,7 +3025,14 @@ function AzioniMessaggio({
           </button>
           <button
             onClick={() => {
-              if (window.confirm('Cancellare questo messaggio per tutti?')) onCancella(m);
+              conferma({
+                titolo: 'Cancellare il messaggio?',
+                testo: 'Il messaggio verrà cancellato per tutti i partecipanti.',
+                conferma: 'Cancella',
+                pericoloso: true,
+              }).then((si) => {
+                if (si) onCancella(m);
+              });
             }}
             className="rounded px-1 py-0.5 transition hover:bg-red-50"
             title="Cancella"
@@ -3373,7 +3381,12 @@ function ChatView({
         </div>
       )}
 
-      <div className="scrollbar-thin flex-1 space-y-1 overflow-y-auto bg-violet-50 px-4 py-4">
+      <div
+          role="log"
+          aria-live="polite"
+          aria-label="Messaggi della conversazione"
+          className="scrollbar-thin flex-1 space-y-1 overflow-y-auto bg-violet-50 px-4 py-4"
+        >
         {loading && <div className="py-8 text-center text-sm text-brand-muted">Caricamento conversazione…</div>}
         {!loading && messages.length === 0 && (
           <div className="py-12 text-center text-sm text-brand-muted">
@@ -4001,7 +4014,13 @@ function PannelloDispositivi({
             type="button"
             className="btn-ghost flex-1 text-red-700"
             onClick={() => {
-              if (window.confirm('Disconnettere TUTTE le sessioni, compresa questa? Dovrai rifare laccesso ovunque.')) {
+              conferma({
+                titolo: 'Disconnettere tutte le sessioni?',
+                testo: 'Compresa questa: dovrai rifare l’accesso ovunque.',
+                conferma: 'Disconnetti',
+                pericoloso: true,
+              }).then((si) => {
+                if (!si) return;
                 if (client) {
                   client
                     .logoutTutti()
@@ -4010,7 +4029,7 @@ function PannelloDispositivi({
                 } else {
                   onLogoutTutti();
                 }
-              }
+              });
             }}
           >
             Esci da tutti i dispositivi

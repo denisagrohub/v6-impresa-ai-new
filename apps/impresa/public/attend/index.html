@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>V6 Attend — presenza al corso</title>
+  <meta name="description" content="V6 Attend: verifica presenza ai corsi. Il tuo codice corsista è l'unico accesso; le evidenze sono firmate e registrate nella catena.">
+  <meta name="theme-color" content="#1e1b4b">
+  <meta property="og:title" content="V6 Attend — presenza certificata ai corsi">
+  <meta property="og:description" content="Rispondi ai checkpoint con una foto e la passkey del telefono: la tua presenza entra in una catena di hash verificabile.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="it_IT">
+  <meta property="og:url" content="https://www.v6impresa.it/attend">
+  <meta property="og:image" content="https://www.v6impresa.it/attend/icons/icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <!-- Percorsi ASSOLUTI: /attend viene servita senza barra finale dal rewrite, dove i
+       percorsi relativi risolverebbero su /... (404 di manifest e icone). -->
+  <link rel="manifest" href="/attend/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/attend/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/attend/icons/icon-192.png">
+  <style>
+    :root { --indigo: #4338ca; --indigo-dark: #312e81; --ink: #1e1b4b; --gold: #d4af37; --err: #b91c1c; --ok: #15803d; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(160deg, #f5f5ff 0%, #eef 100%); color: var(--ink); min-height: 100vh;
+    }
+    header {
+      background: linear-gradient(135deg, var(--indigo-dark), var(--ink)); color: #fff;
+      padding: 14px 18px; display: flex; align-items: center; gap: 12px;
+      box-shadow: inset 0 -2px 0 var(--gold);
+    }
+    header img { width: 34px; height: 34px; border-radius: 8px; }
+    header .brand { font-size: 19px; font-weight: 700; letter-spacing: .02em; }
+    header .brand em { color: var(--gold); font-style: normal; }
+    header .tag { margin-left: auto; font-size: 12px; opacity: .75; }
+    main { max-width: 560px; margin: 0 auto; padding: 18px 16px 48px; }
+    .card {
+      background: #fff; border: 1px solid #e3e3f2; border-radius: 16px; padding: 20px;
+      box-shadow: 0 6px 24px rgba(30,27,75,.08); margin-bottom: 14px;
+    }
+    h2 { margin: 0 0 8px; font-size: 17px; }
+    p { margin: 6px 0; line-height: 1.45; font-size: 14.5px; }
+    .muted { color: #6b6b8f; font-size: 13.5px; }
+    .meta { font-size: 13.5px; color: #444; }
+    .meta b { color: var(--ink); }
+    .hidden { display: none !important; }
+    .btn {
+      display: inline-block; border: 0; border-radius: 10px; padding: 12px 18px; font-size: 15px;
+      min-height: 44px; font-weight: 600; cursor: pointer; width: 100%; margin-top: 10px;
+      background: linear-gradient(135deg, var(--indigo), var(--indigo-dark)); color: #fff;
+      box-shadow: 0 2px 8px rgba(49,46,129,.25); transition: transform .12s, box-shadow .12s, opacity .12s;
+    }
+    :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation-duration: .01ms !important; }
+    }
+    .trust { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .trust span {
+      font-size: 12px; font-weight: 600; color: var(--indigo-dark);
+      background: #f2f2fc; border: 1px solid #e3e3f2; border-radius: 999px; padding: 5px 11px;
+    }
+    .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(49,46,129,.32); }
+    .btn:active:not(:disabled) { transform: translateY(0); }
+    .btn:disabled { opacity: .55; cursor: default; }
+    .btn.gold { background: linear-gradient(135deg, #d4af37, #b8941e); color: #201a05; }
+    .btn.ghost { background: #eef; color: var(--indigo-dark); }
+    input[type=text] {
+      width: 100%; padding: 12px; border: 1px solid #cfcfe8; border-radius: 10px; font-size: 15px; margin-top: 6px;
+    }
+    .status { border-radius: 10px; padding: 11px 13px; font-size: 14px; margin-top: 10px; }
+    .status.err { background: #fee2e2; color: var(--err); }
+    .status.ok { background: #dcfce7; color: var(--ok); }
+    .status.info { background: #e0e7ff; color: var(--indigo-dark); }
+    .progress { height: 6px; background: #e5e5f4; border-radius: 4px; overflow: hidden; margin: 8px 0 14px; }
+    .progress > div { height: 100%; background: linear-gradient(90deg, var(--indigo), var(--gold)); width: 0; transition: width .25s; }
+    .check { border: 1px solid #e3e3f2; border-radius: 12px; padding: 11px 13px; margin: 10px 0; background: #fafaff; }
+    .check strong { font-size: 14.5px; color: var(--ink); }
+    .check .meta { margin-top: 2px; }
+    .badge { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 14px; font-weight: 700; font-size: 14.5px; margin-top: 12px; }
+    .badge.ok { background: #dcfce7; color: var(--ok); }
+    .badge.late { background: #fef7e0; color: #b06000; }
+    .badge.bad { background: #fee2e2; color: var(--err); }
+    .cam-wrap { margin-top: 10px; }
+    #att-video { transform: scaleX(-1); }
+    .att-cam { width: 100%; max-width: 420px; border-radius: 16px; background: #111; display: none; }
+    .att-anteprima { width: 100%; max-width: 420px; border-radius: 16px; display: none; }
+    .row { display: flex; gap: 8px; }
+    .row .btn { margin-top: 10px; }
+    .spinner {
+      width: 44px; height: 44px; border-radius: 50%; margin: 14px auto 6px;
+      border: 4px solid #e0e7ff; border-top-color: var(--indigo); border-right-color: var(--gold);
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .pill { display: inline-block; background: #e0e7ff; color: var(--indigo-dark); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; }
+    .note { font-size: 12.5px; color: #7a7aa8; margin-top: 10px; }
+    footer { text-align: center; font-size: 12px; color: #9a9ac2; padding: 14px 0 26px; }
+    .v6-offline {
+      position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 99;
+      background: #b06000; color: #fff; border-radius: 12px; padding: 11px 14px;
+      font-size: 13.5px; font-weight: 600; text-align: center;
+      box-shadow: 0 6px 20px rgba(0,0,0,.25);
+    }
+    [aria-busy="true"] { opacity: .7; cursor: progress; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="/attend/icons/mark-192.png" alt="Logo V6">
+    <div class="brand">V6 <em>Attend</em></div>
+    <div class="tag">Verifica presenza ai corsi</div>
+  </header>
+
+  <main>
+    <div id="v6-offline" class="v6-offline" role="status" hidden>⚠️ Sei offline: la verifica di presenza richiede la rete. Riprova quando la connessione torna.</div>
+    <!-- Stato / login corsista -->
+    <section id="screen-load">
+      <div class="card">
+        <div class="spinner" id="load-spin"></div>
+        <h2 style="text-align:center">Verifica presenza in corso…</h2>
+        <p class="muted" style="text-align:center" id="load-hint">Connetto la sessione…</p>
+        <div id="token-box" class="hidden">
+          <label class="meta" for="att-token"><b>Codice corsista</b></label>
+          <input id="att-token" type="text" placeholder="v6atc_…" autocomplete="off">
+          <button id="btn-token" class="btn">Entra</button>
+        </div>
+        <p class="note">Il codice ti arriva dalla piattaforma del corso: vale solo per la tua sessione.</p>
+      </div>
+    </section>
+
+    <!-- Sessione -->
+    <section id="screen-sessione" class="hidden">
+      <div class="card">
+        <span class="pill" id="sessione-pill">Sessione</span>
+        <h2 style="margin-top:10px" id="corso-nome">Corso</h2>
+        <p class="muted" id="sessione-stato">Sessione in attesa di inizio.</p>
+        <div class="progress"><div id="att-bar" style="width:0%"></div></div>
+        <div class="trust" aria-label="Garanzie di presenza">
+          <span>⛓️ Evidenze nella catena hash</span>
+          <span>⏱️ Orario dei checkpoint certificato</span>
+        </div>
+
+        <div id="att-bind" class="check hidden">
+          <strong>🔑 Associa questo dispositivo</strong>
+          <div class="meta">Questa sessione richiede la verifica di identità: registrerai una passkey con Face ID, impronta o PIN. La biometria resta nel telefono: qui arriva solo una firma.</div>
+          <button id="btn-bind" class="btn gold">Associa con Face ID / impronta</button>
+          <div id="bind-status" class="status hidden" role="status" aria-live="polite"></div>
+        </div>
+
+        <div id="att-prossimo" class="check hidden">
+          <strong id="prossimo-titolo">Checkpoint</strong>
+          <div class="meta" id="prossimo-finestra"></div>
+          <div class="cam-wrap">
+            <video id="att-video" class="att-cam" playsinline muted></video>
+            <img id="att-preview" class="att-anteprima" alt="Anteprima evidenza">
+            <div class="row">
+              <button id="btn-cam" class="btn">📷 Apri camera</button>
+              <button id="btn-scatto" class="btn gold hidden">Scatta e invia</button>
+            </div>
+          </div>
+          <p class="muted" id="cam-hint">La foto vale come evidenza di presenza: viene firmata e registrata nella catena.</p>
+        </div>
+
+        <div id="att-lista"></div>
+
+        <div id="att-registro" class="check hidden">
+          <strong>✍️ Firma del registro</strong>
+          <div class="meta" id="registro-docente"></div>
+          <div class="row">
+            <button id="btn-firma-entrata" class="btn">Firma entrata</button>
+            <button id="btn-firma-uscita" class="btn gold">Firma uscita</button>
+          </div>
+          <p class="muted" id="registro-stato" role="status" aria-live="polite"></p>
+        </div>
+
+        <div id="att-badge-wrap" class="hidden" style="text-align:center" role="status" aria-live="polite">
+          <span class="badge" id="att-badge"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Errore -->
+    <section id="screen-errore" class="hidden">
+      <div class="card">
+        <h2>Impossibile continuare</h2>
+        <p class="muted" id="errore-msg" role="alert" aria-live="assertive"></p>
+        <button id="btn-riprova" class="btn ghost">↻ Riprova</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>V6 Attend — la tua presenza è protetta: foto, firme e orari entrano in una catena verificabile.</footer>
+
+  <script>
+  /* Stato di rete annunciato subito, non a fine richiesta fallita. */
+  (function () {
+    var b = document.getElementById('v6-offline');
+    function aggiorna() { b.hidden = navigator.onLine; }
+    window.addEventListener('online', aggiorna);
+    window.addEventListener('offline', aggiorna);
+    aggiorna();
+  })();
+  </script>
+
+  <script>
+  (function () {
+    'use strict';
+
+    var API_DEFAULT = 'https://v6-document-api.onrender.com';
+    function apiBase() {
+      try {
+        var custom = (localStorage.getItem('v6-attend-api') || '').trim().replace(/\/+$/, '');
+        if (custom) return custom;
+      } catch (_) {}
+      return API_DEFAULT;
+    }
+    var API = apiBase();
+
+    var token = '';
+    var stato = null;
+    var stream = null;
+
+    function b64uToBytes(s) {
+      var b = atob(String(s).replace(/-/g, '+').replace(/_/g, '/'));
+      var u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      return u;
+    }
+    function bytesToB64u(u) {
+      var s = '';
+      for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+      return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    function pausa(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+    var $ = function (id) { return document.getElementById(id); };
+    var screens = { load: $('screen-load'), sessione: $('screen-sessione'), errore: $('screen-errore') };
+    function mostra(nome) {
+      Object.keys(screens).forEach(function (k) { screens[k].classList.toggle('hidden', k !== nome); });
+    }
+    function errore(msg) {
+      $('errore-msg').textContent = msg;
+      $('load-spin').style.display = 'none';
+      mostra('errore');
+    }
+    function setStatus(id, msg, tipo) {
+      var el = $(id);
+      el.className = 'status' + (tipo ? ' ' + tipo : '');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function apiGet(url) {
+      return fetch(API + url).then(function (r) {
+        return r.json().then(function (j) { return { status: r.status, body: j }; });
+      });
+    }
+    function apiPost(url, obj) {
+      return fetch(API + url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(obj)
+      }).then(function (r) {
+        return r.json().then(function (j) { return { status: r.status, body: j }; });
+      });
+    }
+
+    function esBadge(esito) {
+      if (esito === 'presente') return ['badge ok', '✅ Presente'];
+      if (esito === 'in_ritardo') return ['badge late', '⏰ In ritardo'];
+      return ['badge bad', '⛔ Assente'];
+    }
+
+    function fmt(ts) {
+      return new Date(ts).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function carica(t) {
+      return apiGet('/api/v1/attend/corsista/' + encodeURIComponent(t)).then(function (r) {
+        if (!r.body.ok) {
+          if (r.status === 401 && !token) return chiediToken('Codice non valido: riprova.');
+          return errore((r.body && r.body.error) || 'Sessione non trovata.');
+        }
+        token = t;
+        try { localStorage.setItem('v6attend_token', token); } catch (_) {}
+        stato = r.body;
+        render();
+      }).catch(function () { errore('Rete non disponibile: riprova.'); });
+    }
+
+    function chiediToken(msg) {
+      $('load-spin').style.display = 'none';
+      $('load-hint').textContent = msg || 'Inserisci il codice corsista ricevuto dalla piattaforma.';
+      $('token-box').classList.remove('hidden');
+    }
+
+    function chiudiCamera() {
+      if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+      $('att-video').style.display = 'none';
+      $('att-preview').style.display = 'none';
+      $('btn-cam').classList.remove('hidden');
+      $('btn-scatto').classList.add('hidden');
+    }
+
+    function apriCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        $('cam-hint').textContent = 'Camera non disponibile su questo dispositivo: invierai l\u2019evidenza senza foto.';
+        return invia('');
+      }
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 } } }).then(function (s) {
+        stream = s;
+        var v = $('att-video');
+        v.srcObject = s;
+        v.style.display = 'block';
+        v.play().catch(function () {});
+        $('btn-cam').classList.add('hidden');
+        $('btn-scatto').classList.remove('hidden');
+      }).catch(function () {
+        $('cam-hint').textContent = 'Permesso camera negato: l\u2019evidenza verr\u00e0 inviata senza foto.';
+        invia('');
+      });
+    }
+
+    function scattaEInvia() {
+      if (stato.identita && stato.identita.registrata) return inviaLiveness();
+      var foto = catturaFrame();
+      invia({ foto: foto }, $('btn-scatto'));
+    }
+
+    function invia(corpo, btn) {
+      if (!stato || !stato.prossimo) return Promise.resolve();
+      var n = stato.prossimo.n;
+      corpo.checkpoint = n;
+      if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+      return apiPost('/api/v1/attend/corsista/' + encodeURIComponent(token) + '/evidenza', corpo).then(function (r) {
+        if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+        chiudiCamera();
+        if (!r.body.ok) {
+          $('cam-hint').textContent = (r.body && r.body.error) || 'Invio non riuscito.';
+          return carica(token);
+        }
+        var esito = r.body.esito && r.body.esito.esito;
+        var cls = esBadge(esito);
+        $('att-badge').className = cls[0];
+        $('att-badge').textContent = cls[1] + ' \u2014 checkpoint ' + n;
+        $('att-badge-wrap').classList.remove('hidden');
+        if (esito === 'presente' && navigator.vibrate) navigator.vibrate([30, 40, 60]);
+        return carica(token);
+      }).catch(function () {
+        if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+        $('cam-hint').textContent = 'Rete non disponibile: riprova.';
+      });
+    }
+
+    function catturaFrame() {
+      var v = $('att-video');
+      var canvas = document.createElement('canvas');
+      canvas.width = v.videoWidth || 640;
+      canvas.height = v.videoHeight || 480;
+      canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
+      try { return canvas.toDataURL('image/jpeg', 0.72); } catch (_) { return ''; }
+    }
+
+    async function inviaLiveness() {
+      var btn = $('btn-scatto');
+      btn.disabled = true;
+      try {
+        $('cam-hint').textContent = 'Resta fermo con il volto inquadrato: 3 scatti in pochi secondi\u2026';
+        var frames = [];
+        for (var i = 0; i < 3; i++) {
+          frames.push(catturaFrame());
+          if (i < 2) await pausa(1200);
+        }
+        var ass = await navigator.credentials.get({
+          publicKey: {
+            challenge: b64uToBytes(stato.sfida.valore),
+            rpId: location.hostname,
+            userVerification: 'required',
+            timeout: 60000
+          }
+        });
+        $('cam-hint').textContent = 'Firma acquisita: invio\u2026';
+        await invia({
+          frames: frames,
+          webauthn: {
+            id: ass.id,
+            clientDataJSON: bytesToB64u(new Uint8Array(ass.response.clientDataJSON)),
+            authenticatorData: bytesToB64u(new Uint8Array(ass.response.authenticatorData)),
+            signature: bytesToB64u(new Uint8Array(ass.response.signature))
+          }
+        }, btn);
+      } catch (e) {
+        btn.disabled = false;
+        $('cam-hint').textContent = e && e.name === 'NotAllowedError'
+          ? 'Verifica biometrica annullata: riprova sbloccando il telefono.'
+          : 'Verifica di identit\u00e0 non riuscita: riprova.';
+      }
+    }
+
+    async function registraPasskey() {
+      var btn = $('btn-bind');
+      btn.disabled = true;
+      try {
+        var cred = await navigator.credentials.create({
+          publicKey: {
+            challenge: b64uToBytes(stato.sfida.valore),
+            rp: { id: location.hostname, name: 'V6 Attend' },
+            user: { id: new TextEncoder().encode(stato.io.id), name: stato.io.nome, displayName: stato.io.nome },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+            authenticatorSelection: {
+              authenticatorAttachment: 'platform',
+              residentKey: 'discouraged',
+              userVerification: 'required'
+            },
+            timeout: 60000,
+            attestation: 'none'
+          }
+        });
+        var r = await apiPost('/api/v1/attend/corsista/' + encodeURIComponent(token) + '/credenziale', {
+          clientDataJSON: bytesToB64u(new Uint8Array(cred.response.clientDataJSON)),
+          attestationObject: bytesToB64u(new Uint8Array(cred.response.attestationObject))
+        });
+        if (!r.body.ok) {
+          btn.disabled = false;
+          setStatus('bind-status', (r.body && r.body.error) || 'Registrazione non riuscita.', 'err');
+          return;
+        }
+        setStatus('bind-status', 'Passkey registrata: questo dispositivo \u00e8 associato alla tua presenza.', 'ok');
+        if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+        carica(token);
+      } catch (e) {
+        btn.disabled = false;
+        setStatus('bind-status', e && e.name === 'NotAllowedError'
+          ? 'Registrazione annullata: riprova sbloccando il telefono.'
+          : 'Passkey non disponibile su questo dispositivo o browser.', 'err');
+      }
+    }
+
+    function render() {
+      var s = stato.sessione;
+      var io = stato.io;
+      $('corso-nome').textContent = s.corso;
+      var pillTxt = { programmata: 'In attesa di inizio', attiva: 'Sessione attiva', chiusa: 'Sessione chiusa' };
+      $('sessione-pill').textContent = pillTxt[s.status] || 'Sessione';
+      var statoTxt = {
+        programmata: 'Sessione in attesa di inizio: ti avvisiamo appena si apre.',
+        attiva: 'Sessione attiva: rispondi ai checkpoint quando si aprono.',
+        chiusa: 'Sessione chiusa: grazie della partecipazione.'
+      };
+      $('sessione-stato').textContent = statoTxt[s.status] || '';
+      mostra('sessione');
+
+      var risposta = io.evidenze.length;
+      var totale = s.checkpoints.length;
+      $('att-bar').style.width = (totale ? Math.round((risposta / totale) * 100) : 0) + '%';
+
+      var lista = $('att-lista');
+      lista.innerHTML = '';
+      s.checkpoints.forEach(function (cp) {
+        var ev = null;
+        for (var i = 0; i < io.evidenze.length; i++) {
+          if (io.evidenze[i].n === cp.n) { ev = io.evidenze[i]; break; }
+        }
+        var div = document.createElement('div');
+        div.className = 'check';
+        var meta = 'Programmato alle ' + fmt(cp.ts);
+        if (ev) {
+          var cls = esBadge(ev.esito);
+          meta += ' \u2014 ' + cls[1].replace(/^\S+\s/, '');
+        } else if (s.status === 'attiva') {
+          var apertoDa = cp.ts - (s.tolleranzaMin || 5) * 60000;
+          meta += Date.now() >= apertoDa ? ' \u2014 finestra aperta' : ' \u2014 si apre alle ' + fmt(apertoDa);
+        }
+        div.innerHTML = '<strong>Checkpoint ' + cp.n + '</strong><div class="meta"></div>';
+        div.querySelector('.meta').textContent = meta;
+        lista.appendChild(div);
+      });
+
+      var daLegare = stato.identita && !stato.identita.registrata;
+      $('att-bind').classList.toggle('hidden', !daLegare);
+      disegnaRegistro();
+      var prossimo = stato.prossimo;
+      if (s.status === 'attiva' && prossimo && !daLegare) {
+        $('att-prossimo').classList.remove('hidden');
+        $('prossimo-titolo').textContent = 'Checkpoint ' + prossimo.n + ' \u2014 sei nel corso?';
+        $('prossimo-finestra').textContent = 'Rispondi entro le ' + fmt(prossimo.scadenzaTs) + ' (tolleranza ' + s.tolleranzaMin + ' min).';
+        if (stato.identita) {
+          $('btn-cam').textContent = '\ud83d\udcf7 Apri camera';
+          $('btn-scatto').textContent = 'Scatta e verifica (Face ID / impronta)';
+        }
+      } else if (io.esito) {
+        $('att-prossimo').classList.add('hidden');
+        var cls = esBadge(io.esito.esito);
+        $('att-badge').className = cls[0];
+        $('att-badge').textContent = cls[1] + ' \u2014 continuit\u00e0 ' + io.esito.continuita + '%';
+        $('att-badge-wrap').classList.remove('hidden');
+        chiudiCamera();
+      } else {
+        $('att-prossimo').classList.add('hidden');
+        chiudiCamera();
+      }
+    }
+
+    function disegnaRegistro() {
+      var reg = stato && stato.registro;
+      var s = stato && stato.sessione;
+      if (!reg || !reg.attivo || !s || s.status !== 'attiva') {
+        $('att-registro').classList.add('hidden');
+        return;
+      }
+      $('att-registro').classList.remove('hidden');
+      $('registro-docente').textContent = 'Il docente ' + reg.docente + ' firma il registro del corso: firma anche tu la tua riga.';
+      var mie = {};
+      reg.mieFirme.forEach(function (f) { mie[f.momento] = f.ts; });
+      var docenteEnt = reg.docenteFirme.some(function (f) { return f.momento === 'entrata'; });
+      $('btn-firma-entrata').disabled = !!mie.entrata || !docenteEnt;
+      $('btn-firma-uscita').disabled = !!mie.uscita || !mie.entrata;
+      var parti = [];
+      if (mie.entrata) parti.push('entrata firmata');
+      if (mie.uscita) parti.push('uscita firmata');
+      $('registro-stato').textContent = parti.length ? parti.join(' \u2014 ') + '.' : (docenteEnt ? 'Firma la tua entrata.' : 'In attesa della firma del docente.');
+    }
+
+    function firmaRegistro(momento, btn) {
+      if (!stato) return Promise.resolve();
+      btn.disabled = true;
+      return apiPost('/api/v1/attend/corsista/' + encodeURIComponent(token) + '/firma', { momento: momento }).then(function (r) {
+        if (!r.body.ok) {
+          $('registro-stato').textContent = (r.body && r.body.error) || 'Firma non riuscita.';
+          btn.disabled = false;
+          return;
+        }
+        $('registro-stato').textContent = 'Firma "' + momento + '" registrata.';
+        return carica(token);
+      }).catch(function () {
+        btn.disabled = false;
+        $('registro-stato').textContent = 'Rete non disponibile: riprova.';
+      });
+    }
+
+    $('btn-cam').addEventListener('click', apriCamera);
+    $('btn-scatto').addEventListener('click', scattaEInvia);
+    $('btn-bind').addEventListener('click', registraPasskey);
+    $('btn-firma-entrata').addEventListener('click', function () { firmaRegistro('entrata', this); });
+    $('btn-firma-uscita').addEventListener('click', function () { firmaRegistro('uscita', this); });
+    $('btn-riprova').addEventListener('click', function () {
+      $('load-spin').style.display = '';
+      $('load-hint').textContent = 'Connetto la sessione\u2026';
+      $('token-box').classList.add('hidden');
+      mostra('load');
+      if (token) carica(token); else chiediToken();
+    });
+    $('btn-token').addEventListener('click', function () {
+      var t = $('att-token').value.trim();
+      if (t) carica(t);
+    });
+
+    var fromUrl = new URLSearchParams(location.search).get('t');
+    var salvato = null;
+    try { salvato = localStorage.getItem('v6attend_token'); } catch (_) {}
+    if (fromUrl) carica(fromUrl);
+    else if (salvato) carica(salvato);
+    else chiediToken();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/attend/sw.js').catch(function () {});
+    }
+
+    setInterval(function () {
+      if (token && stato && stato.sessione && stato.sessione.status === 'attiva') carica(token);
+    }, 30000);
+  })();
+  </script>
+</body>
+</html>

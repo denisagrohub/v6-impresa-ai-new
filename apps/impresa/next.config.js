@@ -41,15 +41,12 @@ const nextConfig = {
       // /dashboard sul server API: solo KPI, archivio e libreria, non l'app
       // generale). Chi non ha la sessione viene riportato a /myv6sign.
       { source: '/gestione', destination: 'https://v6-document-api.onrender.com/dashboard', permanent: false },
-      // V6 Attend: stessa convenzione di V6 Sign. Le pagine reali vivono
-      // sull'API (v6-document-api, merge PR #45), qui solo i nomi puliti da
-      // comunicare alle aziende: /attend apre la pagina di ingresso con le
-      // quattro porte (registrazione, dashboard azienda, gestore, PWA
-      // corsista), /attend-registrazione e /attend-gestione sono le scorciatoie
-      // dirette alle due aree d'uso quotidiano.
-      { source: '/attend', destination: 'https://v6-document-api.onrender.com/', permanent: false },
-      { source: '/attend-registrazione', destination: 'https://v6-document-api.onrender.com/attend-registrazione', permanent: false },
-      { source: '/attend-gestione', destination: 'https://v6-document-api.onrender.com/dashboard-attend', permanent: false },
+      // V6 Attend: stessa convenzione di V6 Sign. Tutte le porte vivono qui su
+      // www.v6impresa.it (public/attend/, come public/sign/): PWA corsista,
+      // registrazione azienda, dashboard azienda e dashboard gestore; le API
+      // restano sull'API Render (v6-document-api) chiamate cross-origin, con
+      // CORS e verifica passkey multi-origine (V6_ATTEND_ORIGIN) già
+      // configurate per questo dominio. Fuori dal middleware Odoo (matcher).
     ];
   },
   // PWA documenti V6 (public/app/): i file statici di public/ non hanno
@@ -64,6 +61,12 @@ const nextConfig = {
       // dell'email di invito punta a /sign/#invito=<token>, qui si risolve
       // l'indice di cartella come per /app.
       { source: '/sign', destination: '/sign/index.html' },
+      // V6 Attend (public/attend/): PWA corsista e dashboard, come /sign e
+      // /app/gestione si risolve l'indice di cartella.
+      { source: '/attend', destination: '/attend/index.html' },
+      { source: '/attend-registrazione', destination: '/attend/registrazione/index.html' },
+      { source: '/attend-gestione', destination: '/attend/dashboard/index.html' },
+      { source: '/attend-admin', destination: '/attend/gestore/index.html' },
     ];
   },
 }

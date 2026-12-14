@@ -3,7 +3,7 @@
  * l'invitato deve poter firmare anche con rete debole, una volta installata l'app.
  * Le API del server (/api/*) non vengono MAI cacheate. */
 
-const CACHE = 'v6-sign-v15';
+const CACHE = 'v6-sign-v16';
 const PDFLIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 const SIGNPAD_URL = 'https://unpkg.com/signature_pad@5/dist/signature_pad.umd.min.js';
 const QRCODE_URL = 'https://unpkg.com/qrcode-generator@1.4.4/qrcode.js';
@@ -13,6 +13,7 @@ const PDFJS_WORKER_URL = 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker
 const ASSETS = [
   './',
   './index.html',
+  './offline.html',
   './manifest.webmanifest',
   './js/app.js',
   './icons/icon-192.png',
@@ -53,9 +54,11 @@ self.addEventListener('fetch', (event) => {
         if (response.ok) {
           const clone = response.clone();
           caches.open(CACHE).then((cache) => cache.put('./index.html', clone));
+          return response;
         }
-        return response;
-      }).catch(() => caches.match('./index.html'))
+        /* Il server risponde ma non va bene (es. 5xx): la cache e' meglio di una pagina di errore. */
+        return caches.match('./index.html').then((cached) => cached || response);
+      }).catch(() => caches.match('./offline.html').then((offline) => offline || caches.match('./index.html')))
     );
     return;
   }
@@ -69,7 +72,7 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       }).catch(() => {
-        if (event.request.mode === 'navigate') return caches.match('./index.html');
+        if (event.request.mode === 'navigate') return caches.match('./offline.html').then((offline) => offline || caches.match('./index.html'));
       });
     })
   );

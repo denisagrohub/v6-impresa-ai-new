@@ -121,7 +121,7 @@
         <p>Per questo documento, chi invia l'invito ha richiesto l'<b>identificazione con SPID o CIE</b> prima della firma: la firma resta una <b>firma elettronica avanzata</b>, ma l'identità del firmatario è certificata da uno schema pubblico (garanzia eIDAS "substantiale") e viene attestata nel certificato di firma.</p>
         <p class="muted">Il documento non è ancora visibile: dopo l'autenticazione tornerai qui automaticamente e potrai compilarlo e firmarlo. I dati dell'identità digitale restano presso l'identità digitale del tuo fornitore: a noi arriva solo l'attestazione che hai autenticato (fornitore, livello e istante), <b>mai</b> il codice fiscale.</p>
         <button id="btn-identity-go" class="btn btn-primary btn-wide">🎛️ Prosegui con SPID / CIE</button>
-        <div id="identity-status" class="status hidden"></div>
+        <div id="identity-status" class="status hidden" role="status" aria-live="polite"></div>
         <p class="muted">Non hai SPID o la CIE? Chiedi a V6 Impresa un nuovo invito senza questo requisito.</p>
       </div>
     </section>
@@ -184,15 +184,15 @@
           </label>
           <button id="btn-neg-send" class="btn">Invia la richiesta</button>
           <div id="neg-mie"></div>
-          <div id="neg-status" class="status hidden"></div>
+          <div id="neg-status" class="status hidden" role="status" aria-live="polite"></div>
         </details>
         <button id="btn-doc-view" class="btn ghost">👁️ Leggi il documento</button>
         <div id="doc-view" class="hidden">
-          <div id="doc-view-status" class="status hidden"></div>
+          <div id="doc-view-status" class="status hidden" role="status" aria-live="polite"></div>
           <div id="doc-view-pages"></div>
         </div>
         <button id="btn-start" class="btn">▶️ Inizia</button>
-        <div id="open-status" class="status hidden"></div>
+        <div id="open-status" class="status hidden" role="status" aria-live="polite"></div>
       </div>
     </section>
 
@@ -203,7 +203,7 @@
         <div class="q-label" id="q-label"></div>
         <div class="q-pdf" id="q-pdf"></div>
         <div id="q-holder"></div>
-        <div id="form-status" class="status hidden"></div>
+        <div id="form-status" class="status hidden" role="status" aria-live="polite"></div>
         <button id="btn-next" class="btn">Avanti</button>
         <button id="btn-back" class="btn ghost">← Torna all'invito</button>
       </div>
@@ -218,7 +218,7 @@
         <p class="muted">L'invito è stato chiuso: non è più utilizzabile. Puoi salvare una copia del PDF firmato sul dispositivo.</p>
         <button id="btn-download" class="btn gold">⬇️ Salva il PDF firmato</button>
         <button id="btn-final" class="btn hidden">👥 Scarica il documento completo (tutte le firme)</button>
-        <div id="done-status" class="status hidden"></div>
+        <div id="done-status" class="status hidden" role="status" aria-live="polite"></div>
       </div>
       <footer>V6 Sign · i documenti restano sul tuo dispositivo · accesso solo tramite invito</footer>
     </section>
