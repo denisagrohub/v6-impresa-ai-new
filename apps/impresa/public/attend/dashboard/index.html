@@ -25,9 +25,11 @@
     .card { background: #fff; border: 1px solid #e3e3f2; border-radius: 16px; padding: 20px; margin: 14px 0; box-shadow: 0 6px 24px rgba(30,27,75,.08); }
     .card h2 { font-size: 17px; margin: 0 0 12px; }
     label { display: block; font-size: 13.5px; color: #6b6b8f; margin: 10px 0 4px; }
-    input[type=text], input[type=email], input[type=password], select {
-      width: 100%; padding: 12px; border: 1px solid #cfcfe8; border-radius: 10px; font-size: 15px;
+    input[type=text], input[type=email], input[type=password], input[type=number], select, textarea {
+      width: 100%; padding: 12px; border: 1px solid #cfcfe8; border-radius: 10px; font-size: 15px; box-sizing: border-box;
     }
+    .ns-due { display: flex; gap: 12px; }
+    .ns-due > div { flex: 1; }
     :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
     .btn {
       border: 0; border-radius: 10px; padding: 11px 18px; font-size: 15px; min-height: 44px;
@@ -139,6 +141,22 @@
 
       <div class="card">
         <span class="pill">Sessioni</span>
+        <div class="riga-azioni" style="margin-top:10px; margin-bottom: 6px;">
+          <button type="button" id="ns-toggle" class="btn secondario">➕ Nuova sessione di prova (manuale)</button>
+        </div>
+        <div id="ns-form" class="nascosto">
+          <label for="ns-corso">Nome corso</label>
+          <input type="text" id="ns-corso" placeholder="Prova Formanext — presenze">
+          <div class="ns-due">
+            <div><label for="ns-durata">Durata (ore)</label><input type="number" id="ns-durata" min="1" max="12" value="2"></div>
+            <div><label for="ns-checkpoint">Checkpoint</label><input type="number" id="ns-checkpoint" min="1" max="12" value="3"></div>
+          </div>
+          <label for="ns-corsisti">Corsisti (uno per riga)</label>
+          <textarea id="ns-corsisti" rows="3">Corsista Prova</textarea>
+          <label style="margin-top:0;"><input type="checkbox" id="ns-identita" style="width:auto"> Richiedi verifica identità (passkey) — se inclusa nel piano</label>
+          <div class="riga-azioni"><button type="button" id="ns-crea" class="btn">Crea sessione e genera i codici</button></div>
+          <div id="ns-esito" role="status" aria-live="polite"></div>
+        </div>
         <div class="riga-azioni" style="margin-top:10px; margin-bottom: 10px;">
           <label style="margin:0;">Importa invito ICS (Meet/Zoom):</label>
           <input type="file" id="ics-file" accept=".ics,text/calendar" style="font-size: .85rem;">
@@ -388,6 +406,30 @@
         });
       };
       lettore.readAsText(file);
+    };
+
+    $('ns-toggle').onclick = function () { $('ns-form').classList.toggle('nascosto'); };
+
+    $('ns-crea').onclick = function () {
+      var corsisti = $('ns-corsisti').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean).map(function (nome) { return { nome: nome }; });
+      if (!corsisti.length) return esito($('ns-esito'), 'Inserisci almeno un corsista.', 'err');
+      var ora = Date.now();
+      chiama('POST', '/sessioni', {
+        corso: $('ns-corso').value.trim() || 'Sessione di prova',
+        inizioAt: ora,
+        fineAt: ora + (parseInt($('ns-durata').value, 10) || 2) * 3600000,
+        tolleranzaMin: 10,
+        checkpointCount: parseInt($('ns-checkpoint').value, 10) || 3,
+        verificaIdentita: $('ns-identita').checked,
+        corsisti: corsisti
+      }).then(function (r) {
+        if (!r.json.ok) { esito($('ns-esito'), r.json.error || 'Creazione non riuscita. Se il profilo è Meet/Zoom, passalo ad API nel riquadro qui sopra.', 'err'); return; }
+        var righe = r.json.tokens.map(function (t) {
+          return '<div style="margin:6px 0;"><code>' + t.token + '</code> <button type="button" class="copia-chiave" data-copia-chiave="' + t.token + '">Copia</button>' + (t.nome ? ' <span class="muto">— ' + t.nome + '</span>' : '') + '</div>';
+        }).join('');
+        esito($('ns-esito'), 'Sessione "' + r.json.sessione.corso + '" creata e attiva per ' + (parseInt($('ns-durata').value, 10) || 2) + ' ore. Un codice per corsista: aprilo nell\'app Attend o incollalo nel campo codice.<br>' + righe, 'ok');
+        carica();
+      });
     };
 
     $('rec-file').onchange = function () {
