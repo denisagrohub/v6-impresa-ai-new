@@ -263,7 +263,10 @@
       $('rec-sessione').innerHTML = opzioniSel || '<option value="">—</option>';
 
       $('piano-scelta').innerHTML = s.pianiDisponibili.map(function (p) {
-        return '<option value="' + p.id + '"' + (p.id === s.piano ? ' selected' : '') + '>' + p.nome + ' — ' + (p.sessioniMese === 0 ? 'sessioni illimitate' : p.sessioniMese + ' sessioni/mese') + '</option>';
+        var prezzo = typeof p.prezzoMese === 'number'
+          ? (p.prezzoMese === 0 ? 'gratuito' : p.prezzoMese + ' €/mese')
+          : '';
+        return '<option value="' + p.id + '"' + (p.id === s.piano ? ' selected' : '') + '>' + p.nome + ' — ' + prezzo + ' · ' + (p.sessioniMese === 0 ? 'sessioni illimitate' : p.sessioniMese + ' sessioni/mese') + '</option>';
       }).join('');
     }
 
