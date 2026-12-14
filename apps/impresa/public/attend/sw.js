@@ -8,6 +8,7 @@ const CACHE = 'v6-attend-v5';
 const ASSETS = [
   './',
   './index.html',
+  '/v6/ui.css',
   './offline.html',
   './manifest.webmanifest',
   './icons/icon-192.png',

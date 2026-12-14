@@ -68,6 +68,7 @@ const nextConfig = {
       { source: '/attend-gestione', destination: '/attend/dashboard/index.html' },
       { source: '/attend-admin', destination: '/attend/gestore/index.html' },
       { source: '/attend-landing', destination: '/attend/landing/index.html' },
+      { source: '/attend-docente', destination: '/attend/docente/index.html' },
       // V6 Attend: guida all'integrazione API per le piattaforme LMS
       // (public/attend/api/): checklist, curl copiabili, errori e quote.
       { source: '/attend-api', destination: '/attend/api/index.html' },

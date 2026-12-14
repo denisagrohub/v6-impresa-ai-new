@@ -12,6 +12,7 @@
   <meta property="og:url" content="https://www.v6impresa.it/attend-landing">
   <meta property="og:image" content="https://www.v6impresa.it/attend/icons/icon-512.png">
   <meta name="twitter:card" content="summary">
+  <link rel="stylesheet" href="/v6/ui.css">
   <style>
     :root { --bordo: #e3e3f2; --muto: #6b6b8f; --indigo: #4338ca; --indigo-dark: #312e81; }
     * { box-sizing: border-box; }
@@ -30,6 +31,16 @@
     .porte h2 { font-size: 1rem; margin: 8px 0 6px; color: var(--indigo); }
     .porte p { margin: 0; font-size: 0.85rem; color: var(--muto); line-height: 1.5; }
     .porte .principale { border-color: rgba(67,56,202,0.45); background: rgba(67,56,202,0.04); }
+    .prezzi-titolo { text-align: center; margin: 34px 0 14px; font-size: 1.1rem; }
+    .prezzi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    @media (max-width: 720px) { .prezzi { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 460px) { .prezzi { grid-template-columns: 1fr; } }
+    .prezzi .piano { background: #fff; border: 1px solid var(--bordo); border-radius: 14px; padding: 16px 14px; display: flex; flex-direction: column; }
+    .prezzi .piano.vendita { border-color: rgba(67,56,202,0.5); box-shadow: 0 4px 16px rgba(67,56,202,0.10); }
+    .prezzi .piano-nome { font-weight: 700; color: var(--indigo); font-size: 0.92rem; }
+    .prezzi .piano-prezzo { font-size: 1.5rem; font-weight: 800; margin: 6px 0 2px; }
+    .prezzi .piano-prezzo small { font-size: 0.72rem; font-weight: 600; color: var(--muto); }
+    .prezzi ul { margin: 10px 0 0; padding-left: 16px; font-size: 0.8rem; color: #444; line-height: 1.55; }
     .prima { text-align: center; margin: 22px 0 0; font-size: 0.9rem; color: var(--muto); }
     .prima a { color: var(--indigo); font-weight: 600; }
     .legale { text-align: center; color: var(--muto); font-size: 0.78rem; margin-top: 30px; line-height: 1.6; }
@@ -74,6 +85,50 @@
         <h2>Documentazione API</h2>
         <p>Guida all'integrazione per piattaforme LMS: chiavi, sessioni, checkpoint, webhook firmati, registro e attestati.</p>
       </a>
+    </div>
+
+    <h2 class="prezzi-titolo">Piani e prezzi</h2>
+    <div class="prezzi">
+      <div class="piano">
+        <div class="piano-nome">Pilota</div>
+        <div class="piano-prezzo">0&nbsp;<small>€/mese</small></div>
+        <ul>
+          <li>2 sessioni/mese</li>
+          <li>fino a 5 corsisti</li>
+          <li>registro firmato + catena di hash</li>
+          <li>chiavi API immediate</li>
+        </ul>
+      </div>
+      <div class="piano">
+        <div class="piano-nome">Starter</div>
+        <div class="piano-prezzo">39&nbsp;<small>€/mese</small></div>
+        <ul>
+          <li>20 sessioni/mese</li>
+          <li>fino a 30 corsisti</li>
+          <li>API LMS o Meet/Zoom</li>
+          <li>webhook eventi firmati</li>
+        </ul>
+      </div>
+      <div class="piano vendita">
+        <div class="piano-nome">Business</div>
+        <div class="piano-prezzo">129&nbsp;<small>€/mese</small></div>
+        <ul>
+          <li>100 sessioni/mese</li>
+          <li>fino a 100 corsisti</li>
+          <li>verifica identità (passkey + liveness)</li>
+          <li>sfida numero anti-proxy</li>
+        </ul>
+      </div>
+      <div class="piano">
+        <div class="piano-nome">Enterprise</div>
+        <div class="piano-prezzo">da 499&nbsp;<small>€/mese</small></div>
+        <ul>
+          <li>sessioni e corsisti illimitati</li>
+          <li>registro audit-ready con marca temporale</li>
+          <li>DPIA per-tenant, SLA, whitelabel</li>
+          <li>onboarding dedicato</li>
+        </ul>
+      </div>
     </div>
 
     <p class="prima">Nuovo qui? Parti dalla <a href="https://www.v6impresa.it/attend-registrazione">registrazione dell'azienda</a>: il piano Pilota &egrave; gratuito e attivo subito.</p>

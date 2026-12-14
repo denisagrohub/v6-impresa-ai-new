@@ -7,6 +7,7 @@
   <title>V6 Attend — dashboard azienda</title>
   <link rel="manifest" href="/attend/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/attend/icons/icon-192.png">
+  <link rel="stylesheet" href="/v6/ui.css">
   <style>
     :root { --indigo: #4338ca; --indigo-dark: #312e81; --ink: #1e1b4b; --gold: #d4af37; --err: #b91c1c; --ok: #15803d; }
     * { box-sizing: border-box; }
@@ -279,7 +280,10 @@
       $('rec-sessione').innerHTML = opzioniSel || '<option value="">—</option>';
 
       $('piano-scelta').innerHTML = s.pianiDisponibili.map(function (p) {
-        return '<option value="' + p.id + '"' + (p.id === s.piano ? ' selected' : '') + '>' + p.nome + ' — ' + (p.sessioniMese === 0 ? 'sessioni illimitate' : p.sessioniMese + ' sessioni/mese') + '</option>';
+        var prezzo = typeof p.prezzoMese === 'number'
+          ? (p.prezzoMese === 0 ? 'gratuito' : p.prezzoMese + ' €/mese')
+          : '';
+        return '<option value="' + p.id + '"' + (p.id === s.piano ? ' selected' : '') + '>' + p.nome + ' — ' + prezzo + ' · ' + (p.sessioniMese === 0 ? 'sessioni illimitate' : p.sessioniMese + ' sessioni/mese') + '</option>';
       }).join('');
     }
 
