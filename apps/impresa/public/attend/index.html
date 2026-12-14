@@ -102,6 +102,13 @@
           <div class="sfida-timer" id="sfida-timer" role="timer" aria-live="off"></div>
         </div>
 
+        <div id="att-push" class="check hidden">
+          <strong>🔔 Avvisami sul telefono</strong>
+          <div class="meta">Ti arriva una notifica quando il corso inizia e quando si apre un checkpoint: non devi tenere l'app aperta.</div>
+          <button id="btn-push" class="btn">🔔 Attiva le notifiche</button>
+          <p class="muted" id="push-status" role="status" aria-live="polite"></p>
+        </div>
+
         <div id="att-prossimo" class="check hidden">
           <strong id="prossimo-titolo">Checkpoint</strong>
           <div class="meta" id="prossimo-finestra"></div>
@@ -222,6 +229,78 @@
         body: JSON.stringify(obj)
       }).then(function (r) {
         return r.json().then(function (j) { return { status: r.status, body: j }; });
+      });
+    }
+
+    function urlBase64ToUint8Array(b64) {
+      var pad = '';
+      var resto = (b64.length % 4);
+      if (resto === 2) pad = '=='; else if (resto === 3) pad = '='; else if (resto === 1) pad = '===';
+      var base = (b64 + pad).replace(/-/g, '+').replace(/_/g, '/');
+      var raw = atob(base);
+      var out = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    }
+
+    function pushGiaAttivo() {
+      try { return !!localStorage.getItem('v6attend_push_' + token); } catch (_) { return false; }
+    }
+
+    function disegnaPush() {
+      var box = $('att-push');
+      if (!stato || !stato.sessione || stato.sessione.status === 'chiusa' || !token) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+        $('btn-push').classList.add('hidden');
+        $('push-status').textContent = 'Notifiche non disponibili su questo browser.';
+        return;
+      }
+      if (Notification.permission === 'denied') {
+        $('btn-push').classList.add('hidden');
+        $('push-status').textContent = 'Notifiche bloccate: abilitale dalle impostazioni del browser per ricevere gli avvisi.';
+        return;
+      }
+      $('btn-push').classList.toggle('hidden', pushGiaAttivo());
+    }
+
+    function attivaPush(btn) {
+      btn.disabled = true;
+      $('push-status').textContent = 'Attivo le notifiche\u2026';
+      Notification.requestPermission().then(function (perm) {
+        if (perm !== 'granted') throw new Error('perm');
+        return fetch(API + '/api/v1/attend/push/chiave').then(function (r) { return r.json(); });
+      }).then(function (chiave) {
+        if (!chiave || !chiave.ok || !chiave.publicKey) throw new Error('chiave');
+        return navigator.serviceWorker.ready.then(function (reg) {
+          return reg.pushManager.getSubscription().then(function (sub) {
+            if (sub) return sub;
+            return reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(chiave.publicKey)
+            });
+          });
+        });
+      }).then(function (sub) {
+        return apiPost('/api/v1/attend/corsista/' + encodeURIComponent(token) + '/push', { abbonamento: sub.toJSON() }).then(function (r) {
+          if (!r.body || !r.body.ok) throw new Error('server:' + ((r.body && r.body.error) || 'registrazione non riuscita'));
+          try { localStorage.setItem('v6attend_push_' + token, '1'); } catch (_) {}
+          $('btn-push').classList.add('hidden');
+          $('push-status').textContent = '\ud83d\udd14 Notifiche attive: ti avviseremo quando il corso inizia e quando si apre un checkpoint.';
+        });
+      }).catch(function (e) {
+        btn.disabled = false;
+        var msg = e && e.message === 'perm'
+          ? 'Permesso notifiche non concesso: puoi riattivarlo in ogni momento.'
+          : e && e.message === 'chiave'
+            ? 'Notifiche non disponibili al momento: riprova pi\u00f9 tardi.'
+            : (e && e.message && e.message.indexOf('server:') === 0
+              ? e.message.slice(7) + '.'
+              : 'Attivazione non riuscita: riprova.');
+        $('push-status').textContent = msg;
       });
     }
 
@@ -472,6 +551,7 @@
       };
       $('sessione-stato').textContent = statoTxt[s.status] || '';
       mostra('sessione');
+      disegnaPush();
 
       var risposta = io.evidenze.length;
       var totale = s.checkpoints.length;
@@ -617,6 +697,7 @@
     $('btn-cam').addEventListener('click', apriCamera);
     $('btn-scatto').addEventListener('click', scattaEInvia);
     $('btn-bind').addEventListener('click', registraPasskey);
+    $('btn-push').addEventListener('click', function () { attivaPush(this); });
     $('btn-firma-entrata').addEventListener('click', function () { firmaRegistro('entrata', this); });
     $('btn-firma-uscita').addEventListener('click', function () { firmaRegistro('uscita', this); });
     $('btn-riprova').addEventListener('click', function () {
