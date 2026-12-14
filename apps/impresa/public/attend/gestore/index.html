@@ -185,6 +185,7 @@
         return '<div class="piano-riga">'
           + '<div><div class="piano-nome">' + p.nome + '</div><div class="muto">' + p.id + '</div></div>'
           + '<div><label>Sessioni/mese (0=illim.)</label><input type="number" min="0" id="piano-' + i + '-sessioni" value="' + p.sessioniMese + '"></div>'
+          + '<div><label>Prezzo €/mese (0=gratis)</label><input type="number" min="0" id="piano-' + i + '-prezzo" value="' + (typeof p.prezzoMese === 'number' ? p.prezzoMese : 0) + '"></div>'
           + '<div><label>Corsisti max (0=illim.)</label><input type="number" min="0" id="piano-' + i + '-corsisti" value="' + p.corsistiMax + '"></div>'
           + '<div><label>Verifica identità</label><input type="checkbox" id="piano-' + i + '-identita"' + (p.verificaIdentita ? ' checked' : '') + '></div>'
           + '</div>';
@@ -296,6 +297,7 @@
       Dati.piani.forEach(function (p, i) {
         corpo[p.id] = {
           sessioniMese: Math.max(0, parseInt($('piano-' + i + '-sessioni').value, 10) || 0),
+          prezzoMese: Math.max(0, parseInt($('piano-' + i + '-prezzo').value, 10) || 0),
           corsistiMax: Math.max(0, parseInt($('piano-' + i + '-corsisti').value, 10) || 0),
           verificaIdentita: $('piano-' + i + '-identita').checked
         };
