@@ -106,6 +106,7 @@ type ViewMode =
   | { kind: 'loading' }
   | { kind: 'tavoli'; spaceId: string | null }
   | { kind: 'rubrica' }
+  | { kind: 'profilo-utente'; userId: string }
   | { kind: 'calendario' }
   | { kind: 'kpi' }
   | { kind: 'chat'; roomId: string };
@@ -1529,10 +1530,38 @@ export default function ChatApp({ initialSession }: Props) {
             contatti={chi?.contatti || []}
             presenze={presenze}
             mioUtente={session.userId}
-            onApriChat={handleApriDM}
+            onApriProfilo={(userId) => setView({ kind: 'profilo-utente', userId })}
+            onApriProfiloProprio={() => {
+              setSidebarOpen(false);
+              setImpostazioniOpen(true);
+            }}
             onOpenSidebar={() => setSidebarOpen(true)}
           />
         )}
+
+        {view.kind === 'profilo-utente' &&
+          (() => {
+            const contatto = (chi?.contatti || []).find((c) => c.utente === view.userId);
+            if (!contatto) {
+              return (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+                  <p className="text-sm text-brand-muted">Questo contatto non è più in rubrica.</p>
+                  <button onClick={() => setView({ kind: 'rubrica' })} className="btn-primary">
+                    Torna alla rubrica
+                  </button>
+                </div>
+              );
+            }
+            return (
+              <ProfiloUtenteView
+                contatto={contatto}
+                presenza={presenze[contatto.utente] || null}
+                onApriChat={(userId) => void handleApriDM(userId)}
+                onIndietro={() => setView({ kind: 'rubrica' })}
+                onOpenSidebar={() => setSidebarOpen(true)}
+              />
+            );
+          })()}
 
         {view.kind === 'calendario' && (
           <CalendarioView
@@ -3754,9 +3783,9 @@ function ChatView({
           </div>
         ) : (
           <>
-            {/* Bolla di scrittura: bordo morbido, dentro il testo a 16px
-             * (su iOS sotto i 16px il focus zooma la pagina). Il campo cresce
-             * da una riga alta fino a ~6 righe (effetto su draft). */}
+            {/* Bolla di scrittura stile WhatsApp: a riposo è una riga sola,
+             * tutta lunga (il placeholder resta corto per non andare a capo
+             * sugli schermi stretti) e cresce col testo fino a ~6 righe. */}
             <div className="min-w-0 flex-1 rounded-3xl border border-brand-border bg-white px-4 py-2 shadow-sm transition focus-within:border-violet-400 focus-within:ring-2 focus-within:ring-violet-500/20">
               <textarea
                 ref={campoRef}
@@ -3775,7 +3804,7 @@ function ChatView({
                   if (e.key === 'Escape') setMenzioneAperta(false);
                 }}
                 rows={1}
-                placeholder={`Scrivi in ${room.name}…`}
+                placeholder="Scrivi un messaggio…"
                 className="scrollbar-thin block max-h-36 w-full resize-none bg-transparent py-1 text-base leading-relaxed text-brand-text placeholder-brand-muted focus:outline-none"
               />
             </div>
@@ -5987,15 +6016,17 @@ interface RubricaViewProps {
   contatti: Contatto[];
   presenze: Record<string, StatoPresenza | null>;
   mioUtente: string;
-  onApriChat: (userId: string) => void;
+  onApriProfilo: (userId: string) => void;
+  onApriProfiloProprio: () => void;
   onOpenSidebar: () => void;
 }
 
 /* Rubrica aziendale dentro l'app: tutti i colleghi con ruolo/reparto e lo
  * stato di attività (presenza Matrix — lo stesso meccanismo di «online» e
  * «ultimo accesso» delle app di messaggistica). Toccare un nome apre la
- * chat diretta: se esiste già una chat con solo lui, la riapre. */
-function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar }: RubricaViewProps) {
+ * pagina di profilo del collega: da lì si decide se aprire la chat. Il
+ * proprio nome apre il proprio profilo (foto e nome modificabili). */
+function RubricaView({ contatti, presenze, mioUtente, onApriProfilo, onApriProfiloProprio, onOpenSidebar }: RubricaViewProps) {
   const ordinati = [...contatti].sort((a, b) => displayName(a.utente).localeCompare(displayName(b.utente)));
 
   return (
@@ -6012,8 +6043,8 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
       <div className="flex-1 overflow-y-auto p-6">
         <h2 className="text-xl font-bold text-violet-900">Rubrica</h2>
         <p className="mt-1 text-sm text-brand-muted">
-          I colleghi dell&apos;azienda: tocca un nome per aprire la chat. Il pallino mostra chi è online adesso e quando
-          è stato visto l&apos;ultima volta.
+          I colleghi dell&apos;azienda: tocca un nome per aprire il suo profilo e decidere se aprire la chat. Il pallino
+          mostra chi è online adesso e quando è stato visto l&apos;ultima volta.
         </p>
 
         {ordinati.length === 0 ? (
@@ -6039,9 +6070,8 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
               return (
                 <button
                   key={c.utente}
-                  onClick={() => !tu && onApriChat(c.utente)}
-                  disabled={tu}
-                  className="card-surface flex w-full items-center gap-3 p-3.5 text-left transition hover:shadow-hover disabled:cursor-default"
+                  onClick={() => (tu ? onApriProfiloProprio() : onApriProfilo(c.utente))}
+                  className="card-surface flex w-full items-center gap-3 p-3.5 text-left transition hover:shadow-hover"
                 >
                   <div className="relative shrink-0">
                     <Avatar userId={c.utente} />
@@ -6075,9 +6105,13 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
                       {[c.reparto, testo].filter(Boolean).join(' · ')}
                     </div>
                   </div>
-                  {!tu && (
+                  {!tu ? (
                     <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-brand-muted" fill="none" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-brand-muted" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                     </svg>
                   )}
                 </button>
@@ -6085,6 +6119,102 @@ function RubricaView({ contatti, presenze, mioUtente, onApriChat, onOpenSidebar 
             })}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+interface ProfiloUtenteViewProps {
+  contatto: Contatto;
+  presenza: StatoPresenza | null;
+  onApriChat: (userId: string) => void;
+  onIndietro: () => void;
+  onOpenSidebar: () => void;
+}
+
+/* Pagina di profilo di un collega della rubrica: chi è, che ruolo ha, se è
+ * online — e la scelta se aprire la chat (che si apre nella pagina dei
+ * messaggi, a pagina intera). Niente azioni a sorpresa: si arriva qui
+ * toccando un nome in rubrica. */
+function ProfiloUtenteView({ contatto, presenza, onApriChat, onIndietro, onOpenSidebar }: ProfiloUtenteViewProps) {
+  const pallino =
+    presenza?.presenza === 'online' ? 'bg-green-500' : presenza?.presenza === 'unavailable' ? 'bg-amber-400' : 'bg-gray-300';
+  const testoPresenza =
+    presenza?.presenza === 'online'
+      ? 'Online adesso'
+      : presenza && presenza.ultimoAccessoAgo > 0
+        ? `Ultimo accesso ${formattaUltimoAccesso(presenza.ultimoAccessoAgo)}`
+        : 'Non disponibile';
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-3 border-b border-brand-border bg-brand-card px-4 py-3">
+        <button onClick={onOpenSidebar} className="btn-ghost -ml-2 p-2 lg:hidden" title="Menu">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <button onClick={onIndietro} className="btn-ghost -ml-1 p-2" title="Torna alla rubrica">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <span className="font-bold text-violet-900">Profilo</span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="card-surface mx-auto max-w-md p-8 text-center">
+          <div className="mx-auto w-fit">
+            <div
+              className="flex h-24 w-24 items-center justify-center rounded-full text-2xl font-bold text-white"
+              style={{ backgroundColor: avatarColor(contatto.utente) }}
+            >
+              {initials(contatto.utente)}
+            </div>
+          </div>
+          <h2 className="mt-4 text-xl font-bold text-violet-900">{displayName(contatto.utente)}</h2>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                contatto.ruolo === 'admin' || contatto.ruolo === 'superadmin'
+                  ? 'bg-violet-900/10 text-violet-900'
+                  : contatto.ruolo === 'chief'
+                    ? 'bg-violet-600/10 text-violet-600'
+                    : contatto.ruolo === 'esterno'
+                      ? 'bg-violet-700/10 text-violet-700'
+                      : 'bg-gray-100 text-gray-600'
+              }`}
+            >
+              {etichettaRuolo(contatto.ruolo)}
+            </span>
+            {contatto.reparto && (
+              <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-semibold text-gray-600">
+                {contatto.reparto}
+              </span>
+            )}
+          </div>
+          <div className="mt-4 flex items-center justify-center gap-2 text-sm text-brand-muted">
+            <span className={`h-2.5 w-2.5 rounded-full ${pallino}`} aria-hidden />
+            {testoPresenza}
+          </div>
+
+          <button
+            onClick={() => onApriChat(contatto.utente)}
+            className="btn-primary mt-6 flex w-full items-center justify-center gap-2"
+          >
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
+              />
+            </svg>
+            Invia un messaggio
+          </button>
+          <p className="mt-3 text-xs text-brand-muted">
+            La chat si apre nella pagina dei messaggi: se esiste già una conversazione con {displayName(contatto.utente)},
+            la riapriamo invece di crearne una doppia.
+          </p>
+        </div>
       </div>
     </div>
   );
