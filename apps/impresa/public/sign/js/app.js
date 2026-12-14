@@ -319,8 +319,13 @@ async function extractAllowed(bytes, allowed) {
   const lib = window.PDFLib;
   const doc = await lib.PDFDocument.load(bytes, { ignoreEncryption: true });
   const allow = new Set(allowed.map((f) => String(f).trim().toLowerCase()));
-  const out = { doc, fields: [], targets: [] };
+  const out = { doc, fields: [], targets: [], totaleCampi: 0 };
   const form = doc.getForm();
+  try {
+    out.totaleCampi = form.getFields().length;
+  } catch (_) {
+    out.totaleCampi = 0;
+  }
   for (const f of form.getFields()) {
     const info = fieldInfo(f);
     if (!info || !allow.has(info.name.toLowerCase())) continue;
@@ -356,6 +361,17 @@ async function extractAllowed(bytes, allowed) {
     }
   } catch (_) { /* nessun target di firma rilevabile */ }
   return out;
+}
+
+/* Nomi dei campi AcroForm presenti nel PDF (diagnostica d'errore). */
+async function nomiCampiPdf(bytes) {
+  try {
+    await loadPdfLib();
+    const doc = await window.PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+    return doc.getForm().getFields().map((f) => f.getName()).slice(0, 8);
+  } catch (_) {
+    return [];
+  }
 }
 
 function pdfTextValue(obj) {
@@ -585,8 +601,25 @@ async function startSigning() {
     status(box, 'Preparo i campi dell\'invito…', 'info');
     const allowed = await extractAllowed(state.bytes, state.info.fields);
     if (!allowed.fields.length && !allowed.targets.length) {
-      status(box, '❌ Nel PDF non risultano i campi previsti dall\'invito: avvisa V6 Impresa.', 'err');
-      return;
+      if (!allowed.totaleCampi) {
+        /* PDF piatto (nessun campo AcroForm): la firma procede comunque,
+         * in una riga predefinita in calce all'ultima pagina. È il caso
+         * tipico di un PDF esportato senza modulo: bloccare il firmatario
+         * qui sotto non serve a niente. */
+        const pagine = allowed.doc.getPages();
+        const ultima = pagine[pagine.length - 1];
+        const size = ultima.getSize();
+        allowed.targets.push({
+          pageIndex: pagine.length - 1,
+          rect: { x: size.width * 0.55, y: size.height * 0.06, width: size.width * 0.4, height: Math.max(46, size.height * 0.07) },
+          name: 'Firma'
+        });
+        status(box, 'ℹ️ Il PDF non ha campi compilabili: procediamo con la sola firma in calce all\'ultima pagina.', 'info');
+      } else {
+        const trovati = await nomiCampiPdf(state.bytes);
+        status(box, '❌ I campi previsti dall\'invito non esistono nel PDF (attesi: ' + state.info.fields.join(', ') + '; nel PDF: ' + (trovati.length ? trovati.join(', ') : 'nessuno') + '). Chiedi a V6 Impresa di ricreare l\'invito dal PDF corretto.', 'err');
+        return;
+      }
     }
     state.questions = buildQuestions(allowed);
     state.qIndex = 0;
