@@ -3,7 +3,7 @@
  * anche con rete debole, una volta installata. Le API del server (/api/*)
  * non vengono MAI cacheate. */
 
-const CACHE = 'v6-attend-v3';
+const CACHE = 'v6-attend-v5';
 
 const ASSETS = [
   './',
@@ -59,6 +59,42 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       });
+    })
+  );
+});
+
+/* Notifiche push dal server V6 Attend (apertura checkpoint e avvio corso).
+ * Il payload è { titolo, corpo, url }: userVisibleOnly richiede che ogni
+ * spinta mostri una notifica all'utente. */
+self.addEventListener('push', (event) => {
+  let dati = {};
+  try {
+    dati = event.data ? event.data.json() : {};
+  } catch (_) {
+    dati = { corpo: event.data && event.data.text() };
+  }
+  event.waitUntil(
+    self.registration.showNotification(dati.titolo || 'V6 Attend', {
+      body: dati.corpo || 'Si apre un checkpoint: apri l\u2019app per rispondere.',
+      icon: './icons/icon-192.png',
+      badge: './icons/mark-192.png',
+      tag: dati.tag || 'v6-attend',
+      data: { url: dati.url || '/attend' }
+    })
+  );
+});
+
+/* Tocco sulla notifica: se l'app è già aperta la porto in primo piano,
+ * altrimenti la apro sull'URL della notifica. */
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/attend';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((lista) => {
+      for (const client of lista) {
+        if (client.url.indexOf('/attend') !== -1 && 'focus' in client) return client.focus();
+      }
+      return self.clients.openWindow(url);
     })
   );
 });
