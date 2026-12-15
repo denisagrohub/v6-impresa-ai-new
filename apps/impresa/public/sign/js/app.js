@@ -607,6 +607,26 @@ async function startSigning() {
       status(box, '❌ I campi previsti dall\'invito non esistono nel PDF (attesi: ' + state.info.fields.join(', ') + '; nel PDF: ' + (trovati.length ? trovati.join(', ') : 'nessuno') + '). Chiedi a V6 Impresa di ricreare l\'invito dal PDF corretto.', 'err');
       return;
     }
+    /* Aree firma posizionate dal mittente nel wizard (PDF senza widget firma):
+     * l'invito porta l'array firme [{p,x,y,w,h}] in punti PDF e ogni area
+     * diventa un passo di firma, anche due per la stessa persona. Il fallback
+     * sintetico in calce resta solo per gli inviti vecchi senza firme. */
+    if (!allowed.targets.length && Array.isArray(state.info.firme) && state.info.firme.length) {
+      const pagineInvito = allowed.doc.getPages();
+      state.info.firme.forEach((f, i) => {
+        if (!f || !Number.isInteger(f.p) || f.p < 0) return;
+        allowed.targets.push({
+          pageIndex: Math.min(f.p, pagineInvito.length - 1),
+          rect: {
+            x: Number(f.x) || 0,
+            y: Number(f.y) || 0,
+            width: Number(f.w) > 0 ? Number(f.w) : 180,
+            height: Number(f.h) > 0 ? Number(f.h) : 54
+          },
+          name: 'firma ' + (i + 1)
+        });
+      });
+    }
     if (!allowed.fields.length && !allowed.targets.length) {
       status(box, 'ℹ️ Il PDF non ha campi compilabili: procediamo con la sola firma in calce all\'ultima pagina.', 'info');
     }
