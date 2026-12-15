@@ -1624,15 +1624,23 @@ async function uploadSigned() {
  * c'è (firma singola, server freddo o assemblaggio saltato) il bottone non
  * compare e resta la copia firmata personale. */
 async function checkFinal() {
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 10000);
-    const res = await fetch(apiBase() + '/app/invite/final?token=' + encodeURIComponent(state.token), { signal: ctrl.signal });
-    clearTimeout(t);
-    if (!res.ok) return;
-    state.finalDocBytes = new Uint8Array(await res.arrayBuffer());
-    $('btn-final').classList.remove('hidden');
-  } catch (_) { /* senza documento finale resta la copia personale */ }
+  /* L'assemblaggio del documento finale gira in background sul server (TSA
+   * esterna inclusa): i primi tentativi possono arrivare prima che sia pronto,
+   * quindi si riprova per circa mezzo minuto prima di arrendersi. */
+  for (let tentativo = 0; tentativo < 10; tentativo++) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 10000);
+      const res = await fetch(apiBase() + '/app/invite/final?token=' + encodeURIComponent(state.token), { signal: ctrl.signal });
+      clearTimeout(t);
+      if (res.ok) {
+        state.finalDocBytes = new Uint8Array(await res.arrayBuffer());
+        $('btn-final').classList.remove('hidden');
+        return;
+      }
+    } catch (_) { /* senza documento finale resta la copia personale */ }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
 }
 
 function downloadFinal() {
