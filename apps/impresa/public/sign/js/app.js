@@ -621,7 +621,7 @@ async function startSigning() {
       const dichiaraFirma = (state.info.fields || []).some((f) => String(f).trim().toLowerCase() === 'firma');
       allowed.targets.push({
         pageIndex: pagine.length - 1,
-        rect: { x: size.width * 0.55, y: size.height * 0.06, width: size.width * 0.4, height: Math.max(46, size.height * 0.07) },
+        rect: { x: size.width * 0.55, y: size.height * 0.10, width: size.width * 0.4, height: Math.max(46, size.height * 0.07) },
         name: dichiaraFirma ? 'firma' : 'Firma'
       });
       if (allowed.fields.length) {
@@ -701,6 +701,11 @@ async function renderQuestion() {
 }
 
 function renderSignaturePad(holder, q) {
+  /* Anteprima della pagina con il riquadro firma trascinabile: il firmatario
+   * vede DOVE comparira' la firma e puo' spostarla prima di tracciare, invece
+   * di subire una posizione calcolata alla cieca. Fail-open: senza pdfjs si
+   * firma come sempre nella posizione predefinita. */
+  void anteprimaFirma(holder, q);
   const wrap = document.createElement('div');
   wrap.className = 'sig-wrap';
   const canvas = document.createElement('canvas');
@@ -738,6 +743,72 @@ function renderSignaturePad(holder, q) {
   const ctx = canvas.getContext('2d');
   ctx.scale(ratio, ratio);
   state._pad = new window.SignaturePad(canvas, { penColor: '#1e1b4b', backgroundColor: 'rgba(255,255,255,0)' });
+}
+
+/* Anteprima della pagina di destinazione con riquadro firma trascinabile:
+ * aggiorna q.target.rect in punti PDF (origine y in basso, come pdf-lib).
+ * La larghezza del riquadro resta quella calcolata: si sposta solo la posizione. */
+async function anteprimaFirma(holder, q) {
+  if (!q || !q.target || !state.bytes) return;
+  try {
+    await loadPdfJs();
+    const lib = window.pdfjsLib;
+    const pdf = await lib.getDocument({ data: state.bytes.slice() }).promise;
+    const numPagina = Math.min(q.target.pageIndex + 1, pdf.numPages);
+    const page = await pdf.getPage(numPagina);
+    const base = page.getViewport({ scale: 1 });
+    const larghezza = Math.min(320, Math.max(240, (holder.clientWidth || 320) - 4));
+    const scala = larghezza / base.width;
+    const viewport = page.getViewport({ scale: scala });
+    const tela = document.createElement('canvas');
+    tela.className = 'firma-anteprima-canvas';
+    tela.width = Math.floor(viewport.width);
+    tela.height = Math.floor(viewport.height);
+    await page.render({ canvasContext: tela.getContext('2d'), viewport }).promise;
+    const cont = document.createElement('div');
+    cont.className = 'firma-posizione';
+    cont.appendChild(tela);
+    const box = document.createElement('div');
+    box.className = 'firma-box';
+    const r = q.target.rect;
+    box.style.width = Math.max(r.width * scala, 40) + 'px';
+    box.style.height = Math.max(r.height * scala, 20) + 'px';
+    box.style.left = Math.max(0, r.x * scala) + 'px';
+    box.style.top = Math.max(0, (base.height - (r.y + r.height)) * scala) + 'px';
+    cont.appendChild(box);
+    const nota = document.createElement('p');
+    nota.className = 'note';
+    nota.textContent = '📍 Il riquadro indica dove comparirà la firma: trascinalo nella posizione giusta prima di firmare.';
+    holder.insertBefore(nota, holder.firstChild);
+    holder.insertBefore(cont, holder.firstChild);
+    let trascina = null;
+    box.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try { box.setPointerCapture(e.pointerId); } catch (_) {}
+      const b = box.getBoundingClientRect();
+      trascina = { dx: e.clientX - b.left, dy: e.clientY - b.top };
+    });
+    box.addEventListener('pointermove', (e) => {
+      if (!trascina) return;
+      const c = cont.getBoundingClientRect();
+      const left = Math.max(0, Math.min(e.clientX - c.left - trascina.dx, c.width - box.offsetWidth));
+      const top = Math.max(0, Math.min(e.clientY - c.top - trascina.dy, c.height - box.offsetHeight));
+      box.style.left = left + 'px';
+      box.style.top = top + 'px';
+    });
+    const fine = () => {
+      if (!trascina) return;
+      trascina = null;
+      q.target.rect = {
+        x: box.offsetLeft / scala,
+        y: base.height - (box.offsetTop + box.offsetHeight) / scala,
+        width: q.target.rect.width,
+        height: q.target.rect.height
+      };
+    };
+    box.addEventListener('pointerup', fine);
+    box.addEventListener('pointercancel', fine);
+  } catch (_) { /* senza anteprima si firma nella posizione predefinita */ }
 }
 
 function base64ToBytes(b64) {
@@ -1611,7 +1682,8 @@ async function sendSigned() {
   const res = await deliverAndConsume();
   if (!res.ok) {
     state._retry = 'send';
-    status('form-status', 'Invio non riuscito (' + (res.status || 'rete') + '). Puoi comunque scaricare il PDF firmato e inviarlo manualmente; l\'invito NON è chiuso e alla prossima apertura del link l\'invio viene ritentato automaticamente.', 'err');
+    status('form-status', 'Invio non riuscito (' + (res.status || 'rete') + '). La copia firmata resta sul dispositivo: scaricala qui sotto o premi "Riprova l\'invio"; l\'invito NON è chiuso e alla prossima apertura del link l\'invio viene ritentato automaticamente.', 'err');
+    $('btn-scarica-firmato').classList.remove('hidden');
     btn.disabled = false;
     btn.textContent = '🔄 Riprova l\'invio';
     return;
@@ -1634,7 +1706,9 @@ function downloadSigned() {
   a.download = base + '-firmato.pdf';
   a.click();
   URL.revokeObjectURL(a.href);
-  status('done-status', '✅ Copia salvata sul dispositivo.', 'ok');
+  /* Il messaggio di conferma va nella schermata visibile: done dopo l'invio,
+   * form quando il download e' offerto dal percorso d'errore dell'invio. */
+  status($('view-done').classList.contains('hidden') ? 'form-status' : 'done-status', '✅ Copia salvata sul dispositivo.', 'ok');
 }
 
 /* Autenticazione SPID/CIE: si chiede al server l'URL di autorizzazione OIDC
@@ -1681,6 +1755,7 @@ $('btn-start').addEventListener('click', startSigning);
 $('btn-doc-view').addEventListener('click', toggleVisualizzatore);
 $('btn-neg-send').addEventListener('click', inviaRichiestaModifica);
 $('btn-download').addEventListener('click', downloadSigned);
+$('btn-scarica-firmato').addEventListener('click', downloadSigned);
 $('btn-final').addEventListener('click', downloadFinal);
 $('btn-install').addEventListener('click', async () => {
   if (!installEvt) return;
