@@ -294,6 +294,12 @@ export async function sendWizInvito() {
       say
     });
     if (r.ok) {
+      /* Reset del wizard dopo l'invio riuscito: senza reset documento e campi
+       * concessi restano selezionati e un secondo click su Invio rinvierebbe
+       * un invito duplicato allo stesso firmatario. */
+      $('wiz-doc').value = '';
+      await onWizDocChange();
+      $('wiz-email').value = '';
       $('wiz-note').value = '';
       await renderPratichePanoramica();
     }

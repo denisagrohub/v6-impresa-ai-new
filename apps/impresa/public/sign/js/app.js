@@ -1687,7 +1687,7 @@ async function deliverSigned() {
     const awake = await wakeServer();
     if (awake) r = await post('/send', payload);
   }
-  return { ok: r.ok, status: r.status, payload };
+  return { ok: r.ok, status: r.status, data: r.data || {}, payload };
 }
 
 /* Invio riuscito -> marca 'sent' in cache, consume del token, poi (a monte
@@ -1710,7 +1710,10 @@ async function sendSigned() {
   const res = await deliverAndConsume();
   if (!res.ok) {
     state._retry = 'send';
-    status('form-status', 'Invio non riuscito (' + (res.status || 'rete') + '). La copia firmata resta sul dispositivo: scaricala qui sotto o premi "Riprova l\'invio"; l\'invito NON è chiuso e alla prossima apertura del link l\'invio viene ritentato automaticamente.', 'err');
+    /* Il server risponde 502 con il motivo reale dell'invio fallito (es. il
+     * rifiuto di Brevo): mostrarlo evita di cercare la causa nei log. */
+    const motivo = res.data && res.data.error ? ': ' + res.data.error : '.';
+    status('form-status', 'Invio non riuscito (' + (res.status || 'rete') + ')' + motivo + ' La copia firmata resta sul dispositivo: scaricala qui sotto o premi "Riprova l\'invio"; l\'invito NON è chiuso e alla prossima apertura del link l\'invio viene ritentato automaticamente.', 'err');
     $('btn-scarica-firmato').classList.remove('hidden');
     btn.disabled = false;
     btn.textContent = '🔄 Riprova l\'invio';
