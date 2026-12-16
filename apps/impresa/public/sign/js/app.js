@@ -397,8 +397,117 @@ const state = {
   signatures: new Map(), // targetName -> png bytes
   finalBytes: null,
   pratica: null,       // pratica V6 legata a questa versione (dal server, fail-open)
-  mieRichieste: []     // richieste di modifica gia' inviate dal firmatario
+  mieRichieste: [],    // richieste di modifica gia' inviate dal firmatario
+  campioniAzienda: null, // { azienda, campioni:{firma,iniziali,timbro} } in base64: allegati dal mittente a QUESTO invito
+  datiAzienda: null,     // dati azienda (ragione sociale, P.IVA...) solo quando l'azienda firma il SUO documento
+  daCampione: false    // il segno del passo corrente viene dai campioni: non si salva nel negozio locale
 };
+
+/* Campioni firma dell'azienda mittente (opt-in firmato nel token, invito per
+ * invito): il server li serve solo se il mittente ha allegato i campioni a
+ * questo invito. Fail-open: senza campioni si firma come sempre. */
+async function caricaCampioniAzienda(token) {
+  try {
+    const r = await fetch(apiBase() + '/app/invite/campioni?token=' + encodeURIComponent(token));
+    if (!r.ok) return;
+    const data = await r.json();
+    if (data && data.ok && data.campioni && Object.keys(data.campioni).length) {
+      state.campioniAzienda = { azienda: data.azienda || '', campioni: data.campioni };
+    }
+    if (data && data.ok && data.datiAzienda && typeof data.datiAzienda === 'object') {
+      state.datiAzienda = data.datiAzienda;
+    }
+  } catch (_) { /* offline o senza campioni: si firma come sempre */ }
+}
+
+/* Token d'identita' aziendale: prima quello ottenuto con il codice email in
+ * questa app, poi la sessione della dashboard/PWA (stesso browser, stesso
+ * dominio): se l'azienda ha gia' fatto l'accesso, nessun codice richiesto. */
+function identitaSalvata() {
+  try {
+    return localStorage.getItem('v6-sign-identita') || localStorage.getItem('v6-sign-access-token') || '';
+  } catch (_) { return ''; }
+}
+
+let identitaPendente = null; // { token, azienda } mostrato nel banner di verifica
+
+async function caricaCampioniPropri(token) {
+  const auth = identitaSalvata();
+  if (auth) {
+    try {
+      const r = await fetch(apiBase() + '/app/invite/campioni-propri?token=' + encodeURIComponent(token), {
+        headers: { Authorization: 'Bearer ' + auth }
+      });
+      if (r.ok) {
+        const data = await r.json().catch(() => ({}));
+        if (data && data.ok) {
+          if (data.campioni && Object.keys(data.campioni).length) {
+            state.campioniAzienda = { azienda: data.azienda || '', campioni: data.campioni };
+          }
+          state.datiAzienda = data.datiAzienda || null;
+          identitaPendente = null;
+          return;
+        }
+      }
+    } catch (_) { /* rete giu': banner solo se servira' */ }
+  }
+  identitaPendente = { token, azienda: (state.info && state.info.email) || '' };
+}
+
+/* Banner di verifica dentro la schermata di firma: "Firma come <azienda>":
+ * codice email (come l'accesso), una volta per dispositivo; poi i campioni e
+ * i dati aziendali si caricano da soli. */
+function aggiornaBannerAzienda() {
+  const box = $('banner-azienda');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!identitaPendente) return;
+  const nota = document.createElement('p');
+  nota.className = 'muted';
+  nota.textContent = '🏢 Firma come ' + identitaPendente.azienda + ': verifica l\u2019identit\u00e0 con il codice email per usare la firma e il timbro salvati della tua azienda.';
+  box.appendChild(nota);
+  const riga = document.createElement('div');
+  riga.className = 'row';
+  const btn = document.createElement('button');
+  btn.className = 'btn ghost small';
+  btn.textContent = '🔐 Verifica identità';
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    const richiesta = await post('/app/invite/identita', { token: identitaPendente.token });
+    btn.disabled = false;
+    if (!richiesta.ok) {
+      status('form-status', richiesta.data && richiesta.data.error ? '❌ ' + richiesta.data.error : '❌ Verifica non disponibile: riprova.', 'err');
+      return;
+    }
+    riga.innerHTML = '';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.placeholder = 'Codice a 6 cifre (arrivato via email)';
+    riga.appendChild(input);
+    const conferma = document.createElement('button');
+    conferma.className = 'btn small';
+    conferma.textContent = 'Conferma';
+    conferma.addEventListener('click', async () => {
+      conferma.disabled = true;
+      const verifica = await post('/app/invite/identita/verifica', { token: identitaPendente.token, code: (input.value || '').trim() });
+      conferma.disabled = false;
+      if (!verifica.ok || !verifica.data || !verifica.data.token) {
+        status('form-status', verifica.data && verifica.data.error ? '❌ ' + verifica.data.error : '❌ Codice non valido.', 'err');
+        return;
+      }
+      try { localStorage.setItem('v6-sign-identita', verifica.data.token); } catch (_) {}
+      const token = identitaPendente.token;
+      identitaPendente = null;
+      await caricaCampioniPropri(token);
+      status('form-status', '✅ Identità verificata: puoi usare la firma e il timbro della tua azienda.', 'ok');
+      void renderQuestion();
+    });
+    riga.appendChild(conferma);
+  });
+  riga.appendChild(btn);
+  box.appendChild(riga);
+}
 
 function buildQuestions(allowed) {
   const qs = [];
@@ -419,6 +528,41 @@ function buildQuestions(allowed) {
 }
 
 /* ---------- schermate ---------- */
+
+/* Precompilamento dai dati azienda (arrivano solo quando il firmatario è
+ * l'azienda stessa): l'etichetta del campo viene normalizzata (senza accenti,
+ * spazi e punteggiatura) e confrontata per somiglianza con la lista dei dati.
+ * Fail-open: nessuna corrispondenza -> campo vuoto come sempre. */
+const CAMPI_DATI_AZIENDA = [
+  ['cf_titolare', /^(cf|codicefiscale).*(titolare|rappresentante|legale)|^(cftitolare|cfrappresentante)/],
+  ['ragione_sociale', /^(ragionesociale|denominazione|nomeazienda|societa|azienda)/],
+  ['forma_giuridica', /^(formagiuridica|forma)/],
+  ['titolare', /^(titolare|rappresentantelegale|legalerappresentante|legale)/],
+  ['indirizzo', /^(indirizzo|sede|sedelegale|via)/],
+  ['cap', /^(cap|capbg)/],
+  ['citta', /^(citta|comune|localita)/],
+  ['provincia', /^(provincia|prov)/],
+  ['piva', /^(piva|partitaiva|pi)/],
+  ['cf', /^(cf|codicefiscale)/],
+  ['rea', /^(rea|nrea)/],
+  ['sdi', /^(sdi|codicedestinatario|destinatario)/],
+  ['pec', /^(pec|postaelettronica)/],
+  ['email', /^(email|mail)/],
+  ['telefono', /^(telefono|tel|cellulare|numero)/]
+];
+function normalizzaEtichetta(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+}
+function valoreDatiAzienda(etichetta) {
+  const dati = state.datiAzienda;
+  if (!dati) return '';
+  const n = normalizzaEtichetta(etichetta);
+  if (!n) return '';
+  for (const [chiave, rx] of CAMPI_DATI_AZIENDA) {
+    if (rx.test(n) && typeof dati[chiave] === 'string' && dati[chiave]) return dati[chiave];
+  }
+  return '';
+}
 
 function showGate(message) {
   show('view-gate');
@@ -487,6 +631,12 @@ async function boot() {
     }
     state.info = r.data;
   }
+  if (state.info.campioni) void caricaCampioniAzienda(token);
+  /* Destinatario azienda registrata: i SUOI campioni e i SUOI dati non
+   * viaggiano col link (chi inoltra il link non deve poter firmare con
+   * l'azienda): arrivano da /campioni-propri dopo la verifica d'identita'
+   * (codice email, oppure la sessione gia' attiva della stessa azienda). */
+  if (state.info.registrata) void caricaCampioniPropri(token);
   /* Invito con obbligo di verifica d'identità (SPID/CIE): il requisito viaggia
    * firmato nel token e lo applica il server (evento rifiutato senza
    * attestazione). Se il connettore è attivo si prosegue con l'autenticazione;
@@ -680,6 +830,7 @@ async function startSigning() {
 
 async function renderQuestion() {
   hideStatus('form-status');
+  aggiornaBannerAzienda();
   const q = state.questions[state.qIndex];
   const total = state.questions.length;
   $('progress-fill').style.width = (state.qIndex / total) * 100 + '%';
@@ -694,6 +845,14 @@ async function renderQuestion() {
     input.id = 'q-input';
     input.placeholder = q.label;
     holder.appendChild(input);
+    const suggerito = valoreDatiAzienda(q.label);
+    if (suggerito) {
+      input.value = suggerito;
+      const nota = document.createElement('p');
+      nota.className = 'muted';
+      nota.textContent = '🏢 Precompilato con i dati dell\u2019azienda: puoi modificarlo.';
+      holder.appendChild(nota);
+    }
     setTimeout(() => input.focus(), 50);
   } else if (q.type === 'yesno') {
     const sel = document.createElement('select');
@@ -747,10 +906,30 @@ function renderSignaturePad(holder, q) {
     useSaved.textContent = '✍️ Usa la firma salvata';
     useSaved.addEventListener('click', () => {
       state._savedPng = base64ToBytes(saved);
+      state.daCampione = true;
       advance();
     });
     row.appendChild(useSaved);
   }
+  aggiungiCampioniAzienda(row);
+  const salvaDispositivo = document.createElement('button');
+  salvaDispositivo.className = 'btn ghost small';
+  salvaDispositivo.textContent = '💾 Salva la firma sul dispositivo';
+  salvaDispositivo.addEventListener('click', () => {
+    const tela = $('sig-canvas');
+    const ritaglio = tela ? trimSignature(tela) : null;
+    if (!ritaglio) {
+      status('form-status', 'Disegna prima la firma nel riquadro: poi la salvo sul dispositivo.', 'err');
+      return;
+    }
+    try {
+      localStorage.setItem(SIG_STORE, bytesToB64(ritaglio));
+      status('form-status', '✅ Firma salvata sul dispositivo: alla prossima firma trovi il bottone «Usa la firma salvata».', 'ok');
+    } catch (_) {
+      status('form-status', 'Impossibile salvare sul dispositivo (modalità privata?).', 'err');
+    }
+  });
+  row.appendChild(salvaDispositivo);
   holder.appendChild(row);
   const note = document.createElement('p');
   note.className = 'note';
@@ -763,6 +942,71 @@ function renderSignaturePad(holder, q) {
   const ctx = canvas.getContext('2d');
   ctx.scale(ratio, ratio);
   state._pad = new window.SignaturePad(canvas, { penColor: '#1e1b4b', backgroundColor: 'rgba(255,255,255,0)' });
+}
+
+/* ---------- campioni firma dell'azienda (firma con un clic) ---------- */
+
+function immagineDaB64(b64) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = 'data:image/png;base64,' + b64;
+  });
+}
+
+/* Composizione dei segni: il timbro sta dietro, la firma o le iniziali sopra,
+ * leggermente sovrapposte in basso a destra (come si timbra e si firma a mano). */
+async function componiSegni(base, sopra) {
+  const imgBase = await immagineDaB64(base);
+  const imgSopra = await immagineDaB64(sopra);
+  if (!imgBase && !imgSopra) return null;
+  if (!imgBase) return base64ToBytes(sopra);
+  if (!imgSopra) return base64ToBytes(base);
+  const w = Math.max(imgBase.width, imgSopra.width);
+  const h = Math.max(imgBase.height, imgSopra.height);
+  const tela = document.createElement('canvas');
+  tela.width = w;
+  tela.height = h;
+  const ctx = tela.getContext('2d');
+  ctx.drawImage(imgBase, 0, 0, imgBase.width, imgBase.height);
+  const wSopra = Math.round(w * 0.68);
+  const hSopra = Math.round(imgSopra.height * (wSopra / imgSopra.width));
+  ctx.drawImage(imgSopra, w - wSopra, Math.max(0, h - hSopra - Math.round(h * 0.05)), wSopra, hSopra);
+  return base64ToBytes(tela.toDataURL('image/png').split(',')[1]);
+}
+
+/* Scelta con un clic tra i campioni allegati dal mittente all'invito: firma,
+ * iniziali, timbro, o timbro con sopra firma/iniziali. */
+function aggiungiCampioniAzienda(row) {
+  const c = state.campioniAzienda && state.campioniAzienda.campioni;
+  if (!c) return;
+  const chi = state.campioniAzienda.azienda || 'azienda';
+  const opzioni = [];
+  if (c.timbro && c.firma) opzioni.push({ label: '🔖+✍️ Timbro e firma di ' + chi, parti: [c.timbro, c.firma] });
+  if (c.timbro && c.iniziali) opzioni.push({ label: '🔖+🔤 Timbro e iniziali', parti: [c.timbro, c.iniziali] });
+  if (c.firma) opzioni.push({ label: '✍️ Firma di ' + chi, parti: [c.firma] });
+  if (c.iniziali) opzioni.push({ label: '🔤 Iniziali', parti: [c.iniziali] });
+  if (c.timbro) opzioni.push({ label: '🔖 Timbro di ' + chi, parti: [c.timbro] });
+  for (const op of opzioni) {
+    const btn = document.createElement('button');
+    btn.className = 'btn ghost small';
+    btn.textContent = op.label;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const bytes = op.parti.length > 1 ? await componiSegni(op.parti[0], op.parti[1]) : base64ToBytes(op.parti[0]);
+        if (bytes) {
+          state._savedPng = bytes;
+          state.daCampione = true;
+          advance();
+          return;
+        }
+      } catch (_) { /* si prosegue col pad */ }
+      btn.disabled = false;
+    });
+    row.appendChild(btn);
+  }
 }
 
 /* Anteprima della pagina di destinazione con riquadro firma trascinabile:
@@ -894,7 +1138,12 @@ async function advance() {
       return;
     }
     state.signatures.set(q.info.name, value);
-    try { localStorage.setItem(SIG_STORE, bytesToB64(value)); } catch (_) {}
+    /* Il negozio locale tiene la firma DEL FIRMATARIO: i campioni dell'azienda
+     * non finiscono mai sul dispositivo di chi firma. */
+    if (!state.daCampione) {
+      try { localStorage.setItem(SIG_STORE, bytesToB64(value)); } catch (_) {}
+    }
+    state.daCampione = false;
   } else {
     value = currentAnswer(q);
     if (!value || !String(value).trim()) {
