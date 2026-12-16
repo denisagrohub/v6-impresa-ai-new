@@ -486,6 +486,29 @@ export async function statoFirmaChat(
   }
 }
 
+/* Verifica della grafia di un'azienda contro le registrazioni V6 Sign attive:
+ * il server risponde solo vero/falso col nome canonico (mai un elenco).
+ * Serve come aiuto mentre si scrive l'azienda nel registro organizzazione. */
+export async function verificaAziendaFirma(
+  matrixToken: string,
+  azienda: string,
+): Promise<{ ok: boolean; match?: boolean; azienda?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/firma/azienda-verifica`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, azienda }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) {
+      return { ok: true, match: !!data.match, azienda: data.azienda || undefined };
+    }
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
 /* Firma un allegato PDF della chat con V6 Sign: il server lo scarica da
  * Synapse col token di chi chiede (è nella room), apre l'invito e annuncia
  * il link in chat. Consuma la quota V6 Sign dell'azienda. */
