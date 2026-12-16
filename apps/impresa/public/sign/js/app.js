@@ -420,6 +420,95 @@ async function caricaCampioniAzienda(token) {
   } catch (_) { /* offline o senza campioni: si firma come sempre */ }
 }
 
+/* Token d'identita' aziendale: prima quello ottenuto con il codice email in
+ * questa app, poi la sessione della dashboard/PWA (stesso browser, stesso
+ * dominio): se l'azienda ha gia' fatto l'accesso, nessun codice richiesto. */
+function identitaSalvata() {
+  try {
+    return localStorage.getItem('v6-sign-identita') || localStorage.getItem('v6-sign-access-token') || '';
+  } catch (_) { return ''; }
+}
+
+let identitaPendente = null; // { token, azienda } mostrato nel banner di verifica
+
+async function caricaCampioniPropri(token) {
+  const auth = identitaSalvata();
+  if (auth) {
+    try {
+      const r = await fetch(apiBase() + '/app/invite/campioni-propri?token=' + encodeURIComponent(token), {
+        headers: { Authorization: 'Bearer ' + auth }
+      });
+      if (r.ok) {
+        const data = await r.json().catch(() => ({}));
+        if (data && data.ok) {
+          if (data.campioni && Object.keys(data.campioni).length) {
+            state.campioniAzienda = { azienda: data.azienda || '', campioni: data.campioni };
+          }
+          state.datiAzienda = data.datiAzienda || null;
+          identitaPendente = null;
+          return;
+        }
+      }
+    } catch (_) { /* rete giu': banner solo se servira' */ }
+  }
+  identitaPendente = { token, azienda: (state.info && state.info.email) || '' };
+}
+
+/* Banner di verifica dentro la schermata di firma: "Firma come <azienda>":
+ * codice email (come l'accesso), una volta per dispositivo; poi i campioni e
+ * i dati aziendali si caricano da soli. */
+function aggiornaBannerAzienda() {
+  const box = $('banner-azienda');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!identitaPendente) return;
+  const nota = document.createElement('p');
+  nota.className = 'muted';
+  nota.textContent = '🏢 Firma come ' + identitaPendente.azienda + ': verifica l\u2019identit\u00e0 con il codice email per usare la firma e il timbro salvati della tua azienda.';
+  box.appendChild(nota);
+  const riga = document.createElement('div');
+  riga.className = 'row';
+  const btn = document.createElement('button');
+  btn.className = 'btn ghost small';
+  btn.textContent = '🔐 Verifica identità';
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    const richiesta = await post('/app/invite/identita', { token: identitaPendente.token });
+    btn.disabled = false;
+    if (!richiesta.ok) {
+      status('form-status', richiesta.data && richiesta.data.error ? '❌ ' + richiesta.data.error : '❌ Verifica non disponibile: riprova.', 'err');
+      return;
+    }
+    riga.innerHTML = '';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.placeholder = 'Codice a 6 cifre (arrivato via email)';
+    riga.appendChild(input);
+    const conferma = document.createElement('button');
+    conferma.className = 'btn small';
+    conferma.textContent = 'Conferma';
+    conferma.addEventListener('click', async () => {
+      conferma.disabled = true;
+      const verifica = await post('/app/invite/identita/verifica', { token: identitaPendente.token, code: (input.value || '').trim() });
+      conferma.disabled = false;
+      if (!verifica.ok || !verifica.data || !verifica.data.token) {
+        status('form-status', verifica.data && verifica.data.error ? '❌ ' + verifica.data.error : '❌ Codice non valido.', 'err');
+        return;
+      }
+      try { localStorage.setItem('v6-sign-identita', verifica.data.token); } catch (_) {}
+      const token = identitaPendente.token;
+      identitaPendente = null;
+      await caricaCampioniPropri(token);
+      status('form-status', '✅ Identità verificata: puoi usare la firma e il timbro della tua azienda.', 'ok');
+      void renderQuestion();
+    });
+    riga.appendChild(conferma);
+  });
+  riga.appendChild(btn);
+  box.appendChild(riga);
+}
+
 function buildQuestions(allowed) {
   const qs = [];
   for (const info of allowed.fields) {
@@ -543,6 +632,11 @@ async function boot() {
     state.info = r.data;
   }
   if (state.info.campioni) void caricaCampioniAzienda(token);
+  /* Destinatario azienda registrata: i SUOI campioni e i SUOI dati non
+   * viaggiano col link (chi inoltra il link non deve poter firmare con
+   * l'azienda): arrivano da /campioni-propri dopo la verifica d'identita'
+   * (codice email, oppure la sessione gia' attiva della stessa azienda). */
+  if (state.info.registrata) void caricaCampioniPropri(token);
   /* Invito con obbligo di verifica d'identità (SPID/CIE): il requisito viaggia
    * firmato nel token e lo applica il server (evento rifiutato senza
    * attestazione). Se il connettore è attivo si prosegue con l'autenticazione;
@@ -736,6 +830,7 @@ async function startSigning() {
 
 async function renderQuestion() {
   hideStatus('form-status');
+  aggiornaBannerAzienda();
   const q = state.questions[state.qIndex];
   const total = state.questions.length;
   $('progress-fill').style.width = (state.qIndex / total) * 100 + '%';
