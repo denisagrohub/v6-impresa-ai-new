@@ -632,6 +632,13 @@ async function boot() {
     state.info = r.data;
   }
   if (state.info.campioni) void caricaCampioniAzienda(token);
+  /* Firma elettronica semplice: la scelta compare solo se l'azienda del
+   * firmatario l'ha attivata nelle impostazioni (il server verifica di nuovo
+   * al salvataggio del firmato: il client non decide). */
+  if (state.info.firmaSemplice) {
+    const fesBox = $('fes-box');
+    if (fesBox) fesBox.classList.remove('hidden');
+  }
   /* Destinatario azienda registrata: i SUOI campioni e i SUOI dati non
    * viaggiano col link (chi inoltra il link non deve poter firmare con
    * l'azienda): arrivano da /campioni-propri dopo la verifica d'identita'
@@ -1788,11 +1795,18 @@ async function finish() {
       }
     } catch (_) { /* la riga di audit non deve mai bloccare la firma */ }
     state.finalBytes = await doc.save();
+    /* Firma elettronica semplice (FES): scelta fatta nella schermata iniziale
+     * (disponibile solo se l'azienda del firmatario l'ha attivata). Senza
+     * certificato niente ancoraggio OTS (serve solo alla pagina certificato);
+     * l'evento sul server resta: la traccia del registro non si disattiva. */
+    state.fes = !!(state.info && state.info.firmaSemplice && $('fes-scelta') && $('fes-scelta').checked);
     /* Ancoraggio temporale OTS sull'hash del firmato (prima dell'append del
      * certificato, cosi' l'hash ancorato e' quello riportato nel certificato). */
-    try {
-      state.ots = await anchorOts(await sha256Hex(state.finalBytes));
-    } catch (_) { state.ots = null; }
+    if (!state.fes) {
+      try {
+        state.ots = await anchorOts(await sha256Hex(state.finalBytes));
+      } catch (_) { state.ots = null; }
+    }
     /* Evento di firma sul server: porta IP e ordine di tutti i firmatari del
      * documento per il certificato multi-firmatario. Senza server resta il
      * certificato con il solo evento locale (fail-open). */
@@ -1811,10 +1825,15 @@ async function finish() {
     const uploaded = await uploadSigned();
     if (uploaded === false) return;
     /* Certificato di firma: pagina finale allegata al firmato. Se qualcosa va
-     * storto (es. loghi non raggiungibili) la firma parte comunque senza. */
-    try {
-      state.finalBytes = await appendCertificatePdf(state.finalBytes);
-    } catch (certErr) { console.warn('Certificato di firma non allegato:', certErr); }
+     * storto (es. loghi non raggiungibili) la firma parte comunque senza.
+     * In FES il firmatario ha scelto di firmare senza certificato: il PDF
+     * personale resta quello caricato (la nota FES la appone il server nel
+     * documento finale assemblato). */
+    if (!state.fes) {
+      try {
+        state.finalBytes = await appendCertificatePdf(state.finalBytes);
+      } catch (certErr) { console.warn('Certificato di firma non allegato:', certErr); }
+    }
     /* Firmato in cache: anche se l'app si chiude qui, riaprendo il link si
      * ritenta l'invio senza rifare la firma. */
     await saveFinalRecord(false);
@@ -1850,7 +1869,8 @@ async function uploadSigned() {
     pdfBase64: bytesToB64(state.finalBytes),
     signedSha256: await sha256Hex(state.finalBytes),
     answers: Object.fromEntries(state.answers),
-    signs
+    signs,
+    modo: state.fes ? 'FES' : undefined
   };
   let r = await post('/app/invite/signed', body);
   if (!r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
