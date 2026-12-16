@@ -399,6 +399,7 @@ const state = {
   pratica: null,       // pratica V6 legata a questa versione (dal server, fail-open)
   mieRichieste: [],    // richieste di modifica gia' inviate dal firmatario
   campioniAzienda: null, // { azienda, campioni:{firma,iniziali,timbro} } in base64: allegati dal mittente a QUESTO invito
+  datiAzienda: null,     // dati azienda (ragione sociale, P.IVA...) solo quando l'azienda firma il SUO documento
   daCampione: false    // il segno del passo corrente viene dai campioni: non si salva nel negozio locale
 };
 
@@ -412,6 +413,9 @@ async function caricaCampioniAzienda(token) {
     const data = await r.json();
     if (data && data.ok && data.campioni && Object.keys(data.campioni).length) {
       state.campioniAzienda = { azienda: data.azienda || '', campioni: data.campioni };
+    }
+    if (data && data.ok && data.datiAzienda && typeof data.datiAzienda === 'object') {
+      state.datiAzienda = data.datiAzienda;
     }
   } catch (_) { /* offline o senza campioni: si firma come sempre */ }
 }
@@ -435,6 +439,41 @@ function buildQuestions(allowed) {
 }
 
 /* ---------- schermate ---------- */
+
+/* Precompilamento dai dati azienda (arrivano solo quando il firmatario è
+ * l'azienda stessa): l'etichetta del campo viene normalizzata (senza accenti,
+ * spazi e punteggiatura) e confrontata per somiglianza con la lista dei dati.
+ * Fail-open: nessuna corrispondenza -> campo vuoto come sempre. */
+const CAMPI_DATI_AZIENDA = [
+  ['cf_titolare', /^(cf|codicefiscale).*(titolare|rappresentante|legale)|^(cftitolare|cfrappresentante)/],
+  ['ragione_sociale', /^(ragionesociale|denominazione|nomeazienda|societa|azienda)/],
+  ['forma_giuridica', /^(formagiuridica|forma)/],
+  ['titolare', /^(titolare|rappresentantelegale|legalerappresentante|legale)/],
+  ['indirizzo', /^(indirizzo|sede|sedelegale|via)/],
+  ['cap', /^(cap|capbg)/],
+  ['citta', /^(citta|comune|localita)/],
+  ['provincia', /^(provincia|prov)/],
+  ['piva', /^(piva|partitaiva|pi)/],
+  ['cf', /^(cf|codicefiscale)/],
+  ['rea', /^(rea|nrea)/],
+  ['sdi', /^(sdi|codicedestinatario|destinatario)/],
+  ['pec', /^(pec|postaelettronica)/],
+  ['email', /^(email|mail)/],
+  ['telefono', /^(telefono|tel|cellulare|numero)/]
+];
+function normalizzaEtichetta(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+}
+function valoreDatiAzienda(etichetta) {
+  const dati = state.datiAzienda;
+  if (!dati) return '';
+  const n = normalizzaEtichetta(etichetta);
+  if (!n) return '';
+  for (const [chiave, rx] of CAMPI_DATI_AZIENDA) {
+    if (rx.test(n) && typeof dati[chiave] === 'string' && dati[chiave]) return dati[chiave];
+  }
+  return '';
+}
 
 function showGate(message) {
   show('view-gate');
@@ -711,6 +750,14 @@ async function renderQuestion() {
     input.id = 'q-input';
     input.placeholder = q.label;
     holder.appendChild(input);
+    const suggerito = valoreDatiAzienda(q.label);
+    if (suggerito) {
+      input.value = suggerito;
+      const nota = document.createElement('p');
+      nota.className = 'muted';
+      nota.textContent = '🏢 Precompilato con i dati dell\u2019azienda: puoi modificarlo.';
+      holder.appendChild(nota);
+    }
     setTimeout(() => input.focus(), 50);
   } else if (q.type === 'yesno') {
     const sel = document.createElement('select');
