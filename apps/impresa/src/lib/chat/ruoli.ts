@@ -15,6 +15,7 @@ export interface Contatto {
   utente: string;
   ruolo: Ruolo;
   reparto?: string;
+  azienda?: string;
 }
 
 /* Statistiche organizzazione (solo per chi gestisce i ruoli): per ogni
@@ -23,6 +24,7 @@ export interface UtenteOrganizzazione {
   utente: string;
   ruolo: Ruolo;
   reparto?: string;
+  azienda?: string;
   tavoli: number | null;
   chat: number | null;
 }
@@ -313,7 +315,7 @@ export interface AgenteCreato {
  * se c'e' l'email, invia le credenziali subito al nuovo utente. */
 export async function creaAgente(
   matrixToken: string,
-  dati: { nome: string; password?: string; email?: string; ruolo: Ruolo; reparto?: string },
+  dati: { nome: string; password?: string; email?: string; ruolo: Ruolo; reparto?: string; azienda?: string },
 ): Promise<AgenteCreato> {
   try {
     const res = await fetch(`${chatApiBase()}/chat/agente/crea`, {
@@ -339,12 +341,13 @@ export async function assegnaRuolo(
   utente: string,
   ruolo: Ruolo,
   reparto = '',
+  azienda?: string,
 ): Promise<AssegnaRuoloEsito> {
   try {
     const res = await fetch(`${chatApiBase()}/chat/ruolo`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: matrixToken, utente, ruolo, reparto }),
+      body: JSON.stringify({ token: matrixToken, utente, ruolo, reparto, azienda }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data && data.ok) return { ok: true };
@@ -453,6 +456,50 @@ export async function firmaDebriefConSign(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: matrixToken, roomId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok && data.link) return { ok: true, link: data.link };
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Stato firma da V6 Sign per l'utente: decide il server (gate di fatturazione),
+ * il client si limita a mostrarlo o nasconderlo. */
+export async function statoFirmaChat(
+  matrixToken: string,
+): Promise<{ ok: boolean; abilitato?: boolean; azienda?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/firma/stato`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && data.ok) {
+      return { ok: true, abilitato: !!data.abilitato, azienda: data.azienda || undefined };
+    }
+    return { ok: false, error: (data && data.error) || `Errore ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server non raggiungibile: riprova tra poco.' };
+  }
+}
+
+/* Firma un allegato PDF della chat con V6 Sign: il server lo scarica da
+ * Synapse col token di chi chiede (è nella room), apre l'invito e annuncia
+ * il link in chat. Consuma la quota V6 Sign dell'azienda. */
+export async function firmaAllegatoConSign(
+  matrixToken: string,
+  roomId: string,
+  url: string,
+  nome: string,
+): Promise<{ ok: boolean; link?: string; error?: string }> {
+  try {
+    const res = await fetch(`${chatApiBase()}/chat/documenti/firma`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: matrixToken, roomId, url, nome }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data && data.ok && data.link) return { ok: true, link: data.link };

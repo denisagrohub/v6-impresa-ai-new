@@ -61,6 +61,7 @@ import {
   statoPushV6,
   esportaChatPdf,
   etichettaRuolo,
+  firmaAllegatoConSign,
   firmaDebriefConSign,
   generaPassword,
   leggiAudit,
@@ -70,6 +71,7 @@ import {
   preparaDebrief,
   chiediAiuto,
   richiediRiassunto,
+  statoFirmaChat,
   avviaCollegamentoGoogle,
   statoGoogle,
   scollegaGoogleAccount,
@@ -161,6 +163,9 @@ export default function ChatApp({ initialSession }: Props) {
   const impostazioniRef = useRef(impostazioni);
   impostazioniRef.current = impostazioni;
   const [organizzazione, setOrganizzazione] = useState(false);
+  /* Potere di firma V6 Sign: lo dice il server (gate di fatturazione);
+   * null = non ancora letto, il pulsante resta visibile e il server decide. */
+  const [firmaAbilitata, setFirmaAbilitata] = useState<boolean | null>(null);
   const [dispositiviOpen, setDispositiviOpen] = useState(false);
   const [ricerca, setRicerca] = useState(false);
   const [qrInvito, setQrInvito] = useState<{ utente: string; password: string } | null>(null);
@@ -206,6 +211,19 @@ export default function ChatApp({ initialSession }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* Potere di firma V6 Sign: letto una volta per sessione (il gate è lato
+   * server; qui si decide solo se mostrarlo). */
+  useEffect(() => {
+    if (!session) return;
+    let vivo = true;
+    statoFirmaChat(session.accessToken).then((res) => {
+      if (vivo && res.ok) setFirmaAbilitata(!!res.abilitato);
+    }).catch(() => null);
+    return () => {
+      vivo = false;
+    };
+  }, [session]);
 
   /* Durata della chiamata in corso (pill rossa, tick al secondo). */
   useEffect(() => {
@@ -843,6 +861,18 @@ export default function ChatApp({ initialSession }: Props) {
     }
     window.open(res.link, '_blank', 'noopener');
     await handleSend(`\u270D\uFE0F Debrief inviato a V6 Sign per la firma: ${res.link}`);
+  }
+
+  /* Allegato PDF della chat -> V6 Sign: il server scarica il media,
+   * verifica il PDF e apre l'invito di firma con contesto della chat. */
+  async function handleFirmaAllegato(m: ChatMessage) {
+    if (!session || !m.allegato) return;
+    const res = await firmaAllegatoConSign(session.accessToken, m.roomId, m.allegato.url, m.allegato.nome);
+    if (!res.ok || !res.link) {
+      setError(res.error || 'Firma dell\u2019allegato non riuscita');
+      return;
+    }
+    window.open(res.link, '_blank', 'noopener');
   }
 
   /* Correzione del debrief: apre il modulo che riprende le risposte del
@@ -1661,6 +1691,8 @@ export default function ChatApp({ initialSession }: Props) {
             onEsporta={() => void handleEsporta(view.roomId)}
             onProgrammaMessaggio={(testo, quando) => handleProgrammaMessaggio(view.roomId, testo, quando)}
             onFirmaSign={(m) => void handleFirmaSign(m)}
+            firmaAbilitata={firmaAbilitata}
+            onFirmaAllegato={(m) => void handleFirmaAllegato(m)}
             risolutoreUrl={(mxc) => clientRef.current!.urlAllegato(mxc)}
             /* Lotto A-E + F: fissati, inoltra, sondaggi, riassunto AI, allegati
              * riservati, canale in sola lettura, profilo. */
@@ -2942,6 +2974,10 @@ interface ChatViewProps {
   onEsporta: () => void;
   onProgrammaMessaggio: (testo: string, quando: number) => Promise<boolean>;
   onFirmaSign: (m: ChatMessage) => void;
+  /* Potere di firma dell'azienda (null = da caricare: mostro il pulsante
+   * comunque, il server decide). */
+  firmaAbilitata: boolean | null;
+  onFirmaAllegato: (m: ChatMessage) => void;
   risolutoreUrl: (mxc: string) => Promise<string>;
   /* Lotto A-E + F: fissati, inoltra, sondaggi, riassunto AI, allegati
    * riservati, canale in sola lettura (Comunicazioni), esportazione. */
@@ -3113,6 +3149,8 @@ function ChatView({
   onEsporta,
   onProgrammaMessaggio,
   onFirmaSign,
+  firmaAbilitata,
+  onFirmaAllegato,
   risolutoreUrl,
   fissati,
   onFissa,
@@ -3489,9 +3527,11 @@ function ChatView({
                     <button onClick={onCorreggiDebrief} className="btn-ghost px-2.5 py-1.5 text-[11px]" title="Riprendi e correggi il debrief: ne esce una nuova versione">
                       ✏️ Correggi
                     </button>
-                    <button onClick={() => onFirmaSign(m)} className="btn-ghost px-2.5 py-1.5 text-[11px]" title="Genera il PDF e aprilo in V6 Sign per la firma">
-                      ✍️ Firma con V6 Sign
-                    </button>
+                    {firmaAbilitata !== false && (
+                      <button onClick={() => onFirmaSign(m)} className="btn-ghost px-2.5 py-1.5 text-[11px]" title="Genera il PDF e aprilo in V6 Sign per la firma">
+                        ✍️ Firma con V6 Sign
+                      </button>
+                    )}
                     <span className="text-[10px] text-brand-muted">
                       {displayName(m.sender)} · {formatTime(m.ts)}
                     </span>
@@ -3554,6 +3594,19 @@ function ChatView({
                         </span>
                       </button>
                     )}
+                    {m.allegato.msgtype === 'm.file' &&
+                      /\.pdf$/i.test(m.allegato.nome) &&
+                      !m.pending &&
+                      m.allegato.url &&
+                      firmaAbilitata !== false && (
+                        <button
+                          onClick={() => onFirmaAllegato(m)}
+                          className="mt-1.5 w-full rounded-lg border border-violet-600/40 px-2.5 py-1.5 text-[11px] font-semibold text-violet-700 transition hover:bg-violet-50"
+                          title="Invia il PDF a V6 Sign per la firma"
+                        >
+                          ✍️ Firma con V6 Sign
+                        </button>
+                      )}
                   </div>
                 </div>
               </div>
@@ -5784,6 +5837,7 @@ function CreaUtentePanel({ chi, token, onCreato }: CreaUtentePanelProps) {
   const [password, setPassword] = useState(() => generaPassword());
   const [ruolo, setRuolo] = useState<Ruolo>('agente');
   const [reparto, setReparto] = useState('');
+  const [azienda, setAzienda] = useState('');
   const [creando, setCreando] = useState(false);
   const [esito, setEsito] = useState<{ ok: boolean; testo: string } | null>(null);
   const [rubricaOk] = useState(() => rubricaDisponibile());
@@ -5810,6 +5864,7 @@ function CreaUtentePanel({ chi, token, onCreato }: CreaUtentePanelProps) {
       email: email.trim() || undefined,
       ruolo,
       reparto: serveReparto ? reparto.trim() : '',
+      azienda: azienda.trim() || undefined,
     });
     setCreando(false);
     if (res.ok && res.utente) {
@@ -5825,6 +5880,7 @@ function CreaUtentePanel({ chi, token, onCreato }: CreaUtentePanelProps) {
       setPassword(generaPassword());
       setRuolo('agente');
       setReparto('');
+      setAzienda('');
       onCreato();
     } else {
       setEsito({ ok: false, testo: res.error || 'Creazione non riuscita' });
@@ -5876,6 +5932,16 @@ function CreaUtentePanel({ chi, token, onCreato }: CreaUtentePanelProps) {
           </button>
         </div>
         <div className="flex gap-2">
+          <input
+            type="text"
+            className="input-field flex-1"
+            placeholder="Azienda (per il potere di firma V6 Sign, opzionale)"
+            value={azienda}
+            onChange={(e) => setAzienda(e.target.value)}
+            maxLength={120}
+          />
+        </div>
+        <div className="flex gap-2">
           <select value={ruolo} onChange={(e) => setRuolo(e.target.value as Ruolo)} className="input-field w-auto flex-1 py-2 text-sm">
             {opzioni.map((r) => (
               <option key={r} value={r}>
@@ -5924,19 +5990,20 @@ interface RigaOrganizzazioneProps {
 function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegnato }: RigaOrganizzazioneProps) {
   const [ruolo, setRuolo] = useState<Ruolo>(voce.ruolo);
   const [reparto, setReparto] = useState(voce.reparto || '');
+  const [azienda, setAzienda] = useState(voce.azienda || '');
   const [salvando, setSalvando] = useState(false);
   const [esito, setEsito] = useState<{ ok: boolean; testo: string } | null>(null);
 
   const stessoUtente = voce.utente === mioUtente;
   const opzioni = stessoUtente ? [] : ruoliAssegnabili(ruoloRichiedente);
   const repartoRichiesto = ['admin', 'chief', 'esterno'].includes(ruolo);
-  const invariato = ruolo === voce.ruolo && reparto === (voce.reparto || '');
+  const invariato = ruolo === voce.ruolo && reparto === (voce.reparto || '') && azienda === (voce.azienda || '');
 
   async function salva() {
     if (salvando) return;
     setSalvando(true);
     setEsito(null);
-    const res = await assegnaRuolo(token, voce.utente, ruolo, repartoRichiesto ? reparto.trim() : '');
+    const res = await assegnaRuolo(token, voce.utente, ruolo, repartoRichiesto ? reparto.trim() : '', azienda.trim() || undefined);
     setSalvando(false);
     if (res.ok) {
       setEsito({ ok: true, testo: 'Ruolo aggiornato' });
@@ -5952,6 +6019,7 @@ function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegn
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-violet-900">{displayName(voce.utente)}</div>
           <div className="truncate text-[11px] text-brand-muted">{voce.utente}</div>
+          {voce.azienda && <div className="truncate text-[11px] text-brand-muted">🏢 {voce.azienda}</div>}
         </div>
         <div className="text-right text-xs text-brand-muted">
           {voce.tavoli === null || voce.tavoli === undefined ? (
@@ -5993,6 +6061,16 @@ function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegn
               aria-label={`Reparto di ${voce.utente}`}
             />
           )}
+          <input
+            type="text"
+            value={azienda}
+            onChange={(e) => setAzienda(e.target.value)}
+            placeholder="Azienda (potere di firma V6 Sign)"
+            className="input-field w-auto py-1.5 text-sm"
+            maxLength={120}
+            disabled={salvando}
+            aria-label={`Azienda di ${voce.utente}`}
+          />
           <button
             type="button"
             onClick={() => void salva()}
