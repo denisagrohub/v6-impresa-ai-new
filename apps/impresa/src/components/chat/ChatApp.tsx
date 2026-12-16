@@ -72,6 +72,7 @@ import {
   chiediAiuto,
   richiediRiassunto,
   statoFirmaChat,
+  verificaAziendaFirma,
   avviaCollegamentoGoogle,
   statoGoogle,
   scollegaGoogleAccount,
@@ -5941,6 +5942,7 @@ function CreaUtentePanel({ chi, token, onCreato }: CreaUtentePanelProps) {
             maxLength={120}
           />
         </div>
+        <AiutoAzienda token={token} azienda={azienda} />
         <div className="flex gap-2">
           <select value={ruolo} onChange={(e) => setRuolo(e.target.value as Ruolo)} className="input-field w-auto flex-1 py-2 text-sm">
             {opzioni.map((r) => (
@@ -5985,6 +5987,40 @@ interface RigaOrganizzazioneProps {
   ruoloRichiedente: Ruolo;
   token: string;
   onAssegnato: () => void;
+}
+
+/* Aiuto sulla grafia dell'azienda: chiede al server se quella scritta
+ * corrisponde a una registrazione V6 Sign attiva (risposta solo vero/falso
+ * col nome canonico). Con debounce: mentre si scrive, non a ogni tasto. */
+function AiutoAzienda({ token, azienda }: { token: string; azienda: string }) {
+  const [esito, setEsito] = useState<{ match: boolean; azienda?: string } | null>(null);
+  useEffect(() => {
+    const v = azienda.trim();
+    if (v.length < 2) {
+      setEsito(null);
+      return;
+    }
+    let vivo = true;
+    const t = setTimeout(() => {
+      verificaAziendaFirma(token, v)
+        .then((r) => {
+          if (vivo) setEsito(r.ok ? { match: !!r.match, azienda: r.azienda } : null);
+        })
+        .catch(() => null);
+    }, 500);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [token, azienda]);
+  if (!esito) return null;
+  return esito.match ? (
+    <p className="mt-1 text-[11px] text-green-700">✓ Corrisponde a {esito.azienda} su V6 Sign</p>
+  ) : (
+    <p className="mt-1 text-[11px] text-amber-700">
+      ⚠ Nessuna azienda V6 Sign attiva con questa grafia: controlla com&apos;è scritta nella registrazione.
+    </p>
+  );
 }
 
 function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegnato }: RigaOrganizzazioneProps) {
@@ -6082,6 +6118,8 @@ function RigaOrganizzazione({ voce, mioUtente, ruoloRichiedente, token, onAssegn
           {stessoUtente && <span className="text-[11px] text-brand-muted">il tuo ruolo lo cambia solo un super admin</span>}
         </div>
       )}
+
+      <AiutoAzienda token={token} azienda={azienda} />
 
       {esito && (
         <p className={`mt-2 text-xs ${esito.ok ? 'text-green-700' : 'text-red-700'}`}>{esito.testo}</p>
