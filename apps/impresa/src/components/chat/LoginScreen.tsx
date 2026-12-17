@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Image from 'next/image';
 import { defaultHomeserver, login, saveSession, type Session } from '@/lib/chat/matrix';
 import { generaPassword, resetPasswordChat } from '@/lib/chat/ruoli';
 
@@ -87,9 +88,11 @@ export default function LoginScreen({ onLoggedIn }: Props) {
     <div className="flex min-h-[100dvh] items-center justify-center overflow-hidden bg-gradient-to-br from-violet-900 via-violet-950 to-[#1e1b4b] px-4 v6-chat-shell">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <img
+          <Image
             src="/chat/icons/icon.png"
             alt="V6 Chat"
+            width={64}
+            height={64}
             className="mx-auto mb-4 h-16 w-16 rounded-2xl shadow-hover"
           />
           <h1 className="text-2xl font-bold tracking-tight text-white">V6 Chat</h1>
