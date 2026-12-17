@@ -561,20 +561,21 @@ export default function ChatApp({ initialSession }: Props) {
     if (!scrivendoOra) return;
     const interval = window.setInterval(() => setAdesso(Date.now()), 2000);
     return () => window.clearInterval(interval);
-  }, [scrivendoOra?.length, staScrivendo]);
+  }, [scrivendoOra, staScrivendo]);
 
   /* La controparte esterna vede solo il suo tavolo e la sua chat: la apriamo
    * direttamente, senza farla passare dall'elenco dei tavoli. */
   const esternoChatApertaRef = useRef(false);
+  const spazioCorrente = view.kind === 'tavoli' ? view.spaceId : null;
   useEffect(() => {
     if (!chi || chi.ruolo !== 'esterno' || esternoChatApertaRef.current) return;
-    if (view.kind !== 'tavoli' || view.spaceId !== null) return;
+    if (spazioCorrente !== null) return;
     const chat = Object.values(rooms).find((r) => !r.isSpace);
     if (chat) {
       esternoChatApertaRef.current = true;
       void openRoom(chat.id);
     }
-  }, [chi, rooms, view.kind, openRoom]);
+  }, [chi, rooms, spazioCorrente, openRoom]);
 
   const tavoli = useMemo(
     () => Object.values(rooms).filter((r) => r.isSpace).sort((a, b) => a.name.localeCompare(b.name)),
@@ -4254,6 +4255,7 @@ function QrInvitoDialog({ dati, onChiudi }: { dati: { utente: string; password: 
           Fai scansionare questo QR alla controparte: si apre V6 Chat con l&apos;accesso gia&apos; compilato.
         </p>
         {qr ? (
+          /* eslint-disable-next-line @next/next/no-img-element -- QR generato al volo come data URL: next/image non lo ottimizza */
           <img src={qr} alt="QR di invito" className="mx-auto mt-4 h-56 w-56 rounded-xl border border-brand-border" />
         ) : (
           <div className="mx-auto mt-4 flex h-56 w-56 items-center justify-center rounded-xl border border-dashed border-brand-border text-xs text-brand-muted">
