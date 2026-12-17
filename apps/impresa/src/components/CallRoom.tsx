@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Daily, { DailyCall } from '@daily-co/daily-js';
 import PostCallWizard from './call/PostCallWizard';
 import _BPViewer from './call/BPViewer';
@@ -46,34 +46,7 @@ export default function CallRoom({
         return () => clearInterval(interval);
     }, [isJoined]);
 
-    useEffect(() => {
-        let isMounted = true;
-        const init = async () => {
-            // ✅ FIX: Pulizia aggressiva per evitare "Duplicate Iframe"
-            if (callObject.current) {
-                try { await callObject.current.destroy(); } catch (e) { console.warn(e); }
-                callObject.current = null;
-            }
-            if (videoContainerRef.current) {
-                videoContainerRef.current.innerHTML = '';
-            }
-
-            if (isMounted) {
-                await initDailyCall();
-                await loadData();
-            }
-        };
-        init();
-        return () => {
-            isMounted = false;
-            if (callObject.current) {
-                callObject.current.destroy().catch(console.warn);
-                callObject.current = null;
-            }
-        };
-    }, []);
-
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         try {
             // ✅ FIX: URL API corretto (rimosso /documents)
             const permRes = await fetch(`/api/consultant/call?projectId=${projectId}`);
@@ -96,9 +69,19 @@ export default function CallRoom({
         } catch (error) {
             console.error('Errore caricamento dati call:', error);
         }
-    };
+    }, [projectId, settore, livello, brand]);
 
-    const initDailyCall = async () => {
+
+    const handleCallEnd = useCallback(() => {
+        if (callObject.current) {
+            callObject.current.leave();
+            callObject.current.destroy().catch(console.warn);
+            callObject.current = null;
+        }
+        setShowPostCallWizard(true);
+    }, []);
+
+    const initDailyCall = useCallback(async () => {
         try {
             setLoading(true);
             const roomRes = await fetch('/api/call/room', {
@@ -147,16 +130,34 @@ export default function CallRoom({
             setError(error.message);
             setLoading(false);
         }
-    };
+    }, [projectId, handleCallEnd]);
 
-    const handleCallEnd = () => {
-        if (callObject.current) {
-            callObject.current.leave();
-            callObject.current.destroy().catch(console.warn);
-            callObject.current = null;
-        }
-        setShowPostCallWizard(true);
-    };
+    useEffect(() => {
+        let isMounted = true;
+        const init = async () => {
+            // ✅ FIX: Pulizia aggressiva per evitare "Duplicate Iframe"
+            if (callObject.current) {
+                try { await callObject.current.destroy(); } catch (e) { console.warn(e); }
+                callObject.current = null;
+            }
+            if (videoContainerRef.current) {
+                videoContainerRef.current.innerHTML = '';
+            }
+
+            if (isMounted) {
+                await initDailyCall();
+                await loadData();
+            }
+        };
+        init();
+        return () => {
+            isMounted = false;
+            if (callObject.current) {
+                callObject.current.destroy().catch(console.warn);
+                callObject.current = null;
+            }
+        };
+    }, [initDailyCall, loadData]);
 
     // ... (mantieni toggleMute, toggleVideo, addNote, formatDuration come sono)
 

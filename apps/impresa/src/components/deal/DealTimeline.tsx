@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
     MessageSquare, Phone, Mail, FileText, TrendingUp, User, RefreshCw,
     StickyNote, Circle, Plus, X, Clock, ChevronDown, ChevronRight, Trash2,
@@ -92,7 +92,7 @@ export function DealTimeline({ dealId, relationId, mode, authToken, onRefresh }:
 
     const baseUrl = mode === 'admin' ? '/api/admin' : '/api/consultant';
 
-    const load = async () => {
+    const load = useCallback(async () => {
         setLoading(true);
         setError(null);
         try {
@@ -116,9 +116,9 @@ export function DealTimeline({ dealId, relationId, mode, authToken, onRefresh }:
         } finally {
             setLoading(false);
         }
-    };
+    }, [baseUrl, entityPath, entityId, entityType, authToken, mode]);
 
-    useEffect(() => { load(); }, [dealId, relationId, authToken, mode]);
+    useEffect(() => { load(); }, [load]);
 
     const handleDelete = async (id: number) => {
         if (mode !== 'admin') return;

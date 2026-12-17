@@ -57,6 +57,7 @@ export default function AdminContrattiPage() {
     const u = JSON.parse(session);
     setUser(u);
     loadData(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- la ricerca si applica solo su invio (handleSearch), non a ogni battuta
   }, []);
 
   const loadData = async (u?: any) => {

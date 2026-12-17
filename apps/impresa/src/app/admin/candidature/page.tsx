@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Mail, Phone, Trash2, Building2, Filter } from "lucide-react";
@@ -12,7 +12,7 @@ export default function AdminCandidaturePage() {
     const [stateFilter, setStateFilter] = useState<string>('');
     const [projectFilter, setProjectFilter] = useState<string>('');
 
-    const load = async () => {
+    const load = useCallback(async () => {
         setLoading(true);
         try {
             const qs = new URLSearchParams();
@@ -23,7 +23,7 @@ export default function AdminCandidaturePage() {
             setData(d.candidacies || []);
         } catch { setData([]); }
         finally { setLoading(false); }
-    };
+    }, [stateFilter, projectFilter]);
 
     useEffect(() => {
         const s = localStorage.getItem("pi_session");
@@ -33,7 +33,7 @@ export default function AdminCandidaturePage() {
         setUser(u);
     }, [router]);
 
-    useEffect(() => { if (user) load(); }, [user, stateFilter, projectFilter]);
+    useEffect(() => { if (user) load(); }, [user, load]);
 
     const setState = async (id: number, st: string) => {
         try {

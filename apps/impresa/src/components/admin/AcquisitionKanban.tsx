@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, Phone, X, Building2, User, Move, AlertCircle, ChevronDown } from "lucide-react";
 import LiveCallDrawer from "./LiveCallDrawer";
 
@@ -42,7 +42,7 @@ export default function AcquisitionKanban({ relationId, }: {
   const [rootProjects, setRootProjects] = useState<RootProject[]>([]);
   const [moveBusy, setMoveBusy] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const res = await fetch(`/api/admin/acquisition/${relationId}/board`);
       const data = await res.json();
@@ -51,9 +51,9 @@ export default function AcquisitionKanban({ relationId, }: {
       setLeads(data.leads || []);
     } catch (e: any) { setError(e.message); }
     finally { setLoading(false); }
-  };
+  }, [relationId]);
 
-  useEffect(() => { load(); }, [relationId]);
+  useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
     if (!addQuery.trim() || addQuery.length < 2) { setAddResults([]); return; }

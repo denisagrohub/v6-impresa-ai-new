@@ -78,6 +78,7 @@ export default function TemplateStudioPage() {
     const u = JSON.parse(session);
     setUser(u);
     loadTemplate(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- caricamento solo al mount o cambio code: loadTemplate usa lo state user impostato qui
   }, [code]);
 
   const loadTemplate = async (u?: any) => {

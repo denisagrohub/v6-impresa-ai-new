@@ -10,7 +10,7 @@
 // ═══════════════════════════════════════════════════════════════════
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Loader2, BookOpen, Send, Clock, CheckCircle2, XCircle, User, FileText, ExternalLink, Link2, Briefcase } from 'lucide-react';
@@ -89,15 +89,15 @@ export default function PlaybookCatalogPage() {
   const [requestMessage, setRequestMessage] = useState('');
   const [requestSending, setRequestSending] = useState(false);
 
-  const authHeaders = (): Record<string, string> => {
+  const authHeaders = useCallback((): Record<string, string> => {
     try {
       const raw = localStorage.getItem('pi_session');
       const s = raw ? JSON.parse(raw) : null;
       return s?.token ? { Authorization: `JWT ${s.token}` } : {};
     } catch { return {}; }
-  };
+  }, []);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [myRes, catRes, reqRes] = await Promise.all([
@@ -116,13 +116,13 @@ export default function PlaybookCatalogPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [authHeaders]);
 
   useEffect(() => {
     const s = localStorage.getItem('pi_session');
     if (!s) { router.push('/login'); return; }
     loadData();
-  }, [router]);
+  }, [router, loadData]);
 
   const handleOpenRequest = (p: CatalogProject) => {
     setRequestProject(p);

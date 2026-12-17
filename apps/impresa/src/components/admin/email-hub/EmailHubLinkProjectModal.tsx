@@ -55,7 +55,7 @@ export default function EmailHubLinkProjectModal({
         setLoading(false);
       }
     })();
-  }, [open, currentProjectId, currentParteId]);
+  }, [open, currentProjectId, currentParteId, authHeaders]);
 
   if (!open) return null;
 

@@ -66,6 +66,7 @@ export default function AdminDocumentiPage() {
     const u = JSON.parse(session);
     setUser(u);
     loadData(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- la ricerca si applica solo su invio (handleSearch)
   }, []);
 
   const loadData = async (u?: any) => {

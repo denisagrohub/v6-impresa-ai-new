@@ -48,6 +48,7 @@ export default function TeamDashboard() {
         }
         setUser(JSON.parse(session));
         loadTeamProjects(JSON.parse(session).clientId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- caricamento al mount: i filtri ricaricano esplicitamente nei rispettivi handler
     }, [router]);
 
     const loadTeamProjects = async (consultantId: string) => {

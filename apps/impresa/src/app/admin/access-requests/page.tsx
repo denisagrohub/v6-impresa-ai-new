@@ -8,7 +8,7 @@
 // ═══════════════════════════════════════════════════════════════════
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Loader2, CheckCircle2, XCircle, Clock, User, Building2, MessageCircle, History, RefreshCw, Send } from 'lucide-react';
@@ -66,15 +66,15 @@ export default function AccessRequestsPage() {
   const [rejectReq, setRejectReq] = useState<AccessRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
-  const authHeaders = (): Record<string, string> => {
+  const authHeaders = useCallback((): Record<string, string> => {
     try {
       const raw = localStorage.getItem('pi_session');
       const s = raw ? JSON.parse(raw) : null;
       return s?.token ? { Authorization: `JWT ${s.token}` } : {};
     } catch { return {}; }
-  };
+  }, []);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const qs = showAll ? '?all=1' : '';
@@ -89,13 +89,13 @@ export default function AccessRequestsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [authHeaders, showAll]);
 
   useEffect(() => {
     const raw = localStorage.getItem('pi_session');
     if (!raw) { router.push('/login'); return; }
     loadData();
-  }, [router, showAll]);
+  }, [router, loadData]);
 
   const openApprove = (r: AccessRequest) => {
     setApproveReq(r);
