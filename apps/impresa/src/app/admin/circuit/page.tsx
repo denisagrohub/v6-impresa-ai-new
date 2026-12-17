@@ -217,7 +217,7 @@ function computeFlowLayout(data: CircuitData, expandedIds: Set<number>) {
   const laid = [...laidTop, ...expandedChildren];
 
   const byId = new Map(laid.map((n) => [n.id, n]));
-  const kbLaid: LaidKb[] = data.kb_links.map((kb, i) => {
+  const kbLaid: LaidKb[] = data.kb_links.map((kb, _i) => {
     const target = byId.get(kb.target_node_id);
     const siblings = data.kb_links.filter((k) => k.target_node_id === kb.target_node_id);
     const idx = siblings.findIndex((k) => k.id === kb.id);
@@ -824,7 +824,7 @@ export default function AdminCircuitPage() {
     setRunResult(result);
   };
 
-  const nodesById = new Map((data?.nodes || []).map((n) => [n.id, n]));
+  const _nodesById = new Map((data?.nodes || []).map((n) => [n.id, n]));
   const laidById = new Map(layout.nodes.map((n) => [n.id, n]));
   const childCountByParent = new Map<number, number>();
   (data?.nodes || []).forEach((n) => {
@@ -1553,7 +1553,7 @@ export default function AdminCircuitPage() {
                 {newNodeComposite && (
                   <div>
                     <p className="mb-1 text-[11px] text-zinc-500">
-                      Ruolo Circuito — Contenitore è solo un'etichetta, PID ha parametri obbligatori (il Gate è
+                      Ruolo Circuito — Contenitore è solo un&apos;etichetta, PID ha parametri obbligatori (il Gate è
                       un attributo a parte, vedi sotto)
                     </p>
                     <div className="flex gap-1">
@@ -1583,7 +1583,7 @@ export default function AdminCircuitPage() {
                 {newNodeCircuitRole === "pid" && (
                   <div className="space-y-1 rounded-md border border-amber-900/50 bg-amber-950/20 p-2">
                     <p className="text-[11px] text-amber-300">
-                      Trigger di attivazione (obbligatorio — senza, il PID resta un'etichetta, non un circuito
+                      Trigger di attivazione (obbligatorio — senza, il PID resta un&apos;etichetta, non un circuito
                       reale)
                     </p>
                     <select
@@ -1653,7 +1653,7 @@ export default function AdminCircuitPage() {
                 {showMotoreSelector && gateTypeOptions.length > 0 && (
                   <div>
                     <p className="mb-1 text-[11px] text-amber-300">
-                      ⚖ Tipo Gate Fase (opzionale — questo nodo diventa l'autorità di validazione della Fase
+                      ⚖ Tipo Gate Fase (opzionale — questo nodo diventa l&apos;autorità di validazione della Fase
                       che lo contiene)
                     </p>
                     <div className="flex gap-1">

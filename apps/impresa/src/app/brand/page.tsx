@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { Button } from '@erpv6/ui';
 import { Card } from '@erpv6/ui';
 import { Badge } from '@erpv6/ui';
-import { Sparkles, Palette, PenTool, BarChart3, ArrowRight } from 'lucide-react';
+import { Sparkles, Palette, PenTool } from 'lucide-react';
 
 export default function BrandPage() {
   return (

@@ -44,7 +44,7 @@ export interface InterviewResult {
 export class InterviewEngine {
   calculateScore(answers: InterviewAnswer): InterviewResult {
     let score = 0;
-    const maxScore = 100;
+    const _maxScore = 100;
 
     // 1. Fatturato (max 20 punti)
     const fatturatoMap: Record<string, number> = {

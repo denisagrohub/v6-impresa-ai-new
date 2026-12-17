@@ -45,7 +45,7 @@ export class BPIterativeEngine {
     };
   }
 
-  private buildPrompts(data: BPData): Record<string, string> {
+  private buildPrompts(_data: BPData): Record<string, string> {
     return {
       executiveSummary: `...`,
       companyDescription: `...`,

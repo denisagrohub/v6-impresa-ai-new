@@ -3,13 +3,7 @@ import { useEffect, useState } from "react";
 import AdminSidebar from "@/components/admin/layout/AdminSidebar";
 import ComposerModal from "@/components/admin/email/ComposerModal";
 import Link from "next/link";
-import {
-  LayoutDashboard, FolderKanban, Users, Settings, LogOut,
-  CheckCircle2, Mail, Calculator, Landmark, FileText,
-  Brain, Shield, UserCog, Phone, PenTool, FileSignature, Code2,
-  Search, RefreshCw, Inbox, Send, Archive,
-  Reply, ChevronLeft, ChevronDown, Circle, Paperclip
-} from "lucide-react";
+import { Users, Mail, PenTool, Search, RefreshCw, Inbox, Send, Archive, Reply, ChevronLeft, ChevronDown, Circle, Paperclip } from "lucide-react";
 
 type Mailbox = { alias: string; label?: string; total: number; unread: number; lastDate: string | null };
 type Email = {
@@ -51,7 +45,7 @@ function extractEmail(s: string): string {
 export default function AdminMiaEmailPage() {
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [_error, setError] = useState<string | null>(null);
 
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);

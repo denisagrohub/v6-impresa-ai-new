@@ -36,7 +36,7 @@ export default function ReferralCard({
   relationName,
   referrals,
   partners,
-  onOpenPerson,
+
   onReload,
 }: {
   relationId: number;

@@ -41,7 +41,7 @@ export class BPAIReviewEngine {
     };
   }
 
-  private buildPrompts(data: BPData, kbContext: any): Record<string, string> {
+  private buildPrompts(_data: BPData, _kbContext: any): Record<string, string> {
     return {
       executiveSummary: `...`,
       companyDescription: `...`,

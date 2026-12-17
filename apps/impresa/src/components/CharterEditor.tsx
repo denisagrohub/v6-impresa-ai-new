@@ -129,7 +129,7 @@ export function CharterEditor({ projectId, charter, onChanged, forceOpen, onClos
                 {present && <span className="ml-2 rounded-full bg-gray-200 px-2 py-0.5 text-xs">v{version}</span>}
               </h3>
               {charter?.history && charter.history.length > 0 && (
-                <div className="text-xs text-gray-500" title={charter.history.map(h => `vh.version—{h.version} —h.version—{new Date(h.savedAt).toLocaleString('it-IT')}`).join('\n')}>
+                <div className="text-xs text-gray-500" title={charter.history.map(_h => `vh.version—{h.version} —h.version—{new Date(h.savedAt).toLocaleString('it-IT')}`).join('\n')}>
                   🕘 {charter.history.length} versioni precedenti
                 </div>
               )}

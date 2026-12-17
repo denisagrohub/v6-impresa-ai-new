@@ -308,7 +308,7 @@ export class SixthManIterative {
     const history: IterationHistory[] = [];
     let currentContent = '';
     let iteration = 0;
-    let errorsFound: number[] = [];
+    const errorsFound: number[] = [];
     let consensusReached = false;
 
     console.log(`🧠 Avvio Sesto Uomo Iterativo (max ${this.MAX_ITERATIONS} iterazioni)`);

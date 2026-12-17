@@ -91,7 +91,7 @@ export default function OnboardingPage() {
                 <div className="bg-white rounded-2xl border border-red-200 p-8 max-w-md w-full text-center">
                     <AlertCircle size={48} className="text-red-500 mx-auto mb-4" />
                     <h2 className="text-xl font-bold text-[#1a2744] mb-2">Link Non Valido</h2>
-                    <p className="text-gray-500">Questo link di onboarding è scaduto o è già stato utilizzato. Contatta l'amministratore per riceverne uno nuovo.</p>
+                    <p className="text-gray-500">Questo link di onboarding è scaduto o è già stato utilizzato. Contatta l&apos;amministratore per riceverne uno nuovo.</p>
                 </div>
             </div>
         );
@@ -162,7 +162,7 @@ export default function OnboardingPage() {
                                 className="mt-1 w-4 h-4 text-orange-500 rounded border-gray-300"
                             />
                             <span className="text-sm text-gray-600">
-                                Accetto i <span className="text-orange-600 underline">Termini e Condizioni</span> e l'Accordo di Riservatezza (NDA) di Progetto Impresa.
+                                Accetto i <span className="text-orange-600 underline">Termini e Condizioni</span> e l&apos;Accordo di Riservatezza (NDA) di Progetto Impresa.
                             </span>
                         </label>
 

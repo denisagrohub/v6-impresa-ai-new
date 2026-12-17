@@ -132,7 +132,7 @@ export default function EditorPage() {
                         </div>
                         <div className="bg-orange-50 border border-orange-200 rounded-xl p-6">
                             <div className="text-sm font-bold text-orange-700 uppercase mb-2">Nota</div>
-                            <p className="text-gray-800 text-sm">Il financial model completo è disponibile in formato Excel. Clicca "Export" per scaricarlo.</p>
+                            <p className="text-gray-800 text-sm">Il financial model completo è disponibile in formato Excel. Clicca &quot;Export&quot; per scaricarlo.</p>
                         </div>
                     </div>
                 )}

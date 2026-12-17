@@ -1,12 +1,8 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
-import Image from "next/image";
-import { 
-  ArrowRight, AlertCircle, ChevronDown, ChevronUp, 
-  Landmark, Briefcase, ShieldCheck, TrendingUp, FileText, Lock, 
-  Check, ChevronRight, Building2, Target, Calendar
-} from "lucide-react";
+import _Link from "next/link";
+import _Image from "next/image";
+import { ChevronDown, ChevronUp, Landmark, Briefcase, ShieldCheck, TrendingUp, FileText, Lock, ChevronRight, Building2, Calendar } from "lucide-react";
 
 export default function LandingL3Page() {
   const [step, setStep] = useState(1);
@@ -261,7 +257,7 @@ export default function LandingL3Page() {
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1.5">Importo Stimato dell'Operazione *</label>
+                        <label className="block text-sm font-medium text-gray-700 mb-1.5">Importo Stimato dell&apos;Operazione *</label>
                         <select 
                           value={formData.importo} onChange={(e) => updateField("importo", e.target.value)}
                           className={`w-full px-4 py-3 rounded-xl border ${errors.importo ? 'border-red-400 bg-red-50' : 'border-gray-200'} focus:outline-none focus:ring-2 focus:ring-orange-500/20 bg-white`}
@@ -429,7 +425,7 @@ export default function LandingL3Page() {
           <div className="grid lg:grid-cols-2 gap-16 items-start">
             <div>
               <h2 className="text-3xl sm:text-4xl font-bold mb-6 tracking-tight" style={{ color: '#1a2744' }}>
-                Deliverables dell'operazione
+                Deliverables dell&apos;operazione
               </h2>
               <div className="space-y-4">
                 {deliverables.map((d, i) => (

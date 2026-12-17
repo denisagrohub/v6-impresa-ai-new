@@ -11,7 +11,7 @@ export interface DashboardData {
   messaggi: { id: string; mittente: string; ruolo: 'consulente' | 'sistema' | 'cliente'; contenuto: string; data: string; letto: boolean; }[];
 }
 
-export async function getDashboardData(clientId: string): Promise<DashboardData> {
+export async function getDashboardData(_clientId: string): Promise<DashboardData> {
   // Mock data per deploy rapido (in produzione: fetch a Odoo/DB)
   return {
     progetto: {

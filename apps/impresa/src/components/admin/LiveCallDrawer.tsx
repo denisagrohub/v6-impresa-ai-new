@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Phone, X, Send, Loader2, ArrowRight, Building2, Lightbulb, ClipboardList, Plus } from "lucide-react";
+import { Phone, X, Send, Loader2, ArrowRight, Plus } from "lucide-react";
 import type { ScoutingData } from "./ScoutingModal";
 
 interface CallNote {

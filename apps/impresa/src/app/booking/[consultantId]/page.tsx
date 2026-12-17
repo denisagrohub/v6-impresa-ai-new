@@ -2,14 +2,11 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import {
-    Calendar, Clock, User, Mail, Phone, CheckCircle2,
-    ArrowLeft, Loader2, AlertCircle, Video
-} from "lucide-react";
+import { Calendar, Clock, User, CheckCircle2, ArrowLeft, Loader2, AlertCircle, Video } from "lucide-react";
 
 export default function PublicBookingPage() {
     const params = useParams();
-    const router = useRouter();
+    const _router = useRouter();
     const consultantId = params.consultantId as string;
 
     const [loading, setLoading] = useState(true);
@@ -114,7 +111,7 @@ export default function PublicBookingPage() {
                     </div>
                     <h2 className="text-2xl font-bold text-[#1a2744] mb-2">Richiesta Inviata!</h2>
                     <p className="text-gray-600 mb-6">
-                        Il consulente ti ricontattera' a breve su questo contatto per fissare l'orario della call.
+                        Il consulente ti ricontattera&apos; a breve su questo contatto per fissare l&apos;orario della call.
                     </p>
                     <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6 text-left">
                         <div className="text-sm text-blue-900">
@@ -139,7 +136,7 @@ export default function PublicBookingPage() {
                     </Link>
                     <h1 className="text-3xl font-bold text-[#1a2744]">Prenota una Call Gratuita</h1>
                     <p className="text-gray-600 mt-1">
-                        {consultantName ? `Richiedi una call con ${consultantName}` : 'Seleziona un link di prenotazione disponibile e compila il form'} - ti ricontattera' per fissare l'orario.
+                        {consultantName ? `Richiedi una call con ${consultantName}` : 'Seleziona un link di prenotazione disponibile e compila il form'} - ti ricontattera&apos; per fissare l&apos;orario.
                     </p>
                 </div>
 

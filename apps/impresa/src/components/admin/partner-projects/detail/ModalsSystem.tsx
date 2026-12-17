@@ -1,4 +1,3 @@
-// @ts-nocheck
 // (file auto-generato da C1.g.3, tipizzazione in C1.h cleanup)
 //
 // ═══════════════════════════════════════════════════════════════════
@@ -27,7 +26,7 @@ type Props = {
   callbacks: any;
 };
 
-export function ModalsSystem({ state, data, callbacks }: Props) {
+export function ModalsSystem({ state, callbacks }: Props) {
   return (
     <>
 {state.isSettingsOpen && (
@@ -63,28 +62,28 @@ export function ModalsSystem({ state, data, callbacks }: Props) {
                         <input type="number" min={0}
                             className="w-full rounded border border-gray-200 px-2 py-1 text-xs"
                             value={state.kpiTargetsEdit.targetAttivi}
-                            onChange={e => callbacks.setKpiTargetsEdit({ ...kpiTargetsEdit, targetAttivi: parseInt(e.target.value || '0', 10) })} />
+                            onChange={e => callbacks.setKpiTargetsEdit({ ...state.kpiTargetsEdit, targetAttivi: parseInt(e.target.value || '0', 10) })} />
                     </div>
                     <div>
                         <label className="mb-0.5 block text-[10px] font-medium text-gray-600">Partner / anno</label>
                         <input type="number" min={0}
                             className="w-full rounded border border-gray-200 px-2 py-1 text-xs"
                             value={state.kpiTargetsEdit.partnerAnno}
-                            onChange={e => callbacks.setKpiTargetsEdit({ ...kpiTargetsEdit, partnerAnno: parseInt(e.target.value || '0', 10) })} />
+                            onChange={e => callbacks.setKpiTargetsEdit({ ...state.kpiTargetsEdit, partnerAnno: parseInt(e.target.value || '0', 10) })} />
                     </div>
                     <div>
                         <label className="mb-0.5 block text-[10px] font-medium text-gray-600">Call / mese</label>
                         <input type="number" min={0}
                             className="w-full rounded border border-gray-200 px-2 py-1 text-xs"
                             value={state.kpiTargetsEdit.callMese}
-                            onChange={e => callbacks.setKpiTargetsEdit({ ...kpiTargetsEdit, callMese: parseInt(e.target.value || '0', 10) })} />
+                            onChange={e => callbacks.setKpiTargetsEdit({ ...state.kpiTargetsEdit, callMese: parseInt(e.target.value || '0', 10) })} />
                     </div>
                     <div>
                         <label className="mb-0.5 block text-[10px] font-medium text-gray-600">Email / mese</label>
                         <input type="number" min={0}
                             className="w-full rounded border border-gray-200 px-2 py-1 text-xs"
                             value={state.kpiTargetsEdit.emailMese}
-                            onChange={e => callbacks.setKpiTargetsEdit({ ...kpiTargetsEdit, emailMese: parseInt(e.target.value || '0', 10) })} />
+                            onChange={e => callbacks.setKpiTargetsEdit({ ...state.kpiTargetsEdit, emailMese: parseInt(e.target.value || '0', 10) })} />
                     </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -121,7 +120,7 @@ export function ModalsSystem({ state, data, callbacks }: Props) {
 )}
 {state.isRichPartOpen && (
     <RichPartModal
-        projectId={Number(id)}
+        projectId={Number(state.projectId)}
         onClose={() => callbacks.setIsRichPartOpen(false)}
         onAdded={callbacks.load}
     />
@@ -191,7 +190,7 @@ export function ModalsSystem({ state, data, callbacks }: Props) {
         relationName={state.project.name}
         scouting={state.project.relationScouting ?? null}
         onClose={() => callbacks.setIsRelationScoutingOpen(false)}
-        onSaved={(s) => callbacks.setProject((p) => p ? { ...p, relationScouting: s } : p)}
+        onSaved={(s) => callbacks.setProject((p: any) => p ? { ...p, relationScouting: s } : p)}
     />
 )}
 
@@ -200,9 +199,9 @@ export function ModalsSystem({ state, data, callbacks }: Props) {
         partnerId={state.liveCallPartnerId}
         partnerName={state.liveCallPartnerName}
         relationId={state.project?.id}
-        scouting={partnerScouting[state.liveCallPartnerId] ?? null}
+        scouting={state.partnerScouting[state.liveCallPartnerId] ?? null}
         onClose={() => { callbacks.setLiveCallOpen(false); callbacks.setLiveCallPartnerId(null); }}
-        onScoutingUpdated={(s) => callbacks.setPartnerScouting(prev => ({ ...prev, [state.liveCallPartnerId!]: s }))}
+        onScoutingUpdated={(s) => callbacks.setPartnerScouting((prev: any) => ({ ...prev, [state.liveCallPartnerId!]: s }))}
         onEnd={(info) => {
             const pid = state.liveCallPartnerId;
             callbacks.setLiveCallOpen(false);

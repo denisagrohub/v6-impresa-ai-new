@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { CheckCircle2, XCircle, AlertCircle, RefreshCw, Server } from 'lucide-react';
+import { RefreshCw, Server } from 'lucide-react';
 
 export function OdooStatus() {
   const [status, setStatus] = useState<any>(null);

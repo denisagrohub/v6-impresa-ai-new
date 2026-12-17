@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Award, Users, Target, Heart, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Award, Users, Target, Heart } from "lucide-react";
 
 export const metadata: Metadata = {
     title: "Chi Siamo",
@@ -66,16 +66,16 @@ export default function ChiSiamoPage() {
             <section className="py-24 bg-[#f8fafc]">
                 <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
                     <h2 className="text-sm font-bold text-orange-500 uppercase tracking-wider mb-3">La nostra storia</h2>
-                    <h3 className="text-4xl font-bold text-[#1a2744] mb-8">Da un'idea a un metodo</h3>
+                    <h3 className="text-4xl font-bold text-[#1a2744] mb-8">Da un&apos;idea a un metodo</h3>
                     <div className="space-y-6 text-lg text-gray-700 leading-relaxed">
                         <p>
-                            Progetto Impresa nasce nel 2018 dall'esigenza di colmare un gap nel mercato italiano della consulenza finanziaria: <strong>le PMI e le startup avevano bisogno di business plan professionali, ma i tempi e i costi dei grandi studi erano proibitivi</strong>.
+                            Progetto Impresa nasce nel 2018 dall&apos;esigenza di colmare un gap nel mercato italiano della consulenza finanziaria: <strong>le PMI e le startup avevano bisogno di business plan professionali, ma i tempi e i costi dei grandi studi erano proibitivi</strong>.
                         </p>
                         <p>
                             Abbiamo sviluppato il <strong>Metodo V6</strong>, un processo strutturato in 6 fasi che ci permette di consegnare documenti di qualità bancaria in tempi record, mantenendo un approccio su misura per ogni cliente.
                         </p>
                         <p>
-                            Oggi siamo un team di 3 professionisti specializzati, con oltre 200 progetti completati e più di €50 milioni di finanziamenti ottenuti per i nostri clienti. Lavoriamo con startup, PMI e grandi imprese, offrendo un servizio che va dal business plan base fino all'advisory per operazioni di M&A e project finance.
+                            Oggi siamo un team di 3 professionisti specializzati, con oltre 200 progetti completati e più di €50 milioni di finanziamenti ottenuti per i nostri clienti. Lavoriamo con startup, PMI e grandi imprese, offrendo un servizio che va dal business plan base fino all&apos;advisory per operazioni di M&A e project finance.
                         </p>
                     </div>
                 </div>

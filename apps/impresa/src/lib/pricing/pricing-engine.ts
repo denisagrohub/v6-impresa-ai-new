@@ -1,6 +1,6 @@
 // Pricing Engine - Calcolo prezzo dinamico
 export class PricingEngine {
-  calculate(data: any) {
+  calculate(_data: any) {
     // Calcolo basato su complessità, urgenza, personalizzazione
     return {
       base: 3000,

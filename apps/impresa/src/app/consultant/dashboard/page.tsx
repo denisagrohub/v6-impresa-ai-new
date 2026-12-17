@@ -2,10 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Search, LayoutDashboard, Clock, Euro, AlertTriangle, LogOut, Mail, RefreshCw, Handshake, Building2, Reply, ReplyAll, Forward, Send,
-    FolderOpen, Users, AlertCircle, Calendar, Video,
-    CheckCircle2, TrendingUp, FileText, PlusCircle, Eye, Check, X, Loader2
-, Trash2, Plus, Archive, ArchiveRestore, PenTool, ArrowRight, Download, FileCheck2, BookOpen } from "lucide-react";
+import { Search, LayoutDashboard, Clock, Euro, AlertTriangle, LogOut, Mail, RefreshCw, Handshake, Building2, Reply, ReplyAll, Forward, Send, FolderOpen, Calendar, FileText, PlusCircle, Eye, Check, X, Loader2, Trash2, Plus, Archive, ArchiveRestore, PenTool, ArrowRight, FileCheck2, BookOpen } from "lucide-react";
 import EmailAttachmentsInput from "@/components/EmailAttachmentsInput";
 import type { AttachedFile } from "@/components/EmailAttachmentsInput";
 import EmailRecipientInput from "@/components/EmailRecipientInput";
@@ -18,8 +15,8 @@ export default function ConsultantDashboard() {
     const [user, setUser] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState("panoramica");
-    const [data, setData] = useState<any>(null);
-    const [myRequests, setMyRequests] = useState<any>(null);    const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());    const [calendarEvents, setCalendarEvents] = useState<any[]>([]);
+    const [_data, _setData] = useState<any>(null);
+    const [_myRequests, _setMyRequests] = useState<any>(null);    const [currentMonth, _setCurrentMonth] = useState(new Date().getMonth());   const [currentYear, _setCurrentYear] = useState(new Date().getFullYear());    const [_calendarEvents, setCalendarEvents] = useState<any[]>([]);
     // 21/09/2026: email assegnate + pagamenti (compensi) del consulente
     const [emailsData, setEmailsData] = useState<any>(null);
     const [emailFolder, setEmailFolder] = useState<"all" | "ricevute" | "inviate">("all");
@@ -60,7 +57,7 @@ export default function ConsultantDashboard() {
     const [partnerProjects, setPartnerProjects] = useState<any>(null);
     const [partnerProjectsLoading, setPartnerProjectsLoading] = useState(false);
     // 25/09/2026: firme del consulente (split, NDA, ...)
-    const [signRequests, setSignRequests] = useState<any[]>([]);
+    const [_signRequests, setSignRequests] = useState<any[]>([]);
     const [signLoading, setSignLoading] = useState(false);
 
     // Tab "Progetti" e "Richieste" collegati per davvero a Odoo il
@@ -929,7 +926,7 @@ export default function ConsultantDashboard() {
                                     </div>
                                     <div>
                                         <div className="text-sm font-bold text-[#1a2744]">Nuovo cliente</div>
-                                        <div className="text-[11px] text-gray-500 mt-0.5">Avvia un'intervista</div>
+                                        <div className="text-[11px] text-gray-500 mt-0.5">Avvia un&apos;intervista</div>
                                     </div>
                                 </Link>
                                 <button
@@ -1032,7 +1029,7 @@ export default function ConsultantDashboard() {
 
                         {!projectsLoading && projectsData && projectsData.orders.length === 0 && projectsData.leads_senza_produzione.length === 0 && (
                             <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-gray-500">
-                                Nessun progetto reale trovato{showAllConsultants ? '' : ' per te'}. Avvia un'intervista per un nuovo cliente per crearne uno.
+                                Nessun progetto reale trovato{showAllConsultants ? '' : ' per te'}. Avvia un&apos;intervista per un nuovo cliente per crearne uno.
                             </div>
                         )}
 
@@ -1966,7 +1963,7 @@ export default function ConsultantDashboard() {
                                         className="mt-0.5" />
                                     <div>
                                         <div className="text-xs font-medium">Solo alias V6</div>
-                                        <div className="text-[10px] text-gray-500">Tutte le notifiche arrivano all'alias V6 (nome.cognome@v6impresa.it).</div>
+                                        <div className="text-[10px] text-gray-500">Tutte le notifiche arrivano all&apos;alias V6 (nome.cognome@v6impresa.it).</div>
                                     </div>
                                 </label>
                                 <label className="flex items-start gap-2 cursor-pointer">

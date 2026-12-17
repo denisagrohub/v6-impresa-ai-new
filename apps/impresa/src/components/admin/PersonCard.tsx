@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { X, Loader2, Mail, Phone, Building2, User, Save, MessageSquare, Calendar, FileText } from "lucide-react";
+import { X, Loader2, Mail, Phone, Building2, User, Save, MessageSquare } from "lucide-react";
 
 interface Person {
   id: number;
@@ -179,8 +179,8 @@ export default function PersonCard({
           {tab === 'storico' && (
             <div className="space-y-3">
               <div className="text-xs text-gray-500 italic py-4 text-center">
-                Storico email/call/note verra' integrato nel prossimo giro.
-                Per ora apri l'operativa contestuale per vedere il flusso completo.
+                Storico email/call/note verra&apos; integrato nel prossimo giro.
+                Per ora apri l&apos;operativa contestuale per vedere il flusso completo.
               </div>
               {onOpenOperativa && (
                 <button

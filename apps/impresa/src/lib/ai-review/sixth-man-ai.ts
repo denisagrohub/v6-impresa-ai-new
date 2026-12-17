@@ -225,7 +225,7 @@ export class SixthManAI {
     const errors: AIError[] = [];
     
     // Cerca pattern di errori nel testo
-    const errorPatterns = [
+    const _errorPatterns = [
       /Tipo:\s*(factual|logical|numerical|contextual|formatting)/i,
       /Gravità:\s*(low|medium|high|critical)/i,
       /Descrizione:\s*([^\n]+)/i,

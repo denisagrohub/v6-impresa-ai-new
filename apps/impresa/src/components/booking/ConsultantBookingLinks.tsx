@@ -75,8 +75,8 @@ export function ConsultantBookingLinks({ consultantId, token }: Props) {
     if (!consultantId) {
         return (
             <div className="bg-yellow-50 border border-yellow-200 rounded-2xl p-6 text-sm text-yellow-800">
-                Il tuo utente non e' ancora collegato a un record consulente (erpv6.consulting.consultant) in Odoo:
-                nessun link di prenotazione puo' essere generato finche' non viene creato. Contatta l'amministratore.
+                Il tuo utente non e&apos; ancora collegato a un record consulente (erpv6.consulting.consultant) in Odoo:
+                nessun link di prenotazione puo&apos; essere generato finche&apos; non viene creato. Contatta l&apos;amministratore.
             </div>
         );
     }

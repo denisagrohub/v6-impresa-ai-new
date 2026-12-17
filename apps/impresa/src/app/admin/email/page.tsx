@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Loader2, ArrowLeft, Plus, Send, Edit3, Trash2, Eye, Mail, Users, TrendingUp } from "lucide-react";
+import { Loader2, ArrowLeft, Plus, Edit3, Trash2, Eye, Mail, Users, TrendingUp } from "lucide-react";
 
 export default function EmailPage() {
     const router = useRouter();

@@ -10,11 +10,8 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import {
-  Search, RefreshCw, Inbox, Send, Archive, Mail, ChevronLeft, Circle,
-  Paperclip, Reply, ReplyAll, Forward, Loader2, PenTool, ArrowLeft,
-} from 'lucide-react';
+import _Link from 'next/link';
+import { Search, RefreshCw, Inbox, Send, Archive, Mail, ChevronLeft, Circle, Paperclip, Reply, Loader2 } from 'lucide-react';
 import { ConsultantPageHeader } from '@/components/consultant/ConsultantPageHeader';
 
 type Email = {

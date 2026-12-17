@@ -204,7 +204,7 @@ export default function SystemSettingsPage() {
         }
     };
 
-    const handleDemoToggle = (newValue: boolean) => {
+    const _handleDemoToggle = (newValue: boolean) => {
         if (!newValue && demoMode) {
             setShowPasswordConfirm(true);
         } else {
@@ -370,7 +370,7 @@ export default function SystemSettingsPage() {
                                     <Shield size={20} className="text-blue-600 flex-shrink-0 mt-0.5" />
                                     <div className="text-sm text-blue-900">
                                         <strong>Nota:</strong> Il deploy copia i moduli dalla cartella <code className="bg-white px-1 rounded">odoo-modules/</code> del progetto al VPS e riavvia Odoo.
-                                        Assicurati di aver configurato l'accesso SSH prima di procedere.
+                                        Assicurati di aver configurato l&apos;accesso SSH prima di procedere.
                                     </div>
                                 </div>
                             </div>
@@ -519,7 +519,7 @@ export default function SystemSettingsPage() {
                                     <AlertCircle size={20} className="text-red-600 flex-shrink-0 mt-0.5" />
                                     <div className="text-sm text-red-900">
                                         <strong>Importante:</strong> Queste API keys sono necessarie per la funzionalità Call AI.
-                                        Senza di esse, il pulsante "Call AI" nella dashboard progetto non funzionerà.
+                                        Senza di esse, il pulsante &quot;Call AI&quot; nella dashboard progetto non funzionerà.
                                     </div>
                                 </div>
                             </div>

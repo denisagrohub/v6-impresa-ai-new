@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Loader2, Send, CheckCircle2, Building2, Target, Users } from "lucide-react";
+import { Loader2, Send, CheckCircle2, Building2, Target } from "lucide-react";
 
 export default function PublicPitchPage() {
     const params = useParams();
@@ -114,7 +114,7 @@ export default function PublicPitchPage() {
                     ) : (
                         <>
                             <h2 className="text-xl font-bold text-[#1a2744] mb-1">Ti rivedi in questo progetto?</h2>
-                            <p className="text-sm text-gray-600 mb-6">Candidati come partner o segnala un'azienda interessata. Ti ricontattiamo entro pochi giorni.</p>
+                            <p className="text-sm text-gray-600 mb-6">Candidati come partner o segnala un&apos;azienda interessata. Ti ricontattiamo entro pochi giorni.</p>
                             <form onSubmit={submit} className="space-y-4">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div>

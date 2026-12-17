@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Loader2, AlertCircle } from "lucide-react";
+import { Loader2, AlertCircle } from "lucide-react";
 import ProjectProgressContent from './ProjectProgressContent';
 
 function ProjectProgressWrapper() {

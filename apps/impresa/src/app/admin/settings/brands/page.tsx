@@ -3,11 +3,7 @@ import WhitelabelUpload from "@/components/admin/WhitelabelUpload";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import {
-    Loader2, ArrowLeft, Plus, Edit3, Trash2,
-    Save, Eye, Palette, Users, FileText, HelpCircle,
-    CheckCircle2, AlertCircle, Image
-} from "lucide-react";
+import { Loader2, ArrowLeft, Plus, Edit3, Save, Eye, Palette, Users, FileText, CheckCircle2, AlertCircle, Image as ImageIcon } from "lucide-react";
 
 export default function BrandsSettingsPage() {
     const router = useRouter();
@@ -249,7 +245,7 @@ export default function BrandsSettingsPage() {
                                     {/* Whitelabel Upload */}
                                     <div>
                                         <h4 className="font-bold text-[#1a2744] mb-4 flex items-center gap-2">
-                                            <Image size={18} /> Whitelabel Assets
+                                            <ImageIcon size={18} /> Whitelabel Assets
                                         </h4>
                                         <WhitelabelUpload
                                             brandSlug={brand.id}

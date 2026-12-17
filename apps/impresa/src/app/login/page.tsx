@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Lock, Mail, ArrowRight, AlertCircle } from "lucide-react";
 
 export default function UnifiedLoginPage() {
-    const router = useRouter();
+    const _router = useRouter();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");

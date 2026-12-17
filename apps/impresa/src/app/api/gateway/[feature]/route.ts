@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import { getFeatureSchema, listFeatures } from '@erpv6/gateway-client';
+import { getFeatureSchema, listFeatures, GATEWAY_SCHEMA } from '@erpv6/gateway-client';
 
 const CONFIG_PATH = path.join(process.cwd(), 'src/data/secure-config.json');
 
@@ -29,7 +29,7 @@ export async function GET(
     const schema = getFeatureSchema(feature);
     if (!schema) {
         return NextResponse.json(
-            { error: `Feature "${feature}" non trovata`, available: Object.keys(require('@erpv6/gateway-client').GATEWAY_SCHEMA) },
+            { error: `Feature "${feature}" non trovata`, available: Object.keys(GATEWAY_SCHEMA) },
             { status: 404 }
         );
     }
@@ -311,8 +311,8 @@ function deleteLocal(schema: any, id?: string | null): NextResponse {
 // Aggiungi alla fine del file, prima degli helper functions
 
 // Endpoint speciale per listare tutti i pagamenti con filtri
-async function getPaymentsInternal(request: NextRequest) {
-    const config = getConfig();
+async function _getPaymentsInternal(request: NextRequest) {
+    const _config = getConfig();
     const { searchParams } = new URL(request.url);
     const clientId = searchParams.get('clientId');
     const status = searchParams.get('status');

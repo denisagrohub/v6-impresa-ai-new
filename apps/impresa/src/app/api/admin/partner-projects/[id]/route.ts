@@ -40,7 +40,7 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
     // Deal collegati: cerca tutti i deal che hanno relation_id in (id, figli)
     // 28/09/2026: arricchito con dati per kanban (progress, seller/buyer, fee)
-    let dealsByRelation: Record<number, any[]> = {};
+    const dealsByRelation: Record<number, any[]> = {};
     const dealsFlat: any[] = [];
     try {
       const childIds = [id, ...allChildren.map((c: any) => c.id)];
@@ -134,7 +134,7 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
     // 28/09/2026: split squadra (dal prospetto corrente di ogni deal)
     let splitSquadra: any[] = [];
-    let kpiDeal = {
+    const kpiDeal = {
       dealAttivi: 0, feeMonthly: 0, pipelineTotale: 0, raccoltaIncassi: 0,
     };
     try {
@@ -247,7 +247,7 @@ export async function GET(request: Request, { params }: { params: { id: string }
     }
 
     // read.state map per l'utente corrente
-    let readMap: Record<number, string> = {};
+    const readMap: Record<number, string> = {};
     if (userId && emails && emails.length) {
       try {
         const emailIds = emails.map((e: any) => e.id);

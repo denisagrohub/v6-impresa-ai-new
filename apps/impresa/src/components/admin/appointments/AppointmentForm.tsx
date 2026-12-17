@@ -360,7 +360,7 @@ export default function AppointmentForm({ appointment, onClose, onSaved }: Props
                 <label className="block text-xs font-medium text-gray-700 mb-1 flex items-center gap-1">
                   Descrizione
                   <span className="text-amber-600 flex items-center gap-0.5 font-normal">
-                    <Info size={11} /> Visibile a tutti i partecipanti nell'invito
+                    <Info size={11} /> Visibile a tutti i partecipanti nell&apos;invito
                   </span>
                 </label>
                 <textarea value={description} onChange={e => setDescription(e.target.value)}
@@ -413,7 +413,7 @@ export default function AppointmentForm({ appointment, onClose, onSaved }: Props
                 />
                 <p className="text-[11px] text-gray-500 mt-1">
                   Solo email separate da virgola. Al salvataggio ti verrà
-                  chiesto di confermare: se accetti, riceveranno l'invito
+                  chiesto di confermare: se accetti, riceveranno l&apos;invito
                   via email con il file .ics allegato.
                 </p>
               </div>
@@ -546,7 +546,7 @@ export default function AppointmentForm({ appointment, onClose, onSaved }: Props
               ))}
             </ul>
             <p className="text-[11px] text-amber-700 bg-amber-50 rounded px-2 py-1 mb-4">
-              ⚠️ L'email parte immediatamente verso indirizzi esterni.
+              ⚠️ L&apos;email parte immediatamente verso indirizzi esterni.
             </p>
             <div className="flex gap-2 justify-end">
               <button onClick={() => setConfirmExternal(null)}

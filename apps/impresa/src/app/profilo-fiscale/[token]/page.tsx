@@ -28,7 +28,7 @@ export default function ProfiloFiscaleTokenPage() {
     const [error, setError] = useState<string | null>(null);
     const [jwt, setJwt] = useState<string | null>(null);
     const [form, setForm] = useState<FormState>(EMPTY);
-    const [originalForm, setOriginalForm] = useState<FormState>(EMPTY);
+    const [_originalForm, setOriginalForm] = useState<FormState>(EMPTY);
     const [declaration, setDeclaration] = useState(false);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
@@ -152,7 +152,7 @@ export default function ProfiloFiscaleTokenPage() {
                     <div className="bg-white rounded-2xl border border-gray-100 p-8 shadow-sm">
                         <h1 className="text-2xl font-bold text-[#1a2744] mb-2">Completa i tuoi dati fiscali</h1>
                         <p className="text-sm text-gray-500 mb-4">
-                            Servono per generare l'accordo di split V6. La dichiarazione è vincolante.
+                            Servono per generare l&apos;accordo di split V6. La dichiarazione è vincolante.
                         </p>
 
                         {/* Badge contatore mancanti */}

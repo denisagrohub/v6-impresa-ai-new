@@ -42,7 +42,7 @@ type ChildProjectCard = {
 };
 
 export default function CopertinaPage({
-  projectId, projectName, projectParentId,
+  projectId, projectName,
   baseCompenso, childProjects,
   onOpenOperativa, onOpenDetail, onOpenCharter, onOpenSettings, onBack,
 }: {

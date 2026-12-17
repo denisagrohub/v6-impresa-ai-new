@@ -12,10 +12,8 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import {
-  Loader2, Search, Calendar, Building2, Euro, Target, RefreshCw,
-} from 'lucide-react';
+import _Link from 'next/link';
+import { Loader2, Search, Calendar, Building2, Target, RefreshCw } from 'lucide-react';
 
 type Bando = {
   id: number;

@@ -1,10 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { 
-  ArrowLeft, Plus, Package, Edit, Trash2, 
-  CheckCircle2, XCircle, Loader2, Euro
-} from "lucide-react";
+import { ArrowLeft, Plus, Package, Edit, Trash2, Loader2 } from "lucide-react";
 
 interface CustomPackage {
   id: string;
@@ -22,7 +19,7 @@ interface CustomPackage {
 export default function AdminProductsPage() {
   const [loading, setLoading] = useState(true);
   const [packages, setPackages] = useState<CustomPackage[]>([]);
-  const [showWizard, setShowWizard] = useState(false);
+  const [_showWizard, setShowWizard] = useState(false);
 
   useEffect(() => {
     loadPackages();

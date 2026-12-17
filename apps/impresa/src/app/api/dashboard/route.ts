@@ -10,7 +10,7 @@ function loadJson(filePath: string) {
     return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 }
 
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
     try {
         // Carica i dati base del progetto
         const dashboardMock = loadJson(DASHBOARD_MOCK_PATH);

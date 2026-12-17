@@ -58,7 +58,7 @@ export default function CallEndPanel({
   const durStr = `${String(Math.floor(durationSeconds / 60)).padStart(2, "0")}:${String(durationSeconds % 60).padStart(2, "0")}`;
 
   const buildDebrief = () => {
-    const outTxt = outcomes.map((o) => `• ${o.body}`).join("\n") || "—";
+    const _outTxt = outcomes.map((o) => `• ${o.body}`).join("\n") || "—";
     const attTxt = notes.filter((n) => n.promoted_to !== "outcome").slice(0, 5).map((n) => `• ${n.body}`).join("\n") || "—";
     return {
       objective: outcomes[0]?.body || `Call con ${partnerName}`,

@@ -9,6 +9,7 @@
 
 'use client';
 
+import Link from 'next/link';
 import { ArrowLeft, Snowflake, FileSignature, RefreshCw } from 'lucide-react';
 
 export type DealAction = 'freeze' | 'send-to-sign' | 'recompute';
@@ -29,12 +30,12 @@ export function DealHeaderActions({
 
   return (
     <div className="mb-4 flex items-center justify-between">
-      <a
+      <Link
         href="/admin/deals"
         className="text-sm text-blue-600 hover:underline flex items-center gap-1"
       >
         <ArrowLeft className="w-4 h-4" /> Torna alla lista
-      </a>
+      </Link>
 
       <div className="flex gap-2 items-center">
         {/* Rigenera = ri-esegue il calcolo (refreeze per ora) */}

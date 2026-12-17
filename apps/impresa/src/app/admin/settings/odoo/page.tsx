@@ -2,10 +2,10 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Save, CheckCircle2, AlertCircle, Server } from "lucide-react";
+import { ArrowLeft, Save, Server } from "lucide-react";
 
 export default function OdooSettingsPage() {
-  const router = useRouter();
+  const _router = useRouter();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<any>(null);

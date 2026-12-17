@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import fs from 'fs';
 import path from 'path';
-import { requirePermission, handleAuthError } from '@erpv6/auth';
+ '@erpv6/auth';
 
 const CONFIG_PATH = path.join(process.cwd(), 'src/data/secure-config.json');
-const DAILY_API_URL = 'https://api.daily.co/v1';
+const _DAILY_API_URL = 'https://api.daily.co/v1';
 
-function getDailyApiKey(): string | null {
+function _getDailyApiKey(): string | null {
     try {
         if (!fs.existsSync(CONFIG_PATH)) return null;
         const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8'));
@@ -22,7 +22,7 @@ function getDailyApiKey(): string | null {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { projectId, consultantId, duration = 30 } = body;
+    const { projectId, _consultantId, _duration = 30 } = body;
 
     // In produzione: crea room Daily.co
     // const response = await fetch('https://api.daily.co/v1/rooms', {

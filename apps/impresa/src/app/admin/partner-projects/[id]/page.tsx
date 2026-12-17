@@ -40,36 +40,33 @@ import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation"; // routing App Router
 import Link from "next/link";
 // Icone SVG (lucide): mantenerle piccole per performance
-import {
-    Loader2, ArrowLeft, Send, ChevronDown, ChevronUp, UserPlus, Briefcase, ExternalLink,
-    Sparkles, Download, Settings, LayoutGrid, Table, UploadCloud,
-    Activity, FileText, Zap, Video, Monitor, ChevronDown as ChevD, Layers, Plus, ChevronRight, Phone, } from "lucide-react";
+import { Loader2, ArrowLeft } from "lucide-react";
 // DOMPurify: i body email arrivano come HTML da Odoo → vanno SANITIZZATI (anti-XSS)
-import DOMPurify from "dompurify";
+import _DOMPurify from "dompurify";
 // Componenti laterali: pannelli AI/note incastonati nelle card delle parti
-import HeinrichPanel from "@/components/admin/HeinrichPanel";
-import NotesBoard from "@/components/admin/NotesBoard";
-import { WorkAreaPanel } from "@/components/admin/WorkAreaPanel";
-import { RichPartModal } from "@/components/admin/RichPartModal";
-import { ScoutingModal, type ScoutingData } from "@/components/admin/ScoutingModal";
-import { CharterEditor, type CharterData } from "@/components/CharterEditor";
-import LiveCallDrawer from "@/components/admin/LiveCallDrawer";
+import _HeinrichPanel from "@/components/admin/HeinrichPanel";
+import _NotesBoard from "@/components/admin/NotesBoard";
+ "@/components/admin/WorkAreaPanel";
+ "@/components/admin/RichPartModal";
+import { type ScoutingData } from "@/components/admin/ScoutingModal";
+import { type CharterData } from "@/components/CharterEditor";
+import _LiveCallDrawer from "@/components/admin/LiveCallDrawer";
 import Dropdown from "@/components/ui/Dropdown";
-import KpiDashboard from "@/components/admin/kpi/KpiDashboard";
+import _KpiDashboard from "@/components/admin/kpi/KpiDashboard";
 import CopertinaPage, { type OperativaContext } from "@/components/admin/CopertinaPage";
-import AcquisitionKanban from "@/components/admin/AcquisitionKanban";
-import RelationScoutingPanel, { type RelationScoutingData } from "@/components/admin/RelationScoutingPanel";
-import CallEndPanel from "@/components/admin/CallEndPanel";
-import PersonCard from "@/components/admin/PersonCard";
-import { LifecycleBadge } from "@/components/admin/LifecycleBadge";
-import { DealCard, type DealCollegato } from "@/components/deals/DealCard";
-import { ChildProjectsList } from "@/components/projects/ChildProjectsList";
+import _AcquisitionKanban from "@/components/admin/AcquisitionKanban";
+import _RelationScoutingPanel, { type RelationScoutingData } from "@/components/admin/RelationScoutingPanel";
+import _CallEndPanel from "@/components/admin/CallEndPanel";
+import _PersonCard from "@/components/admin/PersonCard";
+ "@/components/admin/LifecycleBadge";
+import { type DealCollegato } from "@/components/deals/DealCard";
+ "@/components/projects/ChildProjectsList";
 import { DealsKanban, type KanbanDeal } from "@/components/deal/DealsKanban";
 import { KpiDealRow, type KpiDeal } from "@/components/deal/KpiDealRow";
 import { DealCommandCenter, type DealCommandCenterData } from "@/components/deal/DealCommandCenter";
 import { Breadcrumb, type BreadcrumbItem } from "@/components/admin/Breadcrumb";
 import { getAuthToken } from "@/components/deal/auth";
-import { PartnerProjectHeader, type PartnerProjectHeaderHandlers } from "@/components/admin/partner-projects/detail/PartnerProjectHeader";
+import { PartnerProjectHeader } from "@/components/admin/partner-projects/detail/PartnerProjectHeader";
 import { ProjectScoutingCard } from "@/components/admin/ProjectScoutingCard";
 import { DealTimeline } from "@/components/deal/DealTimeline";
 import { PartnerProjectStatusBar, type ViewMode } from "@/components/admin/partner-projects/detail/PartnerProjectStatusBar";
@@ -79,7 +76,7 @@ import { OperativaAside } from "@/components/admin/partner-projects/detail/Opera
 import { ModalsEmail } from "@/components/admin/partner-projects/detail/ModalsEmail";
 import { ModalsCall } from "@/components/admin/partner-projects/detail/ModalsCall";
 import { ModalsSystem } from "@/components/admin/partner-projects/detail/ModalsSystem";
-import { analyzeSentEmailContent } from "@/lib/partner-projects/email-analysis";
+ "@/lib/partner-projects/email-analysis";
 
 /* ───────────────────────── TYPE DEFINITIONS ───────────────────────── */
 
@@ -261,7 +258,7 @@ export default function PartnerProjectDetailPage() {
     const [partName, setPartName] = useState("");
     const [partEmail, setPartEmail] = useState("");
     const [savingPart, setSavingPart] = useState(false);
-    const [addPartError, setAddPartError] = useState<string | null>(null);
+    const [_addPartError, setAddPartError] = useState<string | null>(null);
     const [partnerResults, setPartnerResults] = useState<{ id: number; name: string; email: string | null; phone: string | null }[]>([]);
     const [selectedExistingPartnerId, setSelectedExistingPartnerId] = useState<number | null>(null);
 
@@ -344,7 +341,7 @@ export default function PartnerProjectDetailPage() {
             }
             // fallback: cerca il nome nel subject (per email "all'attenzione di Marco Nardi")
             const subject = (e.subject || '').toLowerCase();
-            const body = ''; // il body non è nel log, solo on demand
+            const _body = ''; // il body non è nel log, solo on demand
             const haystack = subject + ' ' + sender + ' ' + recipients + ' ' + cc;
             for (const n of namesCtx) {
                 if (n.length >= 5 && haystack.includes(n)) return true;
@@ -359,7 +356,7 @@ export default function PartnerProjectDetailPage() {
     // 19/09/2026: scheda persona (modal dettagli) — dati SEMPRE su Odoo
     const [detailPerson, setDetailPerson] = useState<any | null>(null);
     // 19/09/2026: modal Charter aperto dalla Copertina
-    const [showCharterInCopertina, setShowCharterInCopertina] = useState(false);
+    const [_showCharterInCopertina, setShowCharterInCopertina] = useState(false);
     const [briefType, setBriefType] = useState<'brief' | 'debrief'>('brief');
     const [briefData, setBriefData] = useState({ objective: '', targetAudience: '', keyDeliverables: '', risksOrNotes: '' });
 
@@ -1129,6 +1126,7 @@ export default function PartnerProjectDetailPage() {
 
             <ModalsSystem
                 state={{
+                    projectId: id,
                     isSettingsOpen,
                     isRichPartOpen,
                     showAcqModal,
@@ -1138,6 +1136,7 @@ export default function PartnerProjectDetailPage() {
                     detailPerson, lastCallEnd,
                     kpiTargetsEdit, kpiTargetsBusy, kpiTargetsMsg,
                     partners, emails, documents, project,
+                    partnerScouting,
                 }}
                 data={{}}
                 callbacks={{

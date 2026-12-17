@@ -17,7 +17,7 @@ export type ChildProject = {
 // Se più deal, mostra lo stato dominante + conteggio.
 // ═══════════════════════════════════════════════════════════════════
 
-type DealState = 'forecasting' | 'negotiating' | 'frozen' | 'signing'
+type _DealState = 'forecasting' | 'negotiating' | 'frozen' | 'signing'
                | 'active' | 'closed' | 'cancelled';
 
 const STATE_PRIORITY: Record<string, number> = {

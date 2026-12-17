@@ -4,11 +4,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@erpv6/ui';
 import { Card } from '@erpv6/ui';
 import { Badge } from '@erpv6/ui';
-import { 
-  Loader2, CheckCircle2, PenLine, MessageSquare, Video, 
-  Send, FileText, Clock, AlertCircle, Users, Star
-} from 'lucide-react';
-import Link from 'next/link';
+import { Loader2, CheckCircle2, PenLine, MessageSquare, Video, Users } from 'lucide-react';
+import _Link from 'next/link';
 
 function ConsultantBPReviewContent() {
   const router = useRouter();

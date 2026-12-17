@@ -1,13 +1,8 @@
 "use client";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState } from "react";
 import AdminLayout from "@/components/admin/layout/AdminLayout";
 import Link from "next/link";
-import {
-  LayoutDashboard, FolderKanban, Users, Settings, LogOut,
-  CheckCircle2, Mail, Calculator, Landmark, FileText, Palette, Target,
-  AlertTriangle, Brain, Shield, Package, UserCog, Phone, PenTool,
-  Search, RefreshCw, Download, AlertCircle, ExternalLink, FileCheck2, FileX, Clock
-} from "lucide-react";
+import { Mail, FileText, Search, Download, AlertCircle, FileCheck2, FileX } from "lucide-react";
 
 type Doc = {
   id: number;

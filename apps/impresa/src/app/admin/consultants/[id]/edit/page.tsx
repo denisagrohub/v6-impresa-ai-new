@@ -11,7 +11,7 @@ interface Brand {
 
 export default function EditConsultantPage() {
     const params = useParams();
-    const router = useRouter();
+    const _router = useRouter();
     const id = params?.id as string;
 
     const [brands, setBrands] = useState<Brand[]>([]);

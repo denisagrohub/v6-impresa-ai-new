@@ -7,7 +7,7 @@ const CONFIG_PATH = path.join(process.cwd(), 'src/data/secure-config.json');
 
 export async function POST(request: NextRequest) {
     try {
-        const { transcript, projectId } = await request.json();
+        const { transcript, _projectId } = await request.json();
 
         if (!fs.existsSync(CONFIG_PATH)) {
             return NextResponse.json({ error: 'Config non trovata' }, { status: 500 });

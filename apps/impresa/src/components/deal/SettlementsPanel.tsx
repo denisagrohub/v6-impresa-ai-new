@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Calendar, FileText, Lock, Send, ChevronDown, ChevronUp, Loader2, Check } from 'lucide-react';
+import { Calendar, Lock, Send, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
 
 export type SettlementLine = {
   id: number;

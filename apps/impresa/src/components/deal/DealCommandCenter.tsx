@@ -41,7 +41,7 @@ const STATE_STYLE: Record<string, string> = {
 
 export function DealCommandCenter({
   deal,
-  childProjectId,
+
 }: {
   deal: DealCommandCenterData;
   childProjectId: number;

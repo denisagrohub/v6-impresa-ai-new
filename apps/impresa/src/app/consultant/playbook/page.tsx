@@ -13,10 +13,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  Loader2, BookOpen, Send, Clock, CheckCircle2, XCircle, User,
-  FileText, ExternalLink, Copy, Link2, Briefcase,
-} from 'lucide-react';
+import { Loader2, BookOpen, Send, Clock, CheckCircle2, XCircle, User, FileText, ExternalLink, Link2, Briefcase } from 'lucide-react';
 import { ConsultantPageHeader } from '@/components/consultant/ConsultantPageHeader';
 
 type MyProject = {

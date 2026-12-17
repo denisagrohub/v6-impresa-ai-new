@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { UploadCloud, Loader2, X, FileText } from "lucide-react";
 
 export interface AttachedFile {
@@ -19,8 +19,8 @@ interface Props {
 
 interface LibDoc { id: number; name: string; file_size?: number; }
 
-export default function EmailAttachmentsInput({ value, onChange, relationId, userToken }: Props) {
-    const [isSourceOpen, setIsSourceOpen] = useState(false);
+export default function EmailAttachmentsInput({ value, onChange, relationId, }: Props) {
+    const [_isSourceOpen, _setIsSourceOpen] = useState(false);
     const [isLibOpen, setIsLibOpen] = useState(false);
     const [libDocs, setLibDocs] = useState<LibDoc[]>([]);
     const [loadingLib, setLoadingLib] = useState(false);

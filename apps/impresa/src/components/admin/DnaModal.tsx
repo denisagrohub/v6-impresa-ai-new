@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 // 14/09/2026 - Drill-down DNA (schema "Company DNA" v2, standard Statkraft):
 // ogni dato porta status + confidence + source_type (S1-S4); le inferenze

@@ -11,10 +11,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import {
-  Loader2, ArrowLeft, CheckCircle2, XCircle, Clock, User, Building2,
-  MessageCircle, History, RefreshCw, Send,
-} from 'lucide-react';
+import { Loader2, CheckCircle2, XCircle, Clock, User, Building2, MessageCircle, History, RefreshCw, Send } from 'lucide-react';
 
 type AccessRequest = {
   id: number;

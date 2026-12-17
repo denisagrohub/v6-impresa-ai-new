@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import _Link from "next/link";
 import {
     Users, Euro, TrendingUp, MessageSquare, LogOut,
     CheckCircle2, Clock, AlertCircle, Building2, Mail
@@ -304,7 +304,7 @@ export default function ReferralDashboard() {
                             <div className="flex items-start gap-3">
                                 <AlertCircle size={20} className="text-purple-600 flex-shrink-0 mt-0.5" />
                                 <div className="text-sm text-purple-900">
-                                    <strong>Nota:</strong> I messaggi con l'Admin sono sempre in copia. Non hai accesso diretto ai clienti per mantenere la riservatezza della relazione.
+                                    <strong>Nota:</strong> I messaggi con l&apos;Admin sono sempre in copia. Non hai accesso diretto ai clienti per mantenere la riservatezza della relazione.
                                 </div>
                             </div>
                         </div>
@@ -331,7 +331,7 @@ export default function ReferralDashboard() {
                                     </div>
                                 </div>
                                 <p className="text-gray-700 text-sm pl-10">
-                                    Perfetto, grazie per l'aggiornamento. Ho un nuovo contatto interessante nel settore energia, vi giro i dettagli domani.
+                                    Perfetto, grazie per l&apos;aggiornamento. Ho un nuovo contatto interessante nel settore energia, vi giro i dettagli domani.
                                 </p>
                             </div>
                         </div>

@@ -5,7 +5,7 @@ export async function POST(
   { params }: { params: { id: string } }
 ) {
   try {
-    const { status, feedback, checklist, callScheduled } = await request.json();
+    const { status, feedback, checklist, _callScheduled } = await request.json();
     const bpId = params.id;
 
     console.log(`BP ${bpId} - Revisione consulente: ${status}`, { feedback, checklist });

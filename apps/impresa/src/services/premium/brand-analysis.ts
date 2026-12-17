@@ -1,6 +1,6 @@
 // Brand Analysis Service
 export class BrandAnalysis {
-  async analyze(data: any) {
+  async analyze(_data: any) {
     // Implementazione brand analysis
     return { status: 'ready', analysis: {} };
   }

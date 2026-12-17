@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import AdminLayout from '@/components/admin/layout/AdminLayout';
 import DealNarrative from '@/components/deal/DealNarrative';
@@ -9,7 +10,7 @@ import { DealWizardPanel, type ChecklistStep } from '@/components/deal/DealWizar
 import { SettlementsPanel, type Settlement } from '@/components/deal/SettlementsPanel';
 import { Loader2, ArrowLeft, FileSignature, Shield } from 'lucide-react';
 import { getAuthToken } from '@/components/deal/auth';
-import { DealHeaderActions, type DealAction } from '@/components/deal/detail/DealHeaderActions';
+import { DealHeaderActions } from '@/components/deal/detail/DealHeaderActions';
 import { DealInfoCard } from '@/components/deal/detail/DealInfoCard';
 import { DealVariablesPanel } from '@/components/deal/detail/DealVariablesPanel';
 import { DealProspettoPanel } from '@/components/deal/detail/DealProspettoPanel';
@@ -231,9 +232,9 @@ export default function DealDetailPage() {
     if (error || !deal) return (
         <AdminLayout title="Deal" subtitle="Errore">
             <div className="p-6">
-                <a href="/admin/deals" className="text-blue-600 hover:underline flex items-center gap-1 mb-4">
+                <Link href="/admin/deals" className="text-blue-600 hover:underline flex items-center gap-1 mb-4">
                     <ArrowLeft className="w-4 h-4" /> Torna alla lista
-                </a>
+                </Link>
                 <div className="bg-red-50 border border-red-200 text-red-700 p-4 rounded-md">
                     {error || 'Deal non trovato'}
                 </div>

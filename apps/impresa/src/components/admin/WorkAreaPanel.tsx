@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { DnaModal } from './DnaModal';
 
 // 14/09/2026 - AREA LAVORO del workbench: scouting progetto (matching),
