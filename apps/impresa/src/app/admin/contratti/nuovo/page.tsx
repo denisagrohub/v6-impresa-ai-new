@@ -37,6 +37,7 @@ export default function NuovoContrattoPage() {
     const u = JSON.parse(session);
     setUser(u);
     loadMeta(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- caricamento mete solo al mount
   }, []);
 
   const loadMeta = async (u?: any) => {

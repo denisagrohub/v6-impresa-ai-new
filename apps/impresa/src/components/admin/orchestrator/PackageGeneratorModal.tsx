@@ -66,7 +66,7 @@ export default function PackageGeneratorModal({ open, context, authHeaders, onCl
         setLoading(false);
       }
     })();
-  }, [open, context.project_id, context.parte_id, context.doc_type]);
+  }, [open, context.project_id, context.parte_id, context.doc_type, authHeaders]);
 
   if (!open) return null;
 

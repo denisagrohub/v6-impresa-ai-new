@@ -65,7 +65,7 @@ export function CreateDealModal({
       .then(r => r.json())
       .then(d => {
         setSuggested(d.suggested || null);
-        if (d.suggested && !selectedSchemaId) setSelectedSchemaId(d.suggested.id);
+        if (d.suggested) setSelectedSchemaId(prev => prev ?? d.suggested.id);
       })
       .catch(() => {})
       .finally(() => setLoadingSuggest(false));

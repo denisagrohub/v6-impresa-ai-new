@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import AdminLayout from "@/components/admin/layout/AdminLayout";
 import Link from "next/link";
 import { FolderKanban, FileText, Landmark as _LandmarkIcon, PenTool, Clock, Eye, XCircle, CheckCircle, AlertCircle, RefreshCw, Send, Ban, ExternalLink, Search, FileSignature, Loader2 } from "lucide-react";
@@ -125,16 +125,6 @@ export default function AdminFirmePage() {
   const [search, setSearch] = useState<string>("");
   const [showCancelled, setShowCancelled] = useState(false);
 
-  useEffect(() => {
-    const session = localStorage.getItem("pi_session");
-    if (!session) {
-      window.location.href = "/login";
-      return;
-    }
-    setUser(JSON.parse(session));
-    loadData();
-  }, []);
-
   // 30/09/2026 (P2): carica deal-checklists quando si passa alla vista deal
   useEffect(() => {
     if (activeView === 'deal') {
@@ -142,7 +132,7 @@ export default function AdminFirmePage() {
     }
   }, [activeView]);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -169,12 +159,21 @@ export default function AdminFirmePage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filterStatus, filterKind, showCancelled]);
+
+  useEffect(() => {
+    const session = localStorage.getItem("pi_session");
+    if (!session) {
+      window.location.href = "/login";
+      return;
+    }
+    setUser(JSON.parse(session));
+    loadData();
+  }, [loadData]);
 
   useEffect(() => {
     loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterStatus, filterKind, showCancelled]);
+  }, [loadData]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return signRequests;

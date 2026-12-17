@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Loader2, AlertCircle, Building2, User, Mail, Phone, X, FileText, RefreshCw } from "lucide-react";
@@ -43,7 +43,7 @@ export default function PartnerProjectDetail() {
     const [targetDetail, setTargetDetail] = useState<any>(null);
     const [targetDetailLoading, setTargetDetailLoading] = useState(false);
 
-    const loadMySplit = async () => {
+    const loadMySplit = useCallback(async () => {
         if (!user?.token || !id) return;
         try {
             const res = await fetch(`/api/consultant/partner-projects/${id}/my-split`, {
@@ -52,7 +52,7 @@ export default function PartnerProjectDetail() {
             const d = await res.json();
             if (!d.error) setMySplit(d);
         } catch { /* best effort */ }
-    };
+    }, [user, id]);
 
     const acceptSplit = async () => {
         if (!user?.token) return;
@@ -87,7 +87,7 @@ export default function PartnerProjectDetail() {
         finally { setSplitBusy(false); }
     };
 
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         if (!user?.token || !id) return;
         setLoading(true);
         try {
@@ -100,7 +100,7 @@ export default function PartnerProjectDetail() {
         } catch (e: any) {
             setError(e.message || 'Errore di rete');
         } finally { setLoading(false); }
-    };
+    }, [user, id]);
 
     useEffect(() => {
         const session = localStorage.getItem("pi_session");
@@ -112,7 +112,7 @@ export default function PartnerProjectDetail() {
         } catch { router.push("/login"); }
     }, [router]);
 
-    useEffect(() => { if (user) { loadData(); loadMySplit(); } }, [user, id]);
+    useEffect(() => { if (user) { loadData(); loadMySplit(); } }, [user, id, loadData, loadMySplit]);
 
     useEffect(() => {
         if (!user?.token || !id) return;

@@ -51,6 +51,7 @@ export default function EditContractPage() {
     const u = JSON.parse(session);
     setUser(u);
     loadContract(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- caricamento solo al mount o cambio id: loadContract usa lo state user impostato qui
   }, [id]);
 
   const loadContract = async (u?: any) => {

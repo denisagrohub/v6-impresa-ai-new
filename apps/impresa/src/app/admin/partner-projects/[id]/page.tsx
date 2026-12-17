@@ -36,7 +36,7 @@
           con Odoo via XML-RPC/JSON-RPC. Il client NON tocca mai Odoo diretto.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation"; // routing App Router
 import Link from "next/link";
 // Icone SVG (lucide): mantenerle piccole per performance
@@ -371,16 +371,16 @@ export default function PartnerProjectDetailPage() {
     /* ═════════════════════ LOADING DATI ═════════════════════ */
 
     // Carica SOLO i documenti (separato: si ricarica dopo upload senza toccare il resto)
-    const loadDocuments = async () => {
+    const loadDocuments = useCallback(async () => {
         try {
             const res = await fetch(`/api/admin/partner-projects/${id}/documents`);
             const data = await res.json();
             if (data.success) setDocuments(data.documents || []);
         } catch { /* silenzioso: i documenti non sono critici al primo render */ }
-    };
+    }, [id]);
 
     // Caricamento principale: progetto + parti + email in una sola chiamata
-    const load = async () => {
+    const load = useCallback(async () => {
         try {
             const res = await fetch(`/api/admin/partner-projects/${id}`);
             const data = await res.json();
@@ -426,7 +426,7 @@ export default function PartnerProjectDetailPage() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id, loadDocuments]);
 
     // Gate di sessione: senza pi_session → login. Poi carico i dati.
     useEffect(() => {
@@ -436,7 +436,7 @@ export default function PartnerProjectDetailPage() {
             return;
         }
         if (id) load();
-    }, [id, router]);
+    }, [id, router, load]);
 
     // Libreria documenti: caricata lazy solo quando si apre il modal (performance)
     useEffect(() => {

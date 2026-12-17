@@ -73,6 +73,7 @@ export default function AdminMiaEmailPage() {
     const u = JSON.parse(session);
     setUser(u);
     loadMailboxes(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- caricamento caselle solo al mount: loadMailboxes usa lo state user impostato qui
   }, []);
 
   const loadMailboxes = async (u?: any) => {

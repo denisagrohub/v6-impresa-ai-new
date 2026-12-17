@@ -8,7 +8,7 @@
 // ═══════════════════════════════════════════════════════════════════
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import _Link from 'next/link';
 import { Search, RefreshCw, Inbox, Send, Archive, Mail, ChevronLeft, Circle, Paperclip, Reply, Loader2 } from 'lucide-react';
@@ -83,13 +83,13 @@ export default function ConsultantMiaEmailPage() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
 
   // Auth headers
-  const authHeaders = (): Record<string, string> => {
+  const authHeaders = useCallback((): Record<string, string> => {
     try {
       const raw = localStorage.getItem('pi_session');
       const s = raw ? JSON.parse(raw) : null;
       return s?.token ? { Authorization: `JWT ${s.token}` } : {};
     } catch { return {}; }
-  };
+  }, []);
 
   useEffect(() => {
     const raw = localStorage.getItem('pi_session');
@@ -97,7 +97,7 @@ export default function ConsultantMiaEmailPage() {
     setUser(JSON.parse(raw));
   }, [router]);
 
-  const loadEmails = async () => {
+  const loadEmails = useCallback(async () => {
     setEmailsLoading(true);
     try {
       const qs = showArchived ? '?archived=1' : '';
@@ -111,12 +111,12 @@ export default function ConsultantMiaEmailPage() {
       setEmailsLoading(false);
       setLoading(false);
     }
-  };
+  }, [authHeaders, showArchived]);
 
   useEffect(() => {
     if (!user?.token) return;
     loadEmails();
-  }, [user, showArchived]);
+  }, [user, loadEmails]);
 
   // Derivo caselle client-side
   useEffect(() => {

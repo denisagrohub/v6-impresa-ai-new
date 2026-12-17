@@ -65,7 +65,7 @@ export default function ClientJourney({ level, onComplete, draftId }: ClientJour
                 console.error('Errore caricamento draft:', e);
             }
         }
-    }, []);
+    }, [level, draftId]);
 
     // DRAFT SAVING AUTOMATICO - Salvataggio
     useEffect(() => {
@@ -81,7 +81,7 @@ export default function ClientJourney({ level, onComplete, draftId }: ClientJour
             setTimeout(() => setDraftSaved(false), 2000);
         }, 1000);
         return () => clearTimeout(timeout);
-    }, [formData, tipoRichiedente, complessitaProgetto, step]);
+    }, [level, draftId, formData, tipoRichiedente, complessitaProgetto, step]);
 
     // PRICING ENGINE L3
     useEffect(() => {

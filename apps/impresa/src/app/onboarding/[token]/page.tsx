@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { CheckCircle, AlertCircle, Loader2, FileText, Lock } from "lucide-react";
 
@@ -21,11 +21,7 @@ export default function OnboardingPage() {
         acceptedTerms: false
     });
 
-    useEffect(() => {
-        verifyToken();
-    }, [token]);
-
-    const verifyToken = async () => {
+    const verifyToken = useCallback(async () => {
         try {
             const res = await fetch(`/api/onboarding/verify?token=${token}`);
             const data = await res.json();
@@ -40,7 +36,11 @@ export default function OnboardingPage() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [token]);
+
+    useEffect(() => {
+        verifyToken();
+    }, [verifyToken]);
 
     const handleSubmit = async () => {
         if (formData.password !== formData.confirmPassword) {

@@ -8,7 +8,7 @@
 // - ADDENDUM: description è condivisa. Il contesto V6 (progetto,
 //   deal, DISC) è solo nel modal, mai in ICS o link Google.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Loader2, AlertCircle, Clock } from 'lucide-react';
 import AppointmentForm from './AppointmentForm';
 
@@ -110,7 +110,7 @@ export default function AppointmentsPage() {
   const monday = useMemo(() => mondayOf(weekOffset), [weekOffset]);
   const sunday = useMemo(() => { const d = new Date(monday); d.setDate(monday.getDate() + 6); return d; }, [monday]);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
       const r = await fetch(
@@ -126,9 +126,9 @@ export default function AppointmentsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [monday, sunday]);
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [weekOffset]);
+  useEffect(() => { load(); }, [load]);
 
   // Raggruppa per giorno (index 0=lun ... 6=dom)
   const byDay = useMemo(() => {

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Search, LayoutDashboard, Clock, Euro, AlertTriangle, LogOut, Mail, RefreshCw, Handshake, Building2, Reply, ReplyAll, Forward, Send, FolderOpen, Calendar, FileText, PlusCircle, Eye, Check, X, Loader2, Trash2, Plus, Archive, ArchiveRestore, PenTool, ArrowRight, FileCheck2, BookOpen } from "lucide-react";
@@ -78,7 +78,7 @@ export default function ConsultantDashboard() {
     const [newRichiesta, setNewRichiesta] = useState({ leadId: '', tipo: 'assegnami', motivo: '' });
     const [creatingRichiesta, setCreatingRichiesta] = useState(false);
 
-    async function loadProjects() {
+    const loadProjects = useCallback(async () => {
         if (!user?.token) return;
         setProjectsLoading(true);
         try {
@@ -94,9 +94,9 @@ export default function ConsultantDashboard() {
         } finally {
             setProjectsLoading(false);
         }
-    }
+    }, [user, showAllConsultants]);
 
-    async function loadRichieste() {
+    const loadRichieste = useCallback(async () => {
         if (!user?.token) return;
         setRichiesteLoading(true);
         setRichiesteError(null);
@@ -113,7 +113,7 @@ export default function ConsultantDashboard() {
         } finally {
             setRichiesteLoading(false);
         }
-    }
+    }, [user]);
 
     async function handleCreateRichiesta(e: React.FormEvent) {
         e.preventDefault();
@@ -190,53 +190,6 @@ export default function ConsultantDashboard() {
         }
     }, [user]);
 
-    useEffect(() => {
-        if (activeTab === 'calendario' && user?.clientId) {
-            loadCalendarEvents();
-        }
-    }, [activeTab, user, currentMonth, currentYear]);
-
-    useEffect(() => {
-        if (activeTab === 'progetti' && user?.token) {
-            loadProjects();
-        }
-    }, [activeTab, user, showAllConsultants]);
-
-    useEffect(() => {
-        if (activeTab === 'richieste' && user?.token) {
-            loadRichieste();
-        }
-    }, [activeTab, user]);
-
-    useEffect(() => {
-        if (activeTab === 'email' && user?.token) { loadEmails(); loadUnread(); }
-    }, [activeTab, user, emailArchivedView]);
-
-    // 22/09/2026: autorefresh lista email ogni 60s quando la tab e' attiva
-    useEffect(() => {
-        if (activeTab !== 'email' || !user?.token) return;
-        const t = setInterval(() => { loadEmails(); loadUnread(); }, 60000);
-        return () => clearInterval(t);
-    }, [activeTab, user, emailArchivedView]);
-
-    // 22/09/2026: badge email sul menu, indipendente dalla tab attiva
-    useEffect(() => {
-        if (!user?.token) return;
-        loadUnread();
-        const t = setInterval(loadUnread, 60000);
-        return () => clearInterval(t);
-    }, [user]);
-
-    useEffect(() => {
-        if (activeTab === 'pagamenti' && user?.token) loadPayments();
-        if (activeTab === 'profilo' && user?.token) loadFiscalData();
-    }, [activeTab, user]);
-
-    useEffect(() => {
-        if (activeTab === 'partner' && user?.token) loadPartnerProjects();
-        if (activeTab === 'firme' && user?.token) loadSignRequests();
-    }, [activeTab, user]);
-
     // 30/09/2026: carica overview KPI aggregati (una fetch, tutti i numeri).
     useEffect(() => {
         if (!user?.token) return;
@@ -257,7 +210,7 @@ export default function ConsultantDashboard() {
     }, [user]);
 
 
-    const loadCalendarEvents = async () => {
+    const loadCalendarEvents = useCallback(async () => {
         try {
             const startDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-01`;
             const endDate = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-31`;
@@ -267,7 +220,7 @@ export default function ConsultantDashboard() {
         } catch (error) {
             console.error('Errore caricamento calendario:', error);
         }
-    };
+    }, [user, currentMonth, currentYear]);
 
     // 21/09/2026: apri composer reply/forward
     const openComposer = async (emailId: number, mode: 'reply' | 'replyAll' | 'forward') => {
@@ -451,7 +404,7 @@ export default function ConsultantDashboard() {
         return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
     })();
 
-    const loadEmails = async () => {  // 22/09/2026: dipende da emailArchivedView
+    const loadEmails = useCallback(async () => {  // 22/09/2026: dipende da emailArchivedView
         if (!user?.token) return;
         setEmailsLoading(true);
         try {
@@ -467,10 +420,10 @@ export default function ConsultantDashboard() {
         } finally {
             setEmailsLoading(false);
         }
-    };
+        }, [user, emailArchivedView]);
 
     // 22/09/2026: carica il numero di email non lette
-    const loadUnread = async () => {
+    const loadUnread = useCallback(async () => {
         if (!user?.token) return;
         try {
             const res = await fetch('/api/consultant/emails/unread-count', {
@@ -479,11 +432,11 @@ export default function ConsultantDashboard() {
             const d = await res.json();
             setUnreadCount(d.unread || 0);
         } catch { /* best effort */ }
-    };
+        }, [user]);
 
     // 21/09/2026: compensi calcolati dallo split V6 dei progetti
     // 23/09/2026: profilo fiscale consulente
-    const loadFiscalData = async () => {
+    const loadFiscalData = useCallback(async () => {
         if (!user?.token) return;
         try {
             const res = await fetch('/api/consultant/me/fiscal-data', {
@@ -501,7 +454,7 @@ export default function ConsultantDashboard() {
                 email_mode: d.email_mode || 'personal',
             });
         } catch { /* best effort */ }
-    };
+        }, [user]);
 
     const saveFiscalData = async () => {
         if (!user?.token) return;
@@ -525,7 +478,7 @@ export default function ConsultantDashboard() {
         } finally { setFiscalSaving(false); }
     };
 
-    const loadPayments = async () => {
+    const loadPayments = useCallback(async () => {
         if (!user?.token) return;
         setPaymentsLoading(true);
         try {
@@ -541,10 +494,10 @@ export default function ConsultantDashboard() {
         } finally {
             setPaymentsLoading(false);
         }
-    };
+        }, [user]);
 
     // 21/09/2026: progetti partner (tracking.relation)
-    const loadPartnerProjects = async () => {
+    const loadPartnerProjects = useCallback(async () => {
         if (!user?.token) return;
         setPartnerProjectsLoading(true);
         try {
@@ -560,9 +513,26 @@ export default function ConsultantDashboard() {
         } finally {
             setPartnerProjectsLoading(false);
         }
-    };
+        }, [user]);
 
-    const loadSignRequests = async () => {
+    // 30/09/2026 (Step B): carica checklist deal (vista per deal).
+    const loadDealChecklists = useCallback(async () => {
+        if (!user?.token) return;
+        setDealChecklistsLoading(true);
+        try {
+            const res = await fetch('/api/consultant/deal-checklists', {
+                headers: { Authorization: `JWT ${user.token}` },
+            });
+            const data = await res.json();
+            setDealChecklists(data.deals || []);
+        } catch {
+            setDealChecklists([]);
+        } finally {
+            setDealChecklistsLoading(false);
+        }
+    }, [user]);
+
+    const loadSignRequests = useCallback(async () => {
         if (!user?.token) return;
         setSignLoading(true);
         try {
@@ -579,24 +549,54 @@ export default function ConsultantDashboard() {
             setSignLoading(false);
         }
         loadDealChecklists();
-    };
+        }, [user, loadDealChecklists]);
 
-    // 30/09/2026 (Step B): carica checklist deal (vista per deal).
-    const loadDealChecklists = async () => {
-        if (!user?.token) return;
-        setDealChecklistsLoading(true);
-        try {
-            const res = await fetch('/api/consultant/deal-checklists', {
-                headers: { Authorization: `JWT ${user.token}` },
-            });
-            const data = await res.json();
-            setDealChecklists(data.deals || []);
-        } catch {
-            setDealChecklists([]);
-        } finally {
-            setDealChecklistsLoading(false);
+    useEffect(() => {
+        if (activeTab === 'calendario' && user?.clientId) {
+            loadCalendarEvents();
         }
-    };
+    }, [activeTab, user, currentMonth, currentYear, loadCalendarEvents]);
+
+    useEffect(() => {
+        if (activeTab === 'progetti' && user?.token) {
+            loadProjects();
+        }
+    }, [activeTab, user, showAllConsultants, loadProjects]);
+
+    useEffect(() => {
+        if (activeTab === 'richieste' && user?.token) {
+            loadRichieste();
+        }
+    }, [activeTab, user, loadRichieste]);
+
+    useEffect(() => {
+        if (activeTab === 'email' && user?.token) { loadEmails(); loadUnread(); }
+    }, [activeTab, user, emailArchivedView, loadEmails, loadUnread]);
+
+    // 22/09/2026: autorefresh lista email ogni 60s quando la tab e' attiva
+    useEffect(() => {
+        if (activeTab !== 'email' || !user?.token) return;
+        const t = setInterval(() => { loadEmails(); loadUnread(); }, 60000);
+        return () => clearInterval(t);
+    }, [activeTab, user, emailArchivedView, loadEmails, loadUnread]);
+
+    // 22/09/2026: badge email sul menu, indipendente dalla tab attiva
+    useEffect(() => {
+        if (!user?.token) return;
+        loadUnread();
+        const t = setInterval(loadUnread, 60000);
+        return () => clearInterval(t);
+    }, [user, loadUnread]);
+
+    useEffect(() => {
+        if (activeTab === 'pagamenti' && user?.token) loadPayments();
+        if (activeTab === 'profilo' && user?.token) loadFiscalData();
+    }, [activeTab, user, loadPayments, loadFiscalData]);
+
+    useEffect(() => {
+        if (activeTab === 'partner' && user?.token) loadPartnerProjects();
+        if (activeTab === 'firme' && user?.token) loadSignRequests();
+    }, [activeTab, user, loadPartnerProjects, loadSignRequests]);
 
     const handleLogout = () => {
         localStorage.removeItem("pi_session");

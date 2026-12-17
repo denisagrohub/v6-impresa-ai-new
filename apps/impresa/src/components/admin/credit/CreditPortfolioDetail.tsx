@@ -2,7 +2,7 @@
 
 // 05/10/2026 (C-crediti-1c): dettaglio portfolio + edit righe.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Loader2, AlertCircle, RefreshCw, CheckCircle2, ArrowLeft, RotateCw } from 'lucide-react';
 import Link from 'next/link';
 import AttributionWizardModal from './AttributionWizardModal';
@@ -103,7 +103,7 @@ export default function CreditPortfolioDetail({ portfolioId }: { portfolioId: st
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState<'confirm' | 'edit'>('confirm');
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
       const r = await fetch(`/api/admin/credit-portfolios/${portfolioId}`, { headers: authHeaders() });
@@ -122,9 +122,9 @@ export default function CreditPortfolioDetail({ portfolioId }: { portfolioId: st
     } finally {
       setLoading(false);
     }
-  }
+  }, [portfolioId]);
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [portfolioId]);
+  useEffect(() => { load(); }, [load]);
 
   async function action(name: 'reprocess' | 'confirm') {
     setBusy(true); setNotice(null); setError(null);

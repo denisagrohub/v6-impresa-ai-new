@@ -4,7 +4,7 @@
 // crediti fiscali (cassetti AdE). Click su riga → dettaglio.
 // Filtro per state. Ricarica manuale.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Loader2, AlertCircle, RefreshCw, FolderOpen, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 
@@ -56,7 +56,7 @@ export default function CreditPortfoliosPage() {
   const [error, setError] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<string>('');
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
       const qs = stateFilter ? `?state=${stateFilter}` : '';
@@ -69,9 +69,9 @@ export default function CreditPortfoliosPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [stateFilter]);
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [stateFilter]);
+  useEffect(() => { load(); }, [load]);
 
   return (
     <div className="p-6 max-w-6xl mx-auto">

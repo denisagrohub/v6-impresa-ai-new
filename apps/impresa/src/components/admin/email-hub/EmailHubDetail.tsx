@@ -66,7 +66,7 @@ export default function EmailHubDetail({ messageId, authHeaders, onClose, onRepl
       }
     })();
     return () => { cancelled = true; };
-  }, [messageId, reloadKey]);
+  }, [messageId, reloadKey, authHeaders]);
 
   // Mark-read automatico alla apertura
   useEffect(() => {
@@ -74,7 +74,7 @@ export default function EmailHubDetail({ messageId, authHeaders, onClose, onRepl
     fetch(`/api/admin/email-hub/messages/${messageId}/mark-read`, {
       method: 'POST', headers: authHeaders(),
     }).catch(() => {});
-  }, [messageId]);
+  }, [messageId, authHeaders]);
 
   if (!messageId) {
     return (
