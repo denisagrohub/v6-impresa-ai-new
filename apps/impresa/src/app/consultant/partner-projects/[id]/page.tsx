@@ -2,10 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
-import {
-    ArrowLeft, Loader2, AlertCircle, Building2, User, Mail, Phone, X,
-    Target as TargetIcon, FileText, TrendingUp, RefreshCw, Users,
-} from "lucide-react";
+import { ArrowLeft, Loader2, AlertCircle, Building2, User, Mail, Phone, X, FileText, RefreshCw } from "lucide-react";
 import KpiDashboard from "@/components/admin/kpi/KpiDashboard";
 import CopertinaConsultant from "@/components/consultant/CopertinaConsultant";
 
@@ -358,7 +355,7 @@ export default function PartnerProjectDetail() {
                                         ) : mySplit.rejected_at ? (
                                             <div className="rounded-lg bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-800">
                                                 ✗ Split rifiutato il {new Date(mySplit.rejected_at).toLocaleString('it-IT')}
-                                                {mySplit.rejected_reason && <p className="mt-1 text-xs italic">"{mySplit.rejected_reason}"</p>}
+                                                {mySplit.rejected_reason && <p className="mt-1 text-xs italic">&quot;{mySplit.rejected_reason}&quot;</p>}
                                             </div>
                                         ) : mySplit.accepted_at ? (
                                             <div className="rounded-lg bg-blue-50 border border-blue-100 px-4 py-3 text-sm text-blue-800">

@@ -310,7 +310,7 @@ export default function RelationScoutingPanel({
                 <div className="text-center py-8 text-gray-400 text-xs">
                   <Bot size={24} className="mx-auto mb-2 text-gray-300" />
                   Nessuno scouting automatico ancora eseguito.
-                  <br />Compila il charter e clicca "Riscouta".
+                  <br />Compila il charter e clicca &quot;Riscouta&quot;.
                 </div>
               )}
             </div>

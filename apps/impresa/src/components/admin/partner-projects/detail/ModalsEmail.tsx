@@ -130,7 +130,7 @@ export function ModalsEmail({ state, data, callbacks }: Props) {
                         </select>
                         {state.linkedEventId && (
                             <div className="text-[10px] text-emerald-700 mt-1">
-                                ✓ L'email sarà registrata come evento figlio del tavolo selezionato
+                                ✓ L&apos;email sarà registrata come evento figlio del tavolo selezionato
                             </div>
                         )}
                     </div>

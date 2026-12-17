@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Loader2, ArrowLeft, Send, Mail, Clock, Archive, AlertCircle } from "lucide-react";
+import { Loader2, ArrowLeft, Send, Mail, Clock, Archive } from "lucide-react";
 
 export default function LeadRecoveryPage() {
     const router = useRouter();

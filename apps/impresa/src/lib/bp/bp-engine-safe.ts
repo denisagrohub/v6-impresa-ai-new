@@ -25,13 +25,13 @@ export class BPSafeEngine {
     };
   }
 
-  private async loadKBContext(data: BPData): Promise<any> {
+  private async loadKBContext(_data: BPData): Promise<any> {
     const kb = await kbManager.loadPlain('layout-rules');
     const psychology = await kbManager.loadEncrypted('psychology-DISC');
     return { ...kb, psychology };
   }
 
-  private buildSafePrompts(data: BPData, kbContext: any): Record<string, string> {
+  private buildSafePrompts(data: BPData, _kbContext: any): Record<string, string> {
     const audienceMap: Record<string, string> = {
       bank: 'formale, con enfasi su garanzie e flussi di cassa',
       investor: 'persuasivo, con enfasi su crescita e exit strategy',
@@ -207,7 +207,7 @@ export class BPSafeEngine {
   private sanitizeContent(content: string, sectionType: string): string {
     if (sectionType === 'marketAnalysis') {
       // Rimuovi pattern di numeri inventati (es. "€15M", "12%", "5.2M")
-      content = content.replace(/\€?\d+(\.\d+)?[M%]?/g, (match) => {
+      content = content.replace(/\€?\d+(\.\d+)?[M%]?/g, (_match) => {
         // Se sembra un numero inventato, sostituisci con placeholder
         return '[DATI DA VERIFICARE]';
       });

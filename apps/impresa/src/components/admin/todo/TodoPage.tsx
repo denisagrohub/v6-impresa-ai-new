@@ -145,7 +145,7 @@ export default function TodoPage() {
     items: ConflictItem[];
     onConfirm: () => void;
   } | null>(null);
-  const [checkingConflict, setCheckingConflict] = useState(false);
+  const [_checkingConflict, setCheckingConflict] = useState(false);
 
   // Ritorna lista conflitti (vuota se nessuno o errore). Non bloccante.
   const fetchConflicts = useCallback(

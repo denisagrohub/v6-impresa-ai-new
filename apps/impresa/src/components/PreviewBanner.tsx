@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { X, ArrowLeft, Eye } from "lucide-react";
+import { ArrowLeft, Eye } from "lucide-react";
 
 export default function PreviewBanner() {
     const [show, setShow] = useState(false);
@@ -33,7 +33,7 @@ export default function PreviewBanner() {
                         className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-orange-600 font-semibold text-sm hover:bg-orange-50 transition-colors"
                     >
                         <ArrowLeft size={16} />
-                        Torna all'Admin
+                        Torna all&apos;Admin
                     </Link>
                 </div>
             </div>

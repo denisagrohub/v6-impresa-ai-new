@@ -20,7 +20,7 @@ function loadData() {
 export async function GET(request: NextRequest) {
     try {
         const { searchParams } = new URL(request.url);
-        const consultantId = searchParams.get('consultantId');
+        const _consultantId = searchParams.get('consultantId');
         const startDate = searchParams.get('startDate');
         const endDate = searchParams.get('endDate');
         const brand = searchParams.get('brand');

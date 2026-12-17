@@ -160,8 +160,8 @@ export class SixthManSystem {
     if (!review) return {} as any;
 
     const summary: any = {};
-    const roles: ReviewerRole[] = ['ai', 'junior', 'senior', 'specialist', 'external', 'client'];
-    let remainingErrors = review.totalErrors;
+    const _roles: ReviewerRole[] = ['ai', 'junior', 'senior', 'specialist', 'external', 'client'];
+    const _remainingErrors = review.totalErrors;
 
     // Simula il numero di errori trovati da ogni revisore
     // In realtà, questi vengono registrati durante la revisione

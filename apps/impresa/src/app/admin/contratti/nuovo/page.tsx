@@ -2,10 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import {
-  ArrowLeft, ArrowRight, FileSignature, AlertCircle, Loader2,
-  CheckCircle2, Code2, Users, Building2
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, FileSignature, AlertCircle, Loader2, CheckCircle2, Code2, Users } from "lucide-react";
 
 type Template = { id: number; code: string; name: string; category: string | null };
 type Project = { id: number; name: string };

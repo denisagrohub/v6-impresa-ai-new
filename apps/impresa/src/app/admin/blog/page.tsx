@@ -60,7 +60,7 @@ export default function AdminBlogPage() {
 
                 {posts.length === 0 ? (
                     <div className="bg-white rounded-2xl border border-gray-100 p-10 text-center text-gray-500">
-                        Nessun articolo. Crea il primo cliccando "Nuovo articolo".
+                        Nessun articolo. Crea il primo cliccando &quot;Nuovo articolo&quot;.
                     </div>
                 ) : (
                     <div className="space-y-2">

@@ -13,7 +13,7 @@ export default function DocumentWatermark({
     clientName,
     consultantName,
     projectId,
-    documentId
+
 }: DocumentWatermarkProps) {
     const [timestamp, setTimestamp] = useState(new Date());
 

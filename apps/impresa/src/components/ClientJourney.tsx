@@ -2,10 +2,7 @@
 import { calcolaPrezzoL3, type PricingInput } from '@/lib/pricing-engine';
 import { calcolaLeadScore } from '@/lib/lead-scoring';
 import { useState, useEffect } from "react";
-import {
-    ArrowRight, ArrowLeft, CheckCircle2, TrendingUp, Shield,
-    FileText, Calendar, Download, Save, Clock
-} from "lucide-react";
+import { ArrowRight, ArrowLeft, CheckCircle2, TrendingUp, Shield, FileText, Calendar, Download, Save } from "lucide-react";
 
 interface ClientJourneyProps {
     level: 'L1' | 'L2' | 'L3';
@@ -393,7 +390,7 @@ useEffect(() => {
                                     €{stimaL3.toLocaleString()} - €{stimaMaxL3.toLocaleString()}
                                 </div>
                                 <p className="text-xs text-gray-400 mb-3">
-                                    Basato sull'importo dell'operazione richiesta e sulla complessità del progetto.
+                                    Basato sull&apos;importo dell&apos;operazione richiesta e sulla complessità del progetto.
                                 </p>
                                 <div className="bg-white/10 rounded-lg p-3 text-xs space-y-1">
                                     <div className="flex justify-between">
@@ -438,11 +435,11 @@ useEffect(() => {
                             <div className="p-6 max-h-96 overflow-y-auto text-sm text-gray-700 space-y-3">
                                 <h3 className="font-bold text-[#1a2744] text-base">NON-DISCLOSURE AGREEMENT</h3>
                                 <p><strong>Data:</strong> {new Date().toLocaleDateString('it-IT')}</p>
-                                <p><strong>Tra:</strong> Progetto Impresa S.r.l. (di seguito "Consulente") e {formData.azienda || '[Ragione Sociale]'} (di seguito "Cliente").</p>
+                                <p><strong>Tra:</strong> Progetto Impresa S.r.l. (di seguito &quot;Consulente&quot;) e {formData.azienda || '[Ragione Sociale]'} (di seguito &quot;Cliente&quot;).</p>
                                 <p><strong>1. Oggetto:</strong> Le parti si impegnano a mantenere strettamente riservate tutte le informazioni scambiate nel contesto della presente consulenza.</p>
-                                <p><strong>2. Durata:</strong> L'obbligo di riservatezza ha durata di 5 (cinque) anni dalla data di sottoscrizione.</p>
+                                <p><strong>2. Durata:</strong> L&apos;obbligo di riservatezza ha durata di 5 (cinque) anni dalla data di sottoscrizione.</p>
                                 <p><strong>3. Eccezioni:</strong> Non sono considerate confidenziali le informazioni già di pubblico dominio.</p>
-                                <p><strong>4. Utilizzo:</strong> Le informazioni confidenziali potranno essere utilizzate esclusivamente per valutare e realizzare l'operazione oggetto della consulenza.</p>
+                                <p><strong>4. Utilizzo:</strong> Le informazioni confidenziali potranno essere utilizzate esclusivamente per valutare e realizzare l&apos;operazione oggetto della consulenza.</p>
                                 <p><strong>5. Legge applicabile:</strong> Il presente accordo è regolato dalla legge italiana. Per qualsiasi controversia sarà competente il Foro di Milano.</p>
                             </div>
                         </div>
@@ -460,7 +457,7 @@ useEffect(() => {
                                 <input type="checkbox" checked={formData.accettaNDA} onChange={(e) => updateField('accettaNDA', e.target.checked)}
                                     className="w-5 h-5 mt-0.5 text-orange-500 rounded border-gray-300 focus:ring-orange-500" />
                                 <div>
-                                    <span className="font-medium text-[#1a2744] block">Accetto i termini dell'NDA</span>
+                                    <span className="font-medium text-[#1a2744] block">Accetto i termini dell&apos;NDA</span>
                                     <span className="text-sm text-gray-500">Mi impegno a rispettare gli obblighi di riservatezza</span>
                                 </div>
                             </label>
@@ -493,7 +490,7 @@ useEffect(() => {
                                             <span className="font-bold text-orange-600">€750</span>
                                         </div>
                                         <p className="text-xs text-gray-600 pt-2">
-                                            Consegna in 48h dall'acconto. Il saldo è dovuto alla consegna del Business Plan.
+                                            Consegna in 48h dall&apos;acconto. Il saldo è dovuto alla consegna del Business Plan.
                                         </p>
                                     </>
                                 )}
@@ -597,7 +594,7 @@ useEffect(() => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-3">Scegli il giorno e l'orario</label>
+                                    <label className="block text-sm font-medium text-gray-700 mb-3">Scegli il giorno e l&apos;orario</label>
                                     <div className="grid grid-cols-3 gap-3">
                                         {['Lun 15 Lug - 10:00', 'Lun 15 Lug - 15:00', 'Mar 16 Lug - 09:30', 'Mar 16 Lug - 14:00', 'Mer 17 Lug - 11:00', 'Mer 17 Lug - 16:30'].map((slot) => (
                                             <button

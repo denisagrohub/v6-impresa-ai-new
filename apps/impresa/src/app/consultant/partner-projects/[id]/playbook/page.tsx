@@ -14,7 +14,7 @@ export default function PlaybookPage() {
     const [data, setData] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [exporting, setExporting] = useState(false);
+    const [_exporting, setExporting] = useState(false);
     const [showSendModal, setShowSendModal] = useState(false);
     const [showLetterModal, setShowLetterModal] = useState(false);
 
@@ -37,7 +37,7 @@ export default function PlaybookPage() {
 
     if (loading) return <div className="min-h-screen flex items-center justify-center"><Loader2 size={32} className="animate-spin text-blue-600" /></div>;
 
-    const handleExportPdf = async () => {
+    const _handleExportPdf = async () => {
         if (!user?.token) return;
         setExporting(true);
         try {
@@ -250,7 +250,7 @@ export default function PlaybookPage() {
                         )}
 
                         <footer className="mt-12 pt-6 border-t border-gray-200 text-xs text-gray-400 print:mt-4">
-                            V6 Impresa AI · Playbook riservato ai consulenti · Non condividere all'esterno
+                            V6 Impresa AI · Playbook riservato ai consulenti · Non condividere all&apos;esterno
                         </footer>
                     </article>
                 )}

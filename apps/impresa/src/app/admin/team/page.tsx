@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Loader2, ArrowLeft, Plus, Ticket, ChevronDown, ChevronUp, Copy, Pencil, Users, Settings } from "lucide-react";
+import { Loader2, ArrowLeft, Plus, Ticket, ChevronDown, ChevronUp, Copy, Pencil, Users } from "lucide-react";
 
 interface Consultant {
     id: number;

@@ -54,7 +54,7 @@ type EmailLog = {
   date: string;
 };
 
-type Note = { title: string; body: string; note_type: string };
+type _Note = { title: string; body: string; note_type: string };
 
 type Props = {
   data: {

@@ -112,7 +112,7 @@ export default function PricingSettingsPage() {
                                     className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
                                 />
                                 <p className="text-xs text-gray-500 mt-1">
-                                    Percentuale sull'importo dell'operazione richiesta (es. 1.5% = 0.015)
+                                    Percentuale sull&apos;importo dell&apos;operazione richiesta (es. 1.5% = 0.015)
                                 </p>
                             </div>
 

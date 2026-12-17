@@ -49,7 +49,7 @@ const ICON_MAP: Record<string, any> = {
   candidacy_new: UserPlus,
 };
 
-export default function ActionToday({ nextActions, onRefresh }: Props) {
+export default function ActionToday({ nextActions, }: Props) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [showAll, setShowAll] = useState(false);
 

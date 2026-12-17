@@ -2,7 +2,7 @@
 // INTERVIEW LOADER - Carica l'intervista dalle KB
 // ================================================================
 
-import { kbManager } from '@/lib/kb/kb-manager';
+ '@/lib/kb/kb-manager';
 import fs from 'fs/promises';
 import path from 'path';
 

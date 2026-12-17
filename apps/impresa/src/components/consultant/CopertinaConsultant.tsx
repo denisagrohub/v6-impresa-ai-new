@@ -31,7 +31,7 @@ interface Props {
   onOpenTarget?: (id: number, name: string) => void;
 }
 
-export default function CopertinaConsultant({ projectId, projectName, userToken, onOpenTarget }: Props) {
+export default function CopertinaConsultant({ projectId, userToken, onOpenTarget }: Props) {
   const [loading, setLoading] = useState(true);
   const [partners, setPartners] = useState<Partner[]>([]);
   const [targets, setTargets] = useState<TargetNode[]>([]);

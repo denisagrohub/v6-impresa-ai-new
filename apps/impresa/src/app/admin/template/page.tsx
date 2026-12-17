@@ -2,12 +2,7 @@
 import { useEffect, useState } from "react";
 import AdminLayout from "@/components/admin/layout/AdminLayout";
 import Link from "next/link";
-import {
-  LayoutDashboard, FolderKanban, Users, Settings, LogOut,
-  CheckCircle2, Mail, Calculator, Landmark, FileText, Palette, Target,
-  AlertTriangle, Brain, Shield, Package, UserCog, Phone, PenTool,
-  Search, RefreshCw, AlertCircle, Code2, ExternalLink
-} from "lucide-react";
+import { CheckCircle2, PenTool, Search, AlertCircle, Code2 } from "lucide-react";
 
 type Template = {
   id: number;

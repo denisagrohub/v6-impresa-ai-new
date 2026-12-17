@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Loader2, ArrowLeft, Save, Calculator, TrendingUp, Users, Building2 } from "lucide-react";
+import { Loader2, ArrowLeft, Save, Calculator, Users, Building2 } from "lucide-react";
 
 type Level = 'L1' | 'L2' | 'L3';
 
@@ -97,7 +97,7 @@ export default function CommissionSettingsPage() {
                             <ArrowLeft size={16} /> Torna alla dashboard
                         </Link>
                         <h1 className="text-3xl font-bold text-[#1a2744]">Motore Provvigioni & Margini</h1>
-                        <p className="text-gray-500">Configura le regole e simula l'impatto economico in tempo reale</p>
+                        <p className="text-gray-500">Configura le regole e simula l&apos;impatto economico in tempo reale</p>
                     </div>
                     <button
                         onClick={handleSave}
@@ -241,7 +241,7 @@ export default function CommissionSettingsPage() {
                             </div>
 
                             <div className="mt-6 p-3 bg-white/10 rounded-lg text-xs text-gray-300">
-                                <strong className="text-orange-400">💡 Nota:</strong> Se il margine scende sotto il 30%, il sistema ti avvisa. Modifica i parametri a sinistra per vedere l'impatto in tempo reale.
+                                <strong className="text-orange-400">💡 Nota:</strong> Se il margine scende sotto il 30%, il sistema ti avvisa. Modifica i parametri a sinistra per vedere l&apos;impatto in tempo reale.
                             </div>
                         </div>
                     </div>

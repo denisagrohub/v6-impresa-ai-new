@@ -58,7 +58,7 @@ export function emptyAction() {
 }
 
 let _actions = seed();
-const listeners = new Set<Function>();
+const listeners = new Set<(actions: any[]) => void>();
 
 function seed() {
   const now = new Date().toISOString();
@@ -98,7 +98,7 @@ function seed() {
 
 export const actionsStore = {
   getAll: () => [..._actions],
-  subscribe(fn: Function) { listeners.add(fn); return () => listeners.delete(fn); },
+  subscribe(fn: (actions: any[]) => void) { listeners.add(fn); return () => listeners.delete(fn); },
   emit() { listeners.forEach((fn) => fn([..._actions])); },
   upsert(action: any) {
     const i = _actions.findIndex((a) => a.id === action.id);

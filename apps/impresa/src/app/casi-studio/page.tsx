@@ -1,7 +1,7 @@
 import type { Route } from 'next';
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, TrendingUp, Building2, Briefcase, Landmark } from "lucide-react";
+import { ArrowRight, Building2, Briefcase, Landmark } from "lucide-react";
 
 export const metadata: Metadata = {
     title: "Casi Studio",

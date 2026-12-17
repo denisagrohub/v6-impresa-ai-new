@@ -1,4 +1,4 @@
-import { BPData, BPGenerationResult, BPSection, AudienceType, PackageLevel, PackageId } from './types';
+import { BPData, BPGenerationResult, BPSection, AudienceType, PackageId } from './types';
 import { kbManager } from '@/lib/kb/kb-manager';
 import { aiOrchestrator } from '@/ai/orchestrator';
 
@@ -32,13 +32,13 @@ export class BPEngine {
     };
   }
 
-  private async loadKBContext(data: BPData): Promise<any> {
+  private async loadKBContext(_data: BPData): Promise<any> {
     const kb = await kbManager.loadPlain('layout-rules');
     const psychology = await kbManager.loadEncrypted('psychology-DISC');
     return { ...kb, psychology };
   }
 
-  private buildPrompts(data: BPData, kbContext: any): Record<string, string> {
+  private buildPrompts(data: BPData, _kbContext: any): Record<string, string> {
     const audienceMap: Record<AudienceType, string> = {
       bank: 'formale, con enfasi su garanzie e flussi di cassa',
       investor: 'persuasivo, con enfasi su crescita e exit strategy',

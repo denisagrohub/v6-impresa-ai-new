@@ -2,10 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import {
-    Loader2, ArrowLeft, AlertTriangle, Euro, Users,
-    CheckCircle2, Clock, XCircle, RefreshCw, Edit3
-} from "lucide-react";
+import { Loader2, ArrowLeft, AlertTriangle, Euro, Users, CheckCircle2, XCircle, RefreshCw, Edit3 } from "lucide-react";
 
 export default function AdminRequestsPage() {
     const router = useRouter();

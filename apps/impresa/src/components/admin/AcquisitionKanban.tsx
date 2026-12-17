@@ -16,7 +16,7 @@ interface Lead {
 }
 interface RootProject { id: number; name: string; }
 
-export default function AcquisitionKanban({ relationId, relationName }: {
+export default function AcquisitionKanban({ relationId, }: {
   relationId: number; relationName: string;
 }) {
   const [columns, setColumns] = useState<Column[]>([]);
@@ -369,7 +369,7 @@ export default function AcquisitionKanban({ relationId, relationName }: {
       {moveOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setMoveOpen(null)}>
           <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-bold mb-1">Sposta "{moveOpen.partnerName}"</h3>
+            <h3 className="text-sm font-bold mb-1">Sposta &quot;{moveOpen.partnerName}&quot;</h3>
             <p className="text-[11px] text-gray-500 mb-3">
               Scegli un altro progetto root:
             </p>

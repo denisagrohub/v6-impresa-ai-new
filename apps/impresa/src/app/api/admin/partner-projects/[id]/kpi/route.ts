@@ -44,8 +44,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     const stageIds = targetsAll
       .map((c: any) => Array.isArray(c.stage_id) ? c.stage_id[0] : null)
       .filter((x: any) => x != null);
-    let wonStageIds = new Set<number>();
-    let stageInfo: Record<number, { name: string; is_won: boolean; is_lost: boolean; sequence: number }> = {};
+    const wonStageIds = new Set<number>();
+    const stageInfo: Record<number, { name: string; is_won: boolean; is_lost: boolean; sequence: number }> = {};
     if (stageIds.length) {
       const stages = await odoo.execute('erpv6.acquisition.stage', 'search_read', [
         [['id', 'in', stageIds]],

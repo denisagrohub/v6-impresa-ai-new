@@ -11,7 +11,6 @@
 // Props raggruppate in state/data/callbacks (pattern C1.e).
 // ═══════════════════════════════════════════════════════════════════
 
-// @ts-nocheck
 // (file auto-generato da estrazione C1.g.2, tipizzazione in C1.h cleanup)
 
 'use client';
@@ -42,14 +41,14 @@ export function ModalsCall({ state, data, callbacks }: Props) {
                 <div>
                     <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1.5">Invita Parti</label>
                     <div className="space-y-1 max-h-32 overflow-y-auto border border-gray-100 rounded p-2">
-                        {data.partners.map((p) => (
+                        {data.partners.map((p: any) => (
                             <label key={p.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-gray-50 rounded p-1">
                                 <input
                                     type="checkbox"
                                     checked={state.callSelectedPartners.includes(p.id)}
                                     onChange={() =>
-                                        callbacks.setCallSelectedPartners((prev) =>
-                                            prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]
+                                        callbacks.setCallSelectedPartners((prev: any) =>
+                                            prev.includes(p.id) ? prev.filter((x: any) => x !== p.id) : [...prev, p.id]
                                         )
                                     }
                                     className="accent-emerald-600"
@@ -87,10 +86,10 @@ export function ModalsCall({ state, data, callbacks }: Props) {
             <h3 className="text-sm font-bold text-[#0f172a]">
                 {state.briefType === 'brief' ? '📋 Compila Brief' : '🔍 Compila Debrief'}
             </h3>
-            <input type="text" placeholder={state.briefType === 'brief' ? 'Obiettivo del progetto' : 'Esito principale'} value={state.briefData.objective} onChange={(e) => callbacks.setBriefData((prev) => ({ ...prev, objective: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-gray-200 text-xs" />
-            <input type="text" placeholder={state.briefType === 'brief' ? 'Target audience' : 'Punti di attenzione emersi'} value={state.briefData.targetAudience} onChange={(e) => callbacks.setBriefData((prev) => ({ ...prev, targetAudience: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-gray-200 text-xs" />
-            <textarea placeholder={state.briefType === 'brief' ? 'Deliverables chiave' : 'Azioni correttive / follow-up'} value={state.briefData.keyDeliverables} onChange={(e) => callbacks.setBriefData((prev) => ({ ...prev, keyDeliverables: e.target.value }))} rows={3} className="w-full px-3 py-1.5 rounded border border-gray-200 text-xs resize-y" />
-            <textarea placeholder="Rischi / Note" value={state.briefData.risksOrNotes} onChange={(e) => callbacks.setBriefData((prev) => ({ ...prev, risksOrNotes: e.target.value }))} rows={2} className="w-full px-3 py-1.5 rounded border border-gray-200 text-xs resize-y" />
+            <input type="text" placeholder={state.briefType === 'brief' ? 'Obiettivo del progetto' : 'Esito principale'} value={state.briefData.objective} onChange={(e) => callbacks.setBriefData((prev: any) => ({ ...prev, objective: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-gray-200 text-xs" />
+            <input type="text" placeholder={state.briefType === 'brief' ? 'Target audience' : 'Punti di attenzione emersi'} value={state.briefData.targetAudience} onChange={(e) => callbacks.setBriefData((prev: any) => ({ ...prev, targetAudience: e.target.value }))} className="w-full px-3 py-1.5 rounded border border-gray-200 text-xs" />
+            <textarea placeholder={state.briefType === 'brief' ? 'Deliverables chiave' : 'Azioni correttive / follow-up'} value={state.briefData.keyDeliverables} onChange={(e) => callbacks.setBriefData((prev: any) => ({ ...prev, keyDeliverables: e.target.value }))} rows={3} className="w-full px-3 py-1.5 rounded border border-gray-200 text-xs resize-y" />
+            <textarea placeholder="Rischi / Note" value={state.briefData.risksOrNotes} onChange={(e) => callbacks.setBriefData((prev: any) => ({ ...prev, risksOrNotes: e.target.value }))} rows={2} className="w-full px-3 py-1.5 rounded border border-gray-200 text-xs resize-y" />
             <div className="flex items-center justify-end gap-2 pt-1">
                 <button onClick={() => callbacks.setIsBriefModalOpen(false)} className="px-3 py-1.5 rounded border border-gray-200 text-xs text-gray-600 hover:bg-gray-50 cursor-pointer">Annulla</button>
                 <button
@@ -197,12 +196,12 @@ export function ModalsCall({ state, data, callbacks }: Props) {
                     {data.project?.emailAlias && <p className="text-white/50 text-sm font-mono">{data.project.emailAlias}</p>}
                     <div className="flex items-center justify-center gap-6 text-sm text-white/70 pt-4">
                         <span>👥 {data.partners.length} parti</span>
-                        <span>✉ {emails.length} email</span>
-                        <span>📎 {documents.length} atti</span>
+                        <span>✉ {data.emails.length} email</span>
+                        <span>📎 {data.documents.length} atti</span>
                     </div>
                     {data.partners.length > 0 && (
                         <div className="flex flex-wrap justify-center gap-2 pt-2">
-                            {data.partners.map((p) => (
+                            {data.partners.map((p: any) => (
                                 <span key={p.id} className="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs">
                                     {p.partnerName || p.name}
                                 </span>

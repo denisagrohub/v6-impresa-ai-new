@@ -37,7 +37,7 @@ export default function KbSelector({ selected = [], onChange }: any) {
       {selected.length > 0 && (
         <p className="mt-1.5 flex items-center gap-1 text-[11px] text-zinc-500">
           <ChevronDown className="h-3 w-3" />
-          {selected.length} KB assegnate — il motore le userà per l'introspezione
+          {selected.length} KB assegnate — il motore le userà per l&apos;introspezione
         </p>
       )}
     </div>

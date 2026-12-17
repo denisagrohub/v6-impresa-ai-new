@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Target, TrendingUp, Users, Shield, FileText, Clock, Sparkles, Compass, Radar, Gauge, Rocket } from "lucide-react";
+import { ArrowRight, CheckCircle2, Target, TrendingUp, Users, Shield, FileText, Sparkles, Compass, Radar, Gauge, Rocket } from "lucide-react";
 
 export const metadata: Metadata = {
     title: "Il Metodo",

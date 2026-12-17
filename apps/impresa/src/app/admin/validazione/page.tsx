@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Loader2, Eye, CheckCircle2, XCircle, Clock, Filter, Search, ArrowLeft } from "lucide-react";
+import { Loader2, Eye, CheckCircle2, XCircle, Filter, Search, ArrowLeft } from "lucide-react";
 
 export default function ValidazionePage() {
     const router = useRouter();

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Check, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check } from 'lucide-react';
 
 interface PostCallWizardProps {
     callData: {
@@ -335,7 +335,7 @@ export default function PostCallWizard({ callData, onComplete }: PostCallWizardP
                             {callData.objections.map((obj, i) => (
                                 <div key={i} className="p-4 bg-gray-50 rounded-xl">
                                     <div className="font-bold text-[#1a2744] mb-2">
-                                        {obj.id}: "{obj.dichiarata}"
+                                        {obj.id}: &quot;{obj.dichiarata}&quot;
                                     </div>
                                     <div className="flex gap-2">
                                         <button
@@ -400,7 +400,7 @@ export default function PostCallWizard({ callData, onComplete }: PostCallWizardP
                                 Valutazione Completata!
                             </h3>
                             <p className="text-gray-600 mb-6">
-                                Grazie! Il tuo feedback aiuta a migliorare l'AI.
+                                Grazie! Il tuo feedback aiuta a migliorare l&apos;AI.
                             </p>
                             <div className="bg-orange-50 border border-orange-200 rounded-xl p-6 mb-6">
                                 <div className="text-4xl font-bold text-orange-600 mb-2">

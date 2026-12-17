@@ -1,11 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { 
-  FolderOpen, FileText, ClipboardList, Brain, 
-  MessageSquare, Phone, Users, BarChart3,
-  File, Download, Eye, Loader2
-} from 'lucide-react';
-import { Card } from '@erpv6/ui';
+import { FileText, Brain, Phone, File, Download } from 'lucide-react';
+ '@erpv6/ui';
 import { Badge } from '@erpv6/ui';
 import { Button } from '@erpv6/ui';
 
@@ -14,9 +10,9 @@ interface ToolboxProps {
   consultantId: string;
 }
 
-export function ConsultantToolbox({ projectId, consultantId }: ToolboxProps) {
+export function ConsultantToolbox({ projectId }: ToolboxProps) {
   const [activeTab, setActiveTab] = useState<'documents' | 'interview' | 'call-insights' | 'notes'>('documents');
-  const [loading, setLoading] = useState(false);
+  const [_loading, _setLoading] = useState(false);
   const [notes, setNotes] = useState('');
 
   // DATI MOCK (senza chiamate API)

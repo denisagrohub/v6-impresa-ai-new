@@ -16,7 +16,7 @@ interface BPSection {
     notes?: string[];
 }
 
-export default function BPViewer({ projectId, projectName, clientName, onClose }: BPViewerProps) {
+export default function BPViewer({ projectName, clientName, onClose }: BPViewerProps) {
     const [currentSection, setCurrentSection] = useState(0);
     const [isFullscreen, setIsFullscreen] = useState(false);
 

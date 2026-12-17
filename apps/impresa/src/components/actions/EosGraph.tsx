@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { graphStratify, sugiyama, layeringSimplex, decrossOpt, coordQuad } from "d3-dag";
-import { X, Database, ArrowRight, Activity } from "lucide-react";
+import { X, Database } from "lucide-react";
 
 const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), {
   ssr: false,

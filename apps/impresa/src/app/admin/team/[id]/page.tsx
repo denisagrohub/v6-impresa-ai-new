@@ -49,7 +49,7 @@ const EDITABLE_ROLES: UserRole[] = [
 
 export default function UserDetailPage() {
   const params = useParams();
-  const router = useRouter();
+  const _router = useRouter();
   const userId = params?.id;
 
   const [loading, setLoading] = useState(true);
@@ -181,7 +181,7 @@ export default function UserDetailPage() {
       <section className="bg-white border border-gray-200 rounded-lg p-5 mb-4">
         <h2 className="font-semibold mb-3 text-sm text-gray-700">Ruoli assegnati</h2>
         <p className="text-xs text-gray-500 mb-4">
-          Un utente può avere più ruoli. I permessi effettivi sono l'unione di tutti i ruoli.
+          Un utente può avere più ruoli. I permessi effettivi sono l&apos;unione di tutti i ruoli.
         </p>
 
         <div className="space-y-2">

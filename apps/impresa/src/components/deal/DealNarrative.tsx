@@ -117,7 +117,7 @@ export default function DealNarrative({ deal, prospetto }: Props) {
 
                     <p className="text-gray-700 mb-2">
                         <strong>Scenari</strong>: nel pessimistico (MIN) il totale scende a{' '}
-                        <strong>{fmtEur(totalMin)}/mese</strong>. Nell'ottimistico (MAX) sale a{' '}
+                        <strong>{fmtEur(totalMin)}/mese</strong>. Nell&apos;ottimistico (MAX) sale a{' '}
                         <strong>{fmtEur(totalMax)}/mese</strong>. Delta: <strong>{fmtEur(totalMax - totalMin)}/mese</strong>.
                     </p>
 

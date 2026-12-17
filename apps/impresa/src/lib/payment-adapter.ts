@@ -32,8 +32,8 @@ export async function getDemoStats(): Promise<{ invoices: number; payments: numb
 export async function updateInvoiceStatus(
     invoiceId: string,
     status: Invoice['status'],
-    paymentMethod?: Invoice['paymentMethod'],
-    adminNotes?: string
+    _paymentMethod?: Invoice['paymentMethod'],
+    _adminNotes?: string
 ): Promise<boolean> {
     console.log(`✅ Fattura ${invoiceId} aggiornata a: ${status}`);
     return true;

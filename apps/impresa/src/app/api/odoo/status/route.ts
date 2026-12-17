@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { odoo } from '@/lib/odoo/api-adapter';
 
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
   try {
     console.log('🔍 ODOO_URL:', process.env.NEXT_PUBLIC_ODOO_URL);
     console.log('🔍 ODOO_DB:', process.env.NEXT_PUBLIC_ODOO_DB);

@@ -20,7 +20,7 @@ export default function PremiumPage() {
           <h1 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
             <span className="text-orange-500">🚀</span> Scegli il Pacchetto Perfetto
           </h1>
-          <p className="text-xl text-gray-600">Scegli il pacchetto e inizia l'intervista per ricevere una proposta personalizzata.</p>
+          <p className="text-xl text-gray-600">Scegli il pacchetto e inizia l&apos;intervista per ricevere una proposta personalizzata.</p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6 max-w-7xl mx-auto">

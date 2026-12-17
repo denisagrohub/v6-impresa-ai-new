@@ -1,6 +1,8 @@
 // src/lib/kb/kb-manager.ts
 // Knowledge Base Manager
 
+import fs from 'fs';
+import path from 'path';
 export interface KBEntry {
   id: string;
   name: string;
@@ -20,9 +22,7 @@ class KBManager {
 
     try {
       // Prova a caricare dal file system
-      const fs = require('fs');
-      const path = require('path');
-      const filePath = path.join(process.cwd(), 'src/data/kb/plain', `${module}.json`);
+            const filePath = path.join(process.cwd(), 'src/data/kb/plain', `${module}.json`);
       
       if (fs.existsSync(filePath)) {
         const content = JSON.parse(fs.readFileSync(filePath, 'utf-8'));

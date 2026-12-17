@@ -5,7 +5,7 @@ import path from 'path';
 const MOCK_PATH = path.join(process.cwd(), 'src/data/referral-mock.json');
 const PARTNERS_PATH = path.join(process.cwd(), 'src/data/partners.json');
 
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
     try {
         if (!fs.existsSync(MOCK_PATH)) {
             return NextResponse.json({ error: 'Dati referral non trovati' }, { status: 404 });

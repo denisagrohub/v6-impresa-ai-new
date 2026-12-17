@@ -180,7 +180,7 @@ export default function ScoringSettingsPage() {
 
                     {/* Settori Hot */}
                     <div className="bg-white rounded-2xl border border-gray-100 p-6">
-                        <h2 className="text-lg font-bold text-[#1a2744] mb-4">Settori "Hot" (bonus punteggio)</h2>
+                        <h2 className="text-lg font-bold text-[#1a2744] mb-4">Settori &quot;Hot&quot; (bonus punteggio)</h2>
                         <textarea
                             value={config.settoriHot}
                             onChange={(e) => setConfig({ ...config, settoriHot: e.target.value })}

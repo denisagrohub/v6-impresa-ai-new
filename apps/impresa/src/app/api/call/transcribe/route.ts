@@ -19,7 +19,7 @@ function getApiKeys() {
 }
 
 // GET: Configurazione Deepgram per il client
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
     try {
         const { deepgram: DEEPGRAM_API_KEY } = getApiKeys();
 
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
 // POST: Analisi pattern su trascrizione completa
 export async function POST(request: NextRequest) {
     try {
-        const { transcript, projectId } = await request.json();
+        const { transcript, _projectId } = await request.json();
         const { anthropic: ANTHROPIC_API_KEY } = getApiKeys();
 
         if (!ANTHROPIC_API_KEY) {
@@ -101,10 +101,10 @@ function loadKBForAnalysis() {
     const modules = ['psychology-PL', 'psychology-PC', 'psychology-DISC', 'psychology-OB'];
     const kb: any = {};
 
-    for (const module of modules) {
-        const plainPath = path.join(process.cwd(), `src/data/kb/plain/${module}.json`);
+    for (const mod of modules) {
+        const plainPath = path.join(process.cwd(), `src/data/kb/plain/${mod}.json`);
         if (fs.existsSync(plainPath)) {
-            kb[module] = JSON.parse(fs.readFileSync(plainPath, 'utf-8'));
+            kb[mod] = JSON.parse(fs.readFileSync(plainPath, 'utf-8'));
         }
     }
 

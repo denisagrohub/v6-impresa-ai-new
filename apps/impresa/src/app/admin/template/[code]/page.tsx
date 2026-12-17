@@ -1,15 +1,11 @@
 "use client";
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { oneDark } from "@codemirror/theme-one-dark";
-import {
-  ArrowLeft, Save, Play, Rocket, AlertCircle, CheckCircle2,
-  RefreshCw, Code2, FileText, Settings, ChevronDown, ChevronRight,
-  Clock, AlertTriangle, Loader2
-} from "lucide-react";
+import { ArrowLeft, Save, Play, Rocket, AlertCircle, CheckCircle2, Code2, FileText, ChevronDown, ChevronRight, AlertTriangle, Loader2 } from "lucide-react";
 
 type Template = {
   id: number;
@@ -49,7 +45,7 @@ const DEFAULT_DATA = {
 
 export default function TemplateStudioPage() {
   const params = useParams();
-  const router = useRouter();
+  const _router = useRouter();
   const code = params?.code as string;
 
   const [loading, setLoading] = useState(true);
@@ -450,7 +446,7 @@ export default function TemplateStudioPage() {
             ) : (
               <div className="h-full flex flex-col items-center justify-center text-gray-400 text-sm gap-2">
                 <Play size={32} />
-                <p>Premi <strong>Compila</strong> per vedere l'anteprima</p>
+                <p>Premi <strong>Compila</strong> per vedere l&apos;anteprima</p>
                 <p className="text-xs">(⌘↵ da tastiera)</p>
               </div>
             )}

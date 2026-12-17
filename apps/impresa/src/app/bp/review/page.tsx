@@ -4,10 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@erpv6/ui';
 import { Card } from '@erpv6/ui';
 import { Badge } from '@erpv6/ui';
-import { 
-  Loader2, CheckCircle2, XCircle, PenLine, MessageSquare, 
-  Send, FileText, Clock, AlertCircle, Lock, Shield
-} from 'lucide-react';
+import { Loader2, CheckCircle2, XCircle, PenLine, MessageSquare, Shield } from 'lucide-react';
 import Link from 'next/link';
 
 function ReviewContent() {

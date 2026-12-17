@@ -2,10 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import {
-    Loader2, ArrowLeft, RefreshCw, CheckCircle2,
-    AlertCircle, Clock, Trash2, Eye
-} from "lucide-react";
+import { Loader2, ArrowLeft, RefreshCw, CheckCircle2, AlertCircle } from "lucide-react";
 
 export default function LeadsQueuePage() {
     const router = useRouter();

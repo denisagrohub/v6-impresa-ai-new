@@ -45,7 +45,7 @@ export class AdvancedDataCollector {
   // ============================================================
   // 2. RECUPERA I DATI BASE
   // ============================================================
-  private async getBasicData(leadId: string): Promise<any> {
+  private async getBasicData(_leadId: string): Promise<any> {
     // In produzione: recupera da Odoo
     // const lead = await odoo.execute('crm.lead', 'read', [[leadId]]);
     // return lead;

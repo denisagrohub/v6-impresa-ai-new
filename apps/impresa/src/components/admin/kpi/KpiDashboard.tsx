@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Loader2, TrendingUp, TrendingDown, Mail, Phone } from "lucide-react";
+import { Loader2, TrendingUp, TrendingDown } from "lucide-react";
 import KpiGauge from "./KpiGauge";
 import KpiSparkline from "./KpiSparkline";
 

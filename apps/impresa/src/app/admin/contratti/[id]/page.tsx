@@ -2,11 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import {
-  ArrowLeft, Save, RefreshCw, Send, Edit, FileSignature,
-  AlertCircle, CheckCircle2, Loader2, Download, Eye,
-  Clock, Users, Building2, Rocket
-} from "lucide-react";
+import { ArrowLeft, Save, RefreshCw, Send, Edit, FileSignature, AlertCircle, Loader2, Download, Eye, Clock } from "lucide-react";
 
 type Contract = {
   id: number;

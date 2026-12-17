@@ -3,11 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import CallRoom from '@/components/CallRoom';
-import {
-    ArrowLeft, Loader2, AlertTriangle, CheckCircle2,
-    Brain, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Bell, Star,
-    Video, Download, Plus, X, Mail, FileText, LayoutDashboard, TrendingUp
-} from "lucide-react";
+import { ArrowLeft, Loader2, AlertTriangle, CheckCircle2, Brain, ChevronLeft, ChevronRight, Video, Download, Plus, X, Mail, FileText, LayoutDashboard, TrendingUp } from "lucide-react";
 
 // ============ TIPI ============
 interface AreaStatus { nome: string; stato: 'VERDE' | 'GIALLO' | 'ROSSO'; gap: string; }
@@ -67,8 +63,8 @@ export default function ProjectProgressDashboard() {
     const [activeSection, setActiveSection] = useState<'avanzamento' | 'calendario' | 'interazioni'>('avanzamento');
     const [project, setProject] = useState<ProjectProgress>(DEMO_PROJECT);
     const [windows, setWindows] = useState<CommercialWindow[]>([]);
-    const [brands, setBrands] = useState<Record<string, BrandInfo>>({});
-    const [settoriDisponibili, setSettoriDisponibili] = useState<any[]>([]);
+    const [_brands, setBrands] = useState<Record<string, BrandInfo>>({});
+    const [_settoriDisponibili, setSettoriDisponibili] = useState<any[]>([]);
     const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
     const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
 
@@ -95,7 +91,7 @@ export default function ProjectProgressDashboard() {
 
     // Call AI stati
     const [showCallRoom, setShowCallRoom] = useState(false);
-    const [callRoom, setCallRoom] = useState<{ url: string; token: string } | null>(null);
+    const [_callRoom, setCallRoom] = useState<{ url: string; token: string } | null>(null);
     const [isStartingCall, setIsStartingCall] = useState(false);
     const [user, setUser] = useState<any>(null);
 
@@ -163,7 +159,7 @@ export default function ProjectProgressDashboard() {
         setCurrentYear(newYear);
     };
 
-    const getWindowsForMonth = (month: number) => {
+    const _getWindowsForMonth = (month: number) => {
         const monthName = MONTHS[month];
         return windows.filter((w: CommercialWindow) => {
             const matchMonth = w.mese.toLowerCase().includes(monthName.toLowerCase().slice(0, 4)) ||
@@ -173,7 +169,7 @@ export default function ProjectProgressDashboard() {
         });
     };
 
-    const openActionModal = (w: CommercialWindow, action: 'funnel' | 'email' | 'template' | 'dashboard') => {
+    const _openActionModal = (w: CommercialWindow, action: 'funnel' | 'email' | 'template' | 'dashboard') => {
         setSelectedWindow(w);
         setActionType(action);
         setShowActionModal(true);
@@ -250,7 +246,7 @@ export default function ProjectProgressDashboard() {
         }
     };
 
-    const handleCallEnd = (analysis: any) => {
+    const _handleCallEnd = (analysis: any) => {
         setCallRoom(null);
         setShowCallRoom(false);
 

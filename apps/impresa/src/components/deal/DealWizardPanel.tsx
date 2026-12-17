@@ -48,7 +48,7 @@ function StatusIcon({ step }: { step: ChecklistStep }) {
 }
 
 export function DealWizardPanel({
-  dealId,
+
   checklist,
   progressDone,
   progressTotal,

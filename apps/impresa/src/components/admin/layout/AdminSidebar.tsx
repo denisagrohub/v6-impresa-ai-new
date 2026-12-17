@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ADMIN_MENU_CATEGORIES, filterMenuForRoles, AdminMenuBadge } from "./menuItems";
+import { filterMenuForRoles, AdminMenuBadge } from "./menuItems";
 
 interface Props {
   badges?: AdminMenuBadge[];

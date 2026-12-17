@@ -6,7 +6,7 @@ import path from 'path';
 import { requirePermission, handleAuthError } from '@erpv6/auth';
 
 const execAsync = promisify(exec);
-const CONFIG_PATH = path.join(process.cwd(), 'src/data/secure-config.json');
+const _CONFIG_PATH = path.join(process.cwd(), 'src/data/secure-config.json');
 const MODULES_DIR = path.join(process.cwd(), '..', '..', 'odoo-modules');
 
 export async function GET(request: NextRequest) {

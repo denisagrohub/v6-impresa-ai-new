@@ -1,5 +1,5 @@
 'use client';
-import { Inbox, User, Bot, FolderKanban, Users } from 'lucide-react';
+import { User, Bot, FolderKanban, Users } from 'lucide-react';
 import { projectColor } from '@/lib/email-hub/colors';
 
 export type Scope = 'project' | 'personal' | 'system';

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { X, Send, Paperclip, Loader2, Trash2, Search } from "lucide-react";
+import { X, Send, Paperclip, Loader2, Trash2 } from "lucide-react";
 
 type Partner = {
   id: number; name: string; email: string; isCompany: boolean;

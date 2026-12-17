@@ -74,7 +74,7 @@ type Props = {
 };
 
 export function OperativaMain({
-  projectId, project, emails, childProjects, deals, seenAt,
+  projectId, project, emails, childProjects, deals,
   operativeContext, viewMode, targets,
   emailState, callbacks,
 }: Props) {

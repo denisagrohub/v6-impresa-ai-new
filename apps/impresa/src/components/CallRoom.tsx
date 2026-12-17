@@ -2,12 +2,8 @@
 import { useEffect, useState, useRef } from 'react';
 import Daily, { DailyCall } from '@daily-co/daily-js';
 import PostCallWizard from './call/PostCallWizard';
-import BPViewer from './call/BPViewer';
-import {
-    PhoneOff, Mic, MicOff, Video, VideoOff, Monitor,
-    FileText, Award, Play, Lock, CheckCircle2, Clock,
-    TrendingUp, X, Loader2, Brain, Settings
-} from 'lucide-react';
+import _BPViewer from './call/BPViewer';
+import { PhoneOff, Mic, MicOff, X } from 'lucide-react';
 
 interface CallRoomProps {
     projectId?: string; // Ora opzionale per call generiche
@@ -26,23 +22,23 @@ export default function CallRoom({
     projectId = 'GENERIC', // Default per call senza progetto
     projectName = 'Call Conoscitiva',
     clientName, settore, livello, brand,
-    onClose, onStartPresentation
+    onClose
 }: CallRoomProps) {
     const callObject = useRef<DailyCall | null>(null);
     const videoContainerRef = useRef<HTMLDivElement>(null);
     const [isJoined, setIsJoined] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
-    const [isVideoOff, setIsVideoOff] = useState(false);
-    const [callDuration, setCallDuration] = useState(0);
-    const [documents, setDocuments] = useState<any[]>([]);
-    const [caseStudy, setCaseStudy] = useState<any>(null);
+    const [_isVideoOff, _setIsVideoOff] = useState(false);
+    const [_callDuration, setCallDuration] = useState(0);
+    const [_documents, setDocuments] = useState<any[]>([]);
+    const [_caseStudy, setCaseStudy] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [notes, setNotes] = useState<string[]>([]);
-    const [newNote, setNewNote] = useState('');
-    const [activeTab, setActiveTab] = useState<'docs' | 'case' | 'notes'>('docs');
+    const [_notes, _setNotes] = useState<string[]>([]);
+    const [_newNote, _setNewNote] = useState('');
+    const [_activeTab, _setActiveTab] = useState<'docs' | 'case' | 'notes'>('docs');
     const [showPostCallWizard, setShowPostCallWizard] = useState(false);
-    const [showBPViewer, setShowBPViewer] = useState(false);
+    const [_showBPViewer, _setShowBPViewer] = useState(false);
 
     useEffect(() => {
         if (!isJoined) return;

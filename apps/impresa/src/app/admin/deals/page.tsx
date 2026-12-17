@@ -175,7 +175,7 @@ export default function AdminDealsPage() {
                             </div>
                             {filtered.length === 0 && (
                                 <div className="bg-gray-50 border border-gray-200 rounded-md p-8 text-center text-gray-500">
-                                    Nessun deal {showAll ? '' : 'attivo'}. Clicca "Mostra tutti" per vedere quelli congelati.
+                                    Nessun deal {showAll ? '' : 'attivo'}. Clicca &quot;Mostra tutti&quot; per vedere quelli congelati.
                                 </div>
                             )}
                             {filtered.map(group => (

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Button } from '@erpv6/ui';
 import { Card } from '@erpv6/ui';
 import { Badge } from '@erpv6/ui';
-import { Loader2, CheckCircle2, ArrowRight, Target, TrendingUp, Users, Shield, Gauge, Rocket } from 'lucide-react';
+import { CheckCircle2, Target, TrendingUp, Users, Shield, Gauge, Rocket } from 'lucide-react';
 
 const questions = [
   { id: 'strategia', label: 'Hai una strategia chiara per i prossimi 3-5 anni?', icon: Target, options: ['Sì, molto chiara', 'Abbastanza chiara', 'In fase di definizione', 'Non ho una strategia'] },
@@ -28,7 +28,7 @@ const levelMapping: Record<QuestionId, Record<string, number>> = {
 };
 
 export default function V6Assessment() {
-  const router = useRouter();
+  const _router = useRouter();
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);

@@ -202,7 +202,7 @@ export default function ContattiPage() {
                                     <CheckCircle2 size={64} className="mx-auto mb-4 text-green-500" />
                                     <h3 className="text-2xl font-bold mb-2 text-[#1a2744]">Messaggio inviato!</h3>
                                     <p className="text-gray-600">
-                                        Ti risponderemo entro 24 ore lavorative all'indirizzo {formData.email}
+                                        Ti risponderemo entro 24 ore lavorative all&apos;indirizzo {formData.email}
                                     </p>
                                 </div>
                             )}

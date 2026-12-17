@@ -352,7 +352,7 @@ function NewEventModal({
     const [description, setDescription] = useState('');
     const [eventDate, setEventDate] = useState('');
     const [visibility, setVisibility] = useState('consultant');
-    const [attendeesText, setAttendeesText] = useState('');
+    const [_attendeesText, _setAttendeesText] = useState('');
     const [chgField, setChgField] = useState('');
     const [chgFrom, setChgFrom] = useState('');
     const [chgTo, setChgTo] = useState('');
