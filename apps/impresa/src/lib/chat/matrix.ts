@@ -336,7 +336,7 @@ export class V6ChatClient {
       const content = (ev as { content?: { topic?: string } }).content || {};
       if (content.topic) info.topic = content.topic;
     }
-    for (const ev of events['m.room.encryption'] || []) {
+    if ((events['m.room.encryption'] || []).length > 0) {
       info.encrypted = true;
     }
     for (const ev of events['m.space.child'] || []) {
