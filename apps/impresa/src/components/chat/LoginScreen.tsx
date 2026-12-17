@@ -26,7 +26,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
   const precompilate = typeof window === 'undefined' ? null : credenzialiDaHash();
   const [username, setUsername] = useState(precompilate?.utente || '');
   const [password, setPassword] = useState(precompilate?.password || '');
-  const [invito, setInvito] = useState(!!precompilate);
+  const [invito] = useState(!!precompilate);
 
   useEffect(() => {
     if (precompilate && typeof window !== 'undefined' && window.location.hash) {
@@ -95,7 +95,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
           <h1 className="text-2xl font-bold tracking-tight text-white">V6 Chat</h1>
           {invito ? (
             <p className="mt-1 text-sm text-white/80">
-              Credenziali compilate dall'invito: controlla e premi Entra.
+              Credenziali compilate dall&apos;invito: controlla e premi Entra.
             </p>
           ) : (
             <p className="mt-1.5 text-sm text-white/60">Messaggistica aziendale del gruppo V6</p>
@@ -106,7 +106,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
           <form onSubmit={handleReset} className="card-surface space-y-4 p-6">
             <h2 className="text-lg font-bold text-violet-900">Password dimenticata</h2>
             <p className="text-sm text-brand-muted">
-              Chiedi il codice a 6 cifre all'amministrazione (a voce o per telefono): ti serve per
+              Chiedi il codice a 6 cifre all&apos;amministrazione (a voce o per telefono): ti serve per
               confermare il reset. Le sessioni attive su altri dispositivi verranno disconnesse.
             </p>
             <div>
@@ -203,7 +203,7 @@ export default function LoginScreen({ onLoggedIn }: Props) {
                 setResetStato(null);
               }}
             >
-              Torna all'accesso
+              Torna all&apos;accesso
             </button>
           </form>
         ) : (

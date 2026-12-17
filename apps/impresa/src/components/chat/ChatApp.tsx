@@ -5307,7 +5307,7 @@ function ConfermaEliminaChatDialog({
             <p className="text-xs font-semibold text-red-700">Sei il super amministratore</p>
             <p className="mt-1 text-xs leading-snug text-red-600/90">
               Puoi cancellare «{nome}» per TUTTI i membri, messaggi compresi: operazione irreversibile e tracciata
-              nell'audit della sicurezza.
+              nell&apos;audit della sicurezza.
             </p>
             <button
               type="button"

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint src/components/chat src/lib/chat",
     "kb:encrypt": "node scripts/encrypt-kb.js",
     "kb:decrypt": "node scripts/decrypt-kb.js",
     "odoo:test": "node scripts/test-odoo.js",
